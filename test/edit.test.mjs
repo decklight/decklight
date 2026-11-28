@@ -2859,6 +2859,11 @@ async function videoSession(t, { deck = DECK } = {}) {
   const env = { PATH: dir, DECKLIGHT_CHROME: chrome, ...homeEnv(dir),
     XDG_CACHE_HOME: path.join(dir, '.cache'), XDG_CONFIG_HOME: path.join(dir, '.config'),
     ELEVENLABS_API_KEY: '', GOOGLE_CLOUD_PROJECT: '' };
+  // The stand-in implements one-shot screenshots. With a global WebSocket,
+  // exact rendering tries to open a DevTools connection the stand-in cannot serve.
+  if (typeof WebSocket !== 'undefined') {
+    env.NODE_OPTIONS = [process.env.NODE_OPTIONS, '--no-experimental-websocket'].filter(Boolean).join(' ');
+  }
   return { dir, ...(await startEdit(t, dir, { env })) };
 }
 
