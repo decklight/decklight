@@ -496,7 +496,7 @@ A theme travels as what it already is: **one CSS file**. There is no registry, a
 **A deck refers to a theme; it does not carry one.** A source deck is data (`DECK_ANATOMY`), and a theme from outside the shipped set is somebody else's kilobytes of CSS, so the deck records only *which* theme it uses, as a reference in its configuration block, and the CSS stays in its marketplace:
 
 ```json
-{ "decklight": "0.10.0", "theme": "acme",
+{ "decklight": "0.11.0", "theme": "acme",
   "markedThemes": ["acme@acme-themes"], "themeSources": { "acme-themes": "acme/decklight-themes" } }
 ```
 
@@ -2057,7 +2057,7 @@ a deck whose every slide is hidden do. A silent drop is the failure that
 matters here: a chart that quietly vanishes from slide 14 is discovered on
 stage, so every drop is reported with its slide number and, where decklight has
 a native answer, what to rebuild it with (`chart dropped — rebuild as
-data-chart`). PPTX **export** remains a v1 non-goal (NON_GOALS); this is import only.
+data-chart`). For the separate PowerPoint export, see `decklight pptx` (PRESENTING).
 
 The runtime is not involved: `import` is CLI-only, adds nothing to
 `dist/`, and reads the archive with `tools/zip.mjs` + `tools/ooxml.mjs`, about
@@ -2425,7 +2425,9 @@ decklight/
                  deckcheck.js (Check deck…) + fixreview.js (a quick fix reviewed side by side before it lands) + density.js (SLIDE_DENSITY, measured), dock.js (the panel beside the
                  slide), choice.js (one answer on a card), marketplaces.js (the Marketplaces… screen, MARKETPLACES_SCREEN),
                  stroke-geometry.js (a hidden shape's stroke length, for a draw build the browser will not measure), ranges.js (a slide range, picked), prefs.js (the deck's
-                 memory, where localStorage may throw), undo-chord.js (the undo chord as this machine spells it)
+                 memory, where localStorage may throw), undo-chord.js (the undo chord as this machine spells it),
+                 languages.js (the Languages… panel and language switch, TRANSLATIONS), layout-picker.js
+                 (layout and template previews), letter-writing.js (letter-by-letter builds, BUILDS)
                  — plus autoanimate, builds, print, svg, charts, media,
                  speaker, annotate, character, character-art, devmode, themegen, voicetrack
   src/math/      LaTeX math on data-math slides (Temml → MathML Core)
@@ -2477,7 +2479,9 @@ decklight/
                  review-routes.mjs + review-submit.mjs + review-remote.mjs (REVIEW: the comment store, a review
                  as a branch, its routes, sending it back and what is waiting), agent-review.mjs (Check deck…'s
                  review by the local agent), bundle-audio.mjs (a bundle's narration audio) + bundle-module.mjs (one
-                 chapter as its own bundle, its narration renumbered), report-bug.mjs
+                 chapter as its own bundle, its narration renumbered), report-bug.mjs,
+                 translate.mjs + translate-core.mjs + translate-files.mjs (translation, its records and checks)
+                 + edit-translate.mjs (the Languages… panel's routes, TRANSLATIONS)
   tools/         theme-check.mjs (the THEMING token contract + WCAG gates, as a function) + color.mjs (contrast math), local-voice.mjs (what this OS can say: macOS say / Windows SAPI, PRESENTING), zip.mjs (read an Office archive) + ooxml.mjs (a small XML reader) + pptx.mjs (PowerPoint → sections, JS_API) + template-theme.mjs (a .pptx theme part → a gated theme, DECK_IMPORT) + pptx-write.mjs (the other direction: slides as pictures, notes as notes), voiceover.mjs (batch TTS) + voiceover-server.mjs (tts bridge), publish-voices.mjs (track → bucket + signed manifest, PRESENTING), publish-targets.mjs (Netlify/Vercel deploy adapters, PRESENTING), exec.mjs (one bounded subprocess: every hang names itself), atomic-write.mjs (a temp sibling and a rename, so a
                  crash never truncates a deck), tts-cache.mjs (a sentence is synthesized once — the on-disk cache every engine shares), tts-engines.mjs (gemini/chirp/piper/elevenlabs/say/sapi) + gemini-tts.mjs, elevenlabs-tts.mjs, lipsync.mjs (batch visemes/video) + lipsync-server.mjs (lipsync bridge) + lipsync-engines.mjs (rhubarb, Wav2Lip, SadTalker, and preparing a photo or a film) + lipsync-config.mjs (the talking-head setup, saved once), visemes.mjs (timeline v1), design-system-format.mjs (the design-system package rules, pure, DESIGN_SYSTEMS) + design-system-migrations.mjs (what a major renamed, and applying it, DESIGN_SYSTEM_MIGRATIONS) + font-format.mjs (the font package rules and the one @font-face writer, pure, FONTS) + semver.mjs (versions and their precedence, UNIT_VERSIONS), video.mjs (deck → narrated mp4, PRESENTING)
   themes/        46 × <name>.css (the graded + reveal-compat sets; the homage packs moved to the

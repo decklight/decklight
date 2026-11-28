@@ -81,7 +81,7 @@ configuration block) and `decklight <deck>` adds the runtime as it serves it, in
 <head>
   <meta charset="utf-8">
   <script type="application/json" data-decklight-config>
-  { "decklight": "0.10.0", "theme": "aurora", "transition": "fade" }
+  { "decklight": "0.11.0", "theme": "aurora", "transition": "fade" }
   </script>
 </head>
 <body>
@@ -163,6 +163,9 @@ itself (`<script src="decklight/dist/decklight.js">` and a
   ElevenLabs voices are listed by language, and the voice library finds a
   native one for a translated deck. A synthesized recording tells you what it
   cost: clips reused against clips sent to the engine.
+- **Translation.** `decklight translate talk.html --to fr` generates a French
+  deck beside the source. Use **Languages…** in write mode to see what needs
+  updating and switch between versions. Each language has its own narration tracks.
 - **A face for the voice.** `V` → Character: a 2D narrator whose lips follow
   the voice, or a talking head made from your photo (or from a few seconds of
   you filmed in the deck) lip-synced with Wav2Lip on your own machine, set up
@@ -208,10 +211,11 @@ narrate, template, library, gate) are defined once in
 |---|---|
 | `init ["Title"]` | scaffold a deck and the agent skill, then open it in write mode (`--no-open` keeps the browser closed; `--starter full` writes one slide per feature to copy from) |
 | `vscode [deck.html]` | write `.vscode/` beside a deck so VS Code helps you type it: every `data-*` attribute Decklight reads completes with its values and a line on what it does, and `dl-slide`, `dl-build`, `dl-notes`, `dl-diagram`, `dl-chart`, `dl-compare`, `dl-figure` and `dl-conversation` expand to the markup. An existing `settings.json` gains one key and keeps the rest (`init --vscode` does it for a new deck) |
-| `skills [agent…]` | install the authoring skill for Claude, Codex, OpenCode or IBM Bob; a skill older than this build is refreshed, and write mode names one at startup |
+| `skills [agent…]` | install the authoring, slide-writing and voiceover skills for Claude, Codex, OpenCode or IBM Bob. Write mode reports when an installed skill needs an update |
 | `<deck.html \| url>` | the deck is the command. Write mode: live reload plus every bridge this machine can run, under one Ctrl-C (`--open` for the browser; a git URL clones the repo and opens the deck inside). In the browser editing is on: double-click text to edit it (`⌘B`, `⌘I`, `⌘E` for bold, italic and code while you do), drop a picture onto a slide, the bar's Layout for a layout, `S` for notes, `O` to rearrange slides; `Lock deck` in the palette turns changes off until you unlock |
 | `check deck.html` | lint it headlessly: clipped slides, missing assets, [click] beats out of step with the builds, a misspelled attribute, build effect or configuration key with what was meant (`--json`; `--watch` checks again on every save, in a terminal beside your editor, until Ctrl-C) |
 | `narrate deck.html` | the narration into a folder beside the deck: an engine reads the notes, or you do with `--mic`, one [click] beat at a time (`--slides 7` for one slide); `--face` gives the recorded track its lip-sync, so the character plays it with nothing running |
+| `translate deck.html --to fr` | translate the slide text and speaker notes into French. `--status` reports what needs updating, and `--slides` limits the run to specific slides |
 | `cast script.term.yaml` | record a terminal session in a real PTY (`cast refresh` re-runs, `cast export` writes asciicast) |
 
 | Sharing | |
