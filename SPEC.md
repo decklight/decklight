@@ -424,6 +424,7 @@ becomes active. The runtime holds each word together and treats a letter with it
 an emoji sequence as one character. A space takes one tick. The whole sentence remains available
 to screen readers and the slide finder. The file keeps the plain text, so checking, translation,
 bundle and publish use the sentence. Write mode edits it as text and plays it again after a save.
+The overflow check measures the visible title and ignores its screen-reader copy.
 
 - `--dl-write-step` sets the time between letters (default `45ms`). `--dl-write-letter-in`
   sets how long each letter takes to fade in (default `0ms`, so letters appear instantly).
