@@ -428,13 +428,18 @@ The overflow check measures the visible title and ignores its screen-reader copy
 
 - `--dl-write-step` sets the time between letters (default `45ms`). `--dl-write-letter-in`
   sets how long each letter takes to fade in (default `0ms`, so letters appear instantly).
-  Fades overlap when they last longer than a step.
+  `--dl-write-letter-ease` sets the CSS timing function for each fade-in (default `linear`).
+  Fades overlap when they last longer than a step. `--dl-write-delay` sets the wait before
+  the first letter (default `0ms`) and shifts the remaining letters, hold and followers with it.
 - With `data-write="out"`, the title stays visible for `--dl-write-hold` (default `900ms`),
-  then the whole title fades out over `--dl-write-fade` (default `350ms`). The hold starts
-  when the last letter finishes fading in. With no fade-in specified, it follows the last full step.
-- Themes, design systems, slides and individual elements can set these CSS times.
-  `--dl-write-letter-in` falls back to `--cf-write-fade`, and `--dl-write-fade` falls back
-  to `--cf-write-out`. The step and hold also accept `--cf-write-step` and `--cf-write-hold`.
+  then the whole title fades out over `--dl-write-fade` (default `350ms`) with the
+  `--dl-write-fade-ease` timing function (default `linear`). The hold starts when the last
+  letter finishes fading in. With no fade-in specified, it follows the last full step.
+- Themes, design systems, slides and individual elements can set these properties.
+  `--dl-write-letter-in` falls back to `--cf-write-fade`, `--dl-write-fade` to `--cf-write-out`,
+  and `--dl-write-delay` to `--cf-write-delay`. The step and hold also accept `--cf-write-step`
+  and `--cf-write-hold`. To match the `cf-write` curves and wait, use `ease-out` for the letter
+  ease, `ease-in-out` for the title fade ease and `350ms` for the delay.
 - `data-write-after` reveals an element when the last animated letter on the slide finishes fading in.
   A template can set `data-write` or `data-write="out"` on a `data-slot` container to give
   its plain-text contents the effect. Set `data-write="off"` on an element or its section to opt out.
@@ -443,10 +448,10 @@ The overflow check measures the visible title and ignores its screen-reader copy
   Live video plays it on the browser's clock. Print, PDF, still captures, thumbnails and
   reduced-motion presentations show the complete text without the fade.
 - `decklight check --fix` converts legacy titles written as a wrapper for each word and letter.
-  It takes the words from the outer `aria-label`, preserves `--cf-write-fade` on the title
-  and migrates the deck's translations at the same time. In their version-1 records, the
-  old letter and label pairs become one text pair for the whole title. Existing translated
-  labels and their review state carry forward.
+  It takes the words from the outer `aria-label`, preserves `--cf-write-fade` and
+  `--cf-write-delay` on the title and migrates the deck's translations at the same time.
+  In their version-1 records, the old letter and label pairs become one text pair for the
+  whole title. Existing translated labels and their review state carry forward.
 
 ## THEMING · the token contract
 
