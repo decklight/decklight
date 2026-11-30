@@ -425,11 +425,16 @@ an emoji sequence as one character. A space takes one tick. The whole sentence r
 to screen readers and the slide finder. The file keeps the plain text, so checking, translation,
 bundle and publish use the sentence. Write mode edits it as text and plays it again after a save.
 
-- Set `--dl-write-step` to a CSS time to change the pace (default `45ms`). Use `data-write="out"`
-  to fade after the text has been written. Set `--dl-write-hold` (default `900ms`) and
-  `--dl-write-fade` (default `350ms`) to control the hold and fade. Themes, design systems,
-  slides and individual elements can set these properties.
-- `data-write-after` reveals an element when the last animated character on the slide appears.
+- `--dl-write-step` sets the time between letters (default `45ms`). `--dl-write-letter-in`
+  sets how long each letter takes to fade in (default `0ms`, so letters appear instantly).
+  Fades overlap when they last longer than a step.
+- With `data-write="out"`, the title stays visible for `--dl-write-hold` (default `900ms`),
+  then the whole title fades out over `--dl-write-fade` (default `350ms`). The hold starts
+  when the last letter finishes fading in. With no fade-in specified, it follows the last full step.
+- Themes, design systems, slides and individual elements can set these CSS times.
+  `--dl-write-letter-in` falls back to `--cf-write-fade`, and `--dl-write-fade` falls back
+  to `--cf-write-out`. The step and hold also accept `--cf-write-step` and `--cf-write-hold`.
+- `data-write-after` reveals an element when the last animated letter on the slide finishes fading in.
   A template can set `data-write` or `data-write="out"` on a `data-slot` container to give
   its plain-text contents the effect. Set `data-write="off"` on an element or its section to opt out.
 - Exact video samples the animation on the slide's frame clock, including across builds
@@ -437,9 +442,10 @@ bundle and publish use the sentence. Write mode edits it as text and plays it ag
   Live video plays it on the browser's clock. Print, PDF, still captures, thumbnails and
   reduced-motion presentations show the complete text without the fade.
 - `decklight check --fix` converts legacy titles written as a wrapper for each word and letter.
-  It takes the words from the outer `aria-label` and migrates the deck's translations at the
-  same time. In their version-1 records, the old letter and label pairs become one text pair
-  for the whole title. Existing translated labels and their review state carry forward.
+  It takes the words from the outer `aria-label`, preserves `--cf-write-fade` on the title
+  and migrates the deck's translations at the same time. In their version-1 records, the
+  old letter and label pairs become one text pair for the whole title. Existing translated
+  labels and their review state carry forward.
 
 ## THEMING · the token contract
 

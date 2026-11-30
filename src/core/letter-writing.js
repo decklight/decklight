@@ -101,8 +101,10 @@ export function playWriting(section, { restart = true } = {}) {
     el.getAnimations();
   }
   plainWriting(section);
-  const ends = writers.map(draw).filter(Boolean)
-    .map((last) => cssDurationMs(getComputedStyle(last).animationDelay, 0));
+  const ends = writers.map(draw).filter(Boolean).map((last) => {
+    const style = getComputedStyle(last);
+    return cssDurationMs(style.animationDelay, 0) + cssDurationMs(style.animationDuration, 0);
+  });
   const end = ends.length ? Math.max(...ends) : null;
   for (const el of followers) {
     el.classList.toggle('dl-write-follows', end !== null);
