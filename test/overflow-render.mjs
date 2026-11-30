@@ -204,27 +204,29 @@ console.warn = ((orig) => (...a) => { warns.push(a.join(' ')); orig(...a); })(co
 Decklight.init();
 setTimeout(() => {
   const sec = document.getElementById('s');
-  const svg = sec.querySelector('svg, img');
-  const row = sec.querySelector('[id$="last-row"]') || svg;
-  const holder = svg.closest('[data-ds-injected][data-slot]') || svg.parentElement;
-  let outer = svg;
+  const title = sec.querySelector('h2');
+  const visual = sec.querySelector('svg, img') || title;
+  const row = sec.querySelector('[id$="last-row"]') || visual;
+  const holder = visual.closest('[data-ds-injected][data-slot]') || visual.parentElement;
+  let outer = visual;
   while (outer.parentElement !== sec) outer = outer.parentElement;
   const r = row.getBoundingClientRect(), h = holder.getBoundingClientRect(), s = sec.getBoundingClientRect();
   const o = outer.getBoundingClientRect();
   const pad = parseFloat(getComputedStyle(sec).paddingBottom) * s.width / sec.offsetWidth;
   const k = s.width / sec.offsetWidth;
-  const title = sec.querySelector('h2');
   document.getElementById('test-sink').textContent = 'DECKLIGHT-CLIP-RESULTS ' + JSON.stringify({
     flagged: sec.hasAttribute('data-overflow'),
     what: sec.getAttribute('data-overflow'),
     by: Number(sec.getAttribute('data-overflow-by')),
     titleLines: Math.round(title.getBoundingClientRect().height / k / parseFloat(getComputedStyle(title).lineHeight)),
+    titleOver: title.scrollHeight - title.clientHeight,
+    splitTitle: !!title.querySelector('.dl-write-source'),
     rowInHolder: r.bottom <= h.bottom + 1,
     rowInSlide: r.bottom <= s.bottom + 1,
     rowInOuter: r.bottom <= o.bottom + 1,
     outerInSlide: o.bottom <= s.bottom - pad + 1,
     outerOver: Math.round((o.bottom - (s.bottom - pad)) / k),
-    svgHeight: Math.round(svg.getBoundingClientRect().height / k),
+    svgHeight: Math.round(visual.getBoundingClientRect().height / k),
     warns: warns.filter((w) => /overflows/.test(w)),
   });
 }, 600);
@@ -238,6 +240,31 @@ const clipRun = (url) => {
   if (!m) throw new Error(`overflow-render: no clip results for ${url}`);
   return JSON.parse(m[1]);
 };
+
+{
+  const heading = 'width:250px;height:50px;overflow:hidden;font:40px/50px sans-serif;margin:0';
+  for (const print of [false, true]) {
+    const mode = print ? 'print' : 'live';
+    for (const [name, text, clipped] of [['short', 'Title', false], ['long', 'A title that wraps onto several lines', true]]) {
+      const r = clipRun(clipDeck(`writing-${name}-${mode}`, `<h2 data-write="out" style="${heading}">${text}</h2>`, { print }));
+      check(`writing, ${mode}: ${name} title`, r.splitTitle === !print && r.flagged === clipped
+        && (clipped ? r.what === 'a heading' && r.by === r.titleOver && r.by > 2 : r.titleOver <= 2)
+        && (print || r.warns.length === Number(clipped)), JSON.stringify(r));
+    }
+  }
+  // Each hidden parent has a child that would itself be reported if measured.
+  const child = '<div style="height:10px;overflow:hidden"><p>Hidden text</p></div>';
+  const boxes = ['width:1px;height:1px', 'clip:rect(4px, 20px, 4px, 0px)', 'clip-path:inset(0 80% 0 20%)',
+    'clip-path:inset(calc(20% + 4px) 0 calc(80% - 4px))', 'clip-path:circle(0)', 'clip-path:polygon(0 0, 50% 50%, 100% 100%)']
+    .map((style) => `<div style="position:absolute;top:400%;width:80px;height:40px;overflow:hidden;${style}">${child}</div>`).join('');
+  const clean = clipRun(clipDeck('hidden-boxes', `<h2>Title</h2><div style="height:50px;position:relative;overflow:hidden">${boxes}</div>`));
+  check('hidden boxes and their contents do not clip the wrapper', !clean.flagged && !clean.warns.length, JSON.stringify(clean));
+  const mixed = clipRun(clipDeck('hidden-and-visible', `<div style="height:50px;position:relative;overflow:hidden">
+    <h2 data-write style="font:40px/50px sans-serif;width:140px;margin:0">Alpha Delta</h2>${boxes}</div>`));
+  check('only the second visible line counts as clipped', mixed.what === 'a heading' && mixed.by === 50, JSON.stringify(mixed));
+  const partial = clipRun(clipDeck('partly-clipped', `<h2 style="${heading};clip-path:inset(0 10%)">A title that wraps onto several lines</h2>`));
+  check('a partial clip still reports visible overflow', partial.flagged && partial.what === 'a heading', JSON.stringify(partial));
+}
 
 {
   // a plain deck: the author's own block box, hiding its overflow, with words

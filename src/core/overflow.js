@@ -222,18 +222,87 @@ const SCROLLS_BY_DESIGN = '.terminal, .conversation';
 /** Never content: what a slide carries that is not on it. */
 const NOT_CONTENT = 'aside, script, style, template, .slide-bg';
 
+/** A computed CSS length or percentage, relative to the clip's reference box. */
+function clipLength(value, size) {
+  if (!value) return NaN;
+  if (value.startsWith('calc(')) {
+    // Computed length-percentages keep their percentage and pixel terms.
+    return value.slice(5, -1).replaceAll(' - ', ' + -').split(' + ')
+      .reduce((sum, term) => sum + clipLength(term, size), 0);
+  }
+  if (value.endsWith('%')) return Number(value.slice(0, -1)) * size / 100;
+  return Number(value.replace(/px$/, ''));
+}
+
+/** A screen-reader-only box still has layout and text ranges, even with no area to paint. */
+function hidesContents(el) {
+  const style = getComputedStyle(el);
+  if (style.display === 'contents') return false;
+  const w = el.offsetWidth ?? el.clientWidth, h = el.offsetHeight ?? el.clientHeight;
+  if (w <= 1 && h <= 1 && style.overflowY !== 'visible') return true;
+  if (style.clip !== 'auto' && (style.position === 'absolute' || style.position === 'fixed')) {
+    const [top, right, bottom, left] = style.clip.slice(5, -1).split(/,\s*/)
+      .map((v, i) => v === 'auto' ? [0, w, h, 0][i] : parseFloat(v));
+    if (right <= left || bottom <= top || (style.overflowX !== 'visible' && (right <= 0 || left >= w))
+      || (style.overflowY !== 'visible' && (bottom <= 0 || top >= h))) return true;
+  }
+  const path = style.clipPath;
+  if (path.startsWith('inset(')) {
+    const insets = path.slice(6, path.lastIndexOf(')')).split(' round ')[0].match(/calc\([^()]*\)|\S+/g);
+    const [top, right = top, bottom = top, left = right] = insets;
+    return clipLength(top, h) + clipLength(bottom, h) >= h || clipLength(left, w) + clipLength(right, w) >= w;
+  }
+  if (path.startsWith('circle(') || path.startsWith('ellipse(')) {
+    const radii = path.slice(path.indexOf('(') + 1).split(/ at |\)/)[0];
+    return radii.split(/\s+/).some((radius) => parseFloat(radius) === 0);
+  }
+  if (path.startsWith('polygon(')) {
+    const coords = path.slice(8, path.lastIndexOf(')')).replace(/^(?:nonzero|evenodd),\s*/, '');
+    const points = coords.split(/,\s*/).map((point) => {
+      const [x, y] = point.match(/calc\([^()]*\)|\S+/g) ?? [];
+      return [clipLength(x, w), clipLength(y, h)];
+    });
+    const [x, y] = points[0];
+    const other = points.find(([a, b]) => a !== x || b !== y);
+    // Collinear points enclose no area, including a polygon collapsed to one point.
+    return !other || points.every(([a, b]) => (a - x) * (other[1] - y) === (b - y) * (other[0] - x));
+  }
+  return false;
+}
+
 /**
- * True when something inside `box` (an element or bare text) is painted
- * below the box's own bottom edge. A flex box's end padding counts toward its
- * scrollHeight with nothing painted past the edge: that is not clipping.
+ * How far visible content extends below the box. A Range over all its contents
+ * includes the text inside screen-reader copies, even when CSS clips them away.
  */
-function runsPast(box) {
+function paintedOverflow(box, by, inSlide) {
   const r = box.getBoundingClientRect();
   const k = box.offsetHeight ? r.height / box.offsetHeight : 1;
-  const bottom = r.top + (box.clientTop + box.clientHeight) * k + 2 * k;
+  const edge = r.top + (box.clientTop + box.clientHeight) * k;
   const range = box.ownerDocument.createRange();
   range.selectNodeContents(box);
-  return range.getBoundingClientRect().bottom > bottom;
+  const contentBottom = range.getBoundingClientRect().bottom;
+  // A flex box can count its end padding in scrollHeight while all its content fits.
+  if (!inSlide && contentBottom <= edge + 2 * k) return 0;
+  let hidden = null, lowest = -Infinity;
+  const measureRange = () => {
+    if (!range.collapsed) lowest = Math.max(lowest, range.getBoundingClientRect().bottom);
+  };
+  for (const el of box.querySelectorAll('*')) {
+    if (el.ownerSVGElement || hidden?.contains(el) || !hidesContents(el)) continue;
+    range.setEndBefore(el);
+    measureRange();
+    range.setStartAfter(el);
+    hidden = el;
+    // The split range selects only part of each wrapper. Its own box still paints.
+    for (let parent = el.parentElement; parent !== box; parent = parent.parentElement) {
+      lowest = Math.max(lowest, parent.getBoundingClientRect().bottom);
+    }
+  }
+  if (!hidden) return by;
+  range.setEnd(box, box.childNodes.length);
+  measureRange();
+  // Keep the layout's line height and padding when the hidden content added no height.
+  return lowest >= contentBottom ? by : Math.min(by, Math.round((lowest - edge) / k));
 }
 
 /**
@@ -249,16 +318,16 @@ function clippedContent(box) {
   for (let depth = 0; depth < 24; depth++) {
     let worst = null, low = bottom;
     for (const c of node.children) {
-      if (c.matches(NOT_CONTENT)) continue;
+      if (c.matches(NOT_CONTENT) || hidesContents(c)) continue;
       const b = c.getBoundingClientRect().bottom;
       if (b > low) { low = b; worst = c; }
     }
-    if (!worst) return 'content';
+    if (!worst) break;
     const what = worst.matches('.chart') ? 'a chart' : CONTENT_WHAT[worst.tagName.toUpperCase()];
     if (what) return what;
     node = worst;
   }
-  return 'content';
+  return CONTENT_WHAT[box.tagName.toUpperCase()] || 'content';
 }
 
 /**
@@ -280,8 +349,13 @@ export function clipReport(section) {
     if (by <= 2 || (worst && by <= worst.by)) continue;
     if (el.hasAttribute('data-scroll-ok') || (el !== section && el.closest(SCROLLS_BY_DESIGN))) continue;
     if (getComputedStyle(el).overflowY === 'visible') continue;
-    if (el !== section && !runsPast(el)) continue;
-    worst = { el, by };
+    let hidden = false;
+    for (let node = el; node && node !== section.parentElement; node = node.parentElement) {
+      if (hidesContents(node)) { hidden = true; break; }
+    }
+    if (hidden) continue;
+    const painted = paintedOverflow(el, by, el === section);
+    if (painted > 2 && (!worst || painted > worst.by)) worst = { el, by: painted };
   }
   if (!worst) return null;
   const { el } = worst;

@@ -85,6 +85,9 @@ const FIXTURES = {
     <section data-template="example/divider">
       <h2 data-slot="title">Café noir</h2>
       <p data-slot="title" data-write="off">Plain words</p>
+    </section>
+    <section>
+      <h2 data-write="out" style="width:250px;height:50px;overflow:hidden;font:40px/50px sans-serif">A title that wraps onto several lines</h2>
     </section>`).replace('</head>', `<script type="application/json" data-design-system-meta="example">{"version":"1"}</script>
     <template data-design-system-templates="example">
       <template data-template="divider"><div data-slot="title" data-write></div></template>
@@ -277,6 +280,16 @@ try {
     await page.keyboard.press('o');
     check('writing', 'the overview thumbnail shows the completed text', await page.locator('.ov-clone').first().evaluate(showsAllWriting));
     await page.keyboard.press('Escape');
+    const badge = page.locator('.sn-clip');
+    check('writing', 'fitting titles have no clipped badge', await badge.count() === 0);
+    await page.evaluate(() => document.querySelector('.decklight').__decklight.goto(3));
+    await badge.waitFor();
+    check('writing', 'the clipped badge names the overflowing heading', /a heading runs \d+px/.test(await badge.getAttribute('title')));
+    await badge.click();
+    const overflowRows = page.locator('.decklight-deckcheck .dc-row[data-rule="overflow"]');
+    await overflowRows.first().waitFor();
+    check('writing', 'Check deck lists only the title that is cut off', await overflowRows.count() === 1
+      && await overflowRows.locator('.dc-where').textContent() === '3' && /a heading runs \d+px/.test(await overflowRows.textContent()));
     await page.close();
 
     const movie = await browser.newPage({ viewport: { width: 960, height: 600 }, reducedMotion: 'no-preference' });
