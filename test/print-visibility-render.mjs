@@ -83,7 +83,7 @@ function deck(name, css, { probe = true, panel = false, writing = false } = {}) 
 <link rel="stylesheet" href="${urlOf(path.join(root, 'themes/aurora.css'))}">
 <style>${css}</style></head>
 <body><div class="decklight">
-<section><h1${writing ? ' data-write="out" style="--dl-write-step: 1s; --dl-write-letter-in: 2s; --dl-write-hold: 1s"' : ''}>Cover title</h1></section>
+<section><h1${writing ? ' data-write="out" style="--dl-write-step: 1s; --dl-write-letter-in: 2s; --dl-write-delay: 10s; --dl-write-hold: 1s"' : ''}>Cover title</h1></section>
 <section><h2>Batch vs streaming</h2>
   <div class="box">plain box</div>
   <div class="box kf" id="kf1">keyframed box one</div>

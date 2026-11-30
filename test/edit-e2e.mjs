@@ -76,8 +76,9 @@ ${slides}
 const FIXTURES = {
   writing: deckOf(`    <section>
       <h2 data-write="out" style="--dl-write-step: 100ms; --dl-write-hold: 100ms; --dl-write-fade: 100ms">Go now</h2>
-      <div style="--dl-write-step: 100ms; --cf-write-fade: 1s">
-        <h3 data-write="out" style="--dl-write-letter-in: 400ms; --dl-write-hold: 200ms; --dl-write-fade: 200ms">ABC</h3>
+      <div style="--dl-write-step: 100ms; --cf-write-fade: 1s; --cf-write-delay: 300ms; --dl-write-fade-ease: ease-in-out">
+        <h3 data-write="out" style="--dl-write-delay: 200ms; --dl-write-letter-in: 400ms; --dl-write-letter-ease: ease-out;
+          --dl-write-hold: 200ms; --dl-write-fade: 400ms">ABC</h3>
         <p data-write>X</p>
       </div>
       <p data-write-after>Then speak</p>
@@ -296,7 +297,7 @@ try {
     const frames = [];
     let firstFrame, writtenFrame;
     await captureMotion({ navigate: (url) => movie.goto(url), evaluate: (js) => movie.evaluate(js), screenshot: () => movie.screenshot() }, {
-      url: srv.url + '?capture', slide: 1, to: 0, count: 12, fps: 10,
+      url: srv.url + '?capture', slide: 1, to: 0, count: 15, fps: 10,
       frameAt: async (index, png) => {
         if (index === 0) firstFrame = png;
         if (index === 7) writtenFrame = png;
@@ -318,13 +319,19 @@ try {
       frames[0]?.visible === 1 && frames[2]?.visible === 2 && frames[4]?.visible === 4
       && frames[7]?.visible === 7 && frames[9]?.fade === 1 && frames[10]?.fade === 0 && !firstFrame.equals(writtenFrame),
       JSON.stringify(frames));
-    check('writing', 'an Exact frame catches overlapping letter fades', frames[2]?.letters.join() === '0.5,0.25,0',
-      JSON.stringify(frames[2]));
-    check('writing', 'the full title holds for 200ms after its last letter finishes at 600ms',
-      frames[6]?.letters[2] === 1 && frames[8]?.title === 1 && frames[9]?.title === 0.5 && frames[10]?.title === 0,
-      JSON.stringify(frames));
-    check('writing', 'the follower waits for the slowest writer, which inherits the legacy fade-in',
-      frames[5]?.legacy === 0.5 && frames[9]?.follow === 0 && frames[10]?.follow === 1,
+    check('writing', 'Exact frames show the 200ms wait and overlapping ease-out fades',
+      frames[1]?.letters.join() === '0,0,0' && frames[2]?.letters.join() === '0,0,0'
+      && frames[3]?.letters[0] > 0.25 && frames[3].letters[0] < 1
+      && frames[4]?.letters[0] > 0.5 && frames[4].letters[0] < 1
+      && frames[4].letters[1] === frames[3].letters[0] && frames[4].letters[2] === 0,
+      JSON.stringify(frames.slice(1, 5)));
+    check('writing', 'the delayed title holds for 200ms after its last letter and eases out',
+      frames[7]?.letters[2] < 1 && frames[8]?.letters[2] === 1 && frames[10]?.title === 1
+      && frames[11]?.title > 0.75 && frames[11].title < 1 && frames[12]?.title === 0.5 && frames[14]?.title === 0,
+      JSON.stringify(frames.slice(7)));
+    check('writing', 'the follower waits for the writer with the inherited legacy delay and fade-in',
+      frames[2]?.legacy === 0 && frames[3]?.legacy === 0 && frames[8]?.legacy === 0.5
+      && frames[12]?.follow === 0 && frames[13]?.follow === 1,
       JSON.stringify(frames));
     await movie.goto(srv.url + '?capture=live#/2/0');
     const slot = await movie.locator(`${ACTIVE} h2`).evaluate((el) => ({

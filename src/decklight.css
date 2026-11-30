@@ -5437,15 +5437,16 @@ html.dl-placing-stop .decklight-stage, html.dl-placing-stop .decklight-stage * {
 .decklight :is(.dl-write-letter, .dl-write-gap)::before { content: attr(data-dl-write-glyph); }
 .decklight :is(.dl-write-letter, .dl-write-out) {
   --dl-write-tick: var(--dl-write-step, var(--cf-write-step, 45ms));
+  --dl-write-wait: var(--dl-write-delay, var(--cf-write-delay, 0ms));
 }
 .decklight .dl-write-letter {
-  animation: dl-write-show var(--dl-write-letter-in, var(--cf-write-fade, 0ms)) linear
-    calc(var(--dl-write-index) * var(--dl-write-tick)) both;
+  animation: dl-write-show var(--dl-write-letter-in, var(--cf-write-fade, 0ms)) var(--dl-write-letter-ease, linear)
+    calc(var(--dl-write-wait) + var(--dl-write-index) * var(--dl-write-tick)) both;
 }
 .decklight .dl-write-out {
   /* Without a letter fade, existing decks hold after the last full tick. */
-  animation: dl-write-fade var(--dl-write-fade, var(--cf-write-out, 350ms)) linear
-    calc((var(--dl-write-length) - 1) * var(--dl-write-tick)
+  animation: dl-write-fade var(--dl-write-fade, var(--cf-write-out, 350ms)) var(--dl-write-fade-ease, linear)
+    calc(var(--dl-write-wait) + (var(--dl-write-length) - 1) * var(--dl-write-tick)
       + var(--dl-write-letter-in, var(--cf-write-fade, var(--dl-write-tick)))
       + var(--dl-write-hold, var(--cf-write-hold, 900ms))) both;
 }
