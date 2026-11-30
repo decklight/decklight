@@ -32,7 +32,7 @@
 import { DEFAULT_CHARACTER_SVG, VISEMES } from './character-art.js';
 import { readJson, writeJson } from './prefs.js';
 import { faceLayout, FACE_CORNER } from '../../tools/face-layout.mjs';
-import { faceKeyParams } from '../../tools/face-key.mjs';
+import { faceKeyParams, validFaceCrop } from '../../tools/face-key.mjs';
 import { timelineFits } from '../../tools/viseme-fit.mjs';
 import { mouthTimeline, wavSamples } from '../../tools/mouth.mjs';
 
@@ -89,13 +89,44 @@ export function lipCorrection(d, rate = 1) {
   return { seek: false, rate };
 }
 
+// Insets refer to the original camera frame. object-fit:cover may already
+// have taken some of that frame away, especially in the square medallion.
+const crops = new WeakMap();
+function applyCrop(video) {
+  const crop = crops.get(video);
+  const aspect = (video.videoWidth / video.videoHeight) || Number(video.dataset.posterAspect);
+  const w = video.clientWidth, h = video.clientHeight;
+  if (!crop || !aspect || !w || !h) return;
+  const width = Math.max(w, h * aspect), height = Math.max(h, w / aspect);
+  const inset = (pct, source, box) => Math.max(0, pct * source / 100 - (source - box) / 2) + 'px';
+  video.style.clipPath = `inset(${inset(crop.top, height, h)} ${inset(crop.right, width, w)} ${inset(crop.bottom, height, h)} ${inset(crop.left, width, w)})`;
+}
+let cropObserver;
+function cropVideo(video, crop) {
+  if (validFaceCrop(crop) && Object.values(crop).some(Boolean)) {
+    crops.set(video, crop);
+    cropObserver ??= new ResizeObserver((entries) => entries.forEach(({ target }) => applyCrop(target)));
+    cropObserver.observe(video);
+    video.addEventListener('resize', cropSourceChanged);
+    applyCrop(video);
+  } else if (crops.delete(video)) {
+    cropObserver.unobserve(video);
+    video.removeEventListener('resize', cropSourceChanged);
+    video.style.removeProperty('clip-path');
+  }
+  video.classList.toggle('face-cropped', crops.has(video));
+}
+function cropSourceChanged(event) { applyCrop(event.target); }
+
 // The filter lives outside the stage so every printed page and the live
 // medallion can reference it. SVG defaults to linearRGB; the movie uses sRGB.
-function keyVideo(video, key) {
+function keyVideo(video, key, settings) {
+  cropVideo(video, settings?.faceCrop);
+  const spill = settings?.faceSpill !== false;
   const params = faceKeyParams(key);
   video.classList.toggle('face-keyed', !!params);
   if (!params) { video.style.removeProperty('filter'); return; }
-  const id = 'decklight-face-key-' + key.replace('#', '');
+  const id = 'decklight-face-key-' + key.replace('#', '') + (spill ? '-despill' : '');
   if (!document.getElementById(id)) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('width', '0');
@@ -112,10 +143,21 @@ function keyVideo(video, key) {
       const row = coefficients.join(' ');
       return `<feColorMatrix in="SourceGraphic" result="mask${i}" values="${row} ${row} ${row} 0 0 0 0 1"/>`;
     });
-    svg.innerHTML = `<filter id="${id}" color-interpolation-filters="sRGB">${masks.join('')}
+    // Clamp only the dominant screen channel to its strongest competitor.
+    // Compute the matte from the original RGB so despill cannot change opacity.
+    const caps = [0, 1, 2].filter((i) => i !== channel).map((other, i) => {
+      const rows = [0, 1, 2, 3].map((row) => {
+        const values = [0, 0, 0, 0, 0];
+        values[row === channel ? other : row] = 1;
+        return values.join(' ');
+      });
+      return `<feColorMatrix in="SourceGraphic" result="cap${i}" values="${rows.join(' ')}"/>`;
+    });
+    const despill = spill ? caps.join('') + '<feBlend in="cap0" in2="cap1" mode="lighten"/><feBlend in2="SourceGraphic" mode="darken" result="clean"/>' : '';
+    svg.innerHTML = `<filter id="${id}" color-interpolation-filters="sRGB">${despill}${masks.join('')}
       <feBlend in="mask0" in2="mask1" mode="lighten"/>
       <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0"/>
-      <feComposite in="SourceGraphic" operator="in"/></filter>`;
+      <feComposite in="${spill ? 'clean' : 'SourceGraphic'}" operator="in"/></filter>`;
     document.body.append(svg);
   }
   video.style.filter = `url(#${id})`;
@@ -189,10 +231,11 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // screen.
   let face = FACE_CORNER;
   let facePreview = null;
-  let playbackFaceKey = null;
+  let playbackFootage = null;
   function placeOverlay(overlay, at) {
     if (!overlay) return;
-    overlay.classList.toggle('face-full', at.kind === 'full');
+    overlay.classList.toggle('face-full', at.kind === 'full' || at.kind === 'overlay');
+    overlay.classList.toggle('face-overlay', at.kind === 'overlay');
     overlay.classList.toggle('face-hide', at.kind === 'hide');
     overlay.style.setProperty('--face-zoom', String(at.zoom));
     overlay.classList.toggle('face-small', at.zoom < 1);
@@ -304,6 +347,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   function showWritePreview(kind, at, clip = null, key = null) {
     root.classList.toggle('decklight-face-preview-full', !!kind && at.kind === 'full');
     if (previewVideo && (!clip || at?.kind === 'hide')) {
+      cropVideo(previewVideo, null);
       previewVideo.pause();
       previewVideo.removeAttribute('src');
       previewVideo.load();
@@ -349,9 +393,9 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
         previewVideo.src = clip;
         previewVideo.play().catch(() => {});
       }
-      keyVideo(previewVideo, key);
+      keyVideo(previewVideo, key, at);
     }
-    overlay.dataset.previewLabel = clip ? '' : at.kind === 'full' ? `Full screen · ${at.zoom}×`
+    overlay.dataset.previewLabel = clip ? '' : at.kind === 'overlay' ? `Over the slide · ${at.zoom}×` : at.kind === 'full' ? `Full screen · ${at.zoom}×`
       : kind === 'filmed' ? 'Filmed face' : '';
     overlay.classList.add('show');
   }
@@ -361,7 +405,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   async function printFace(section, slide, beat, track) {
     if (!section.hasAttribute('data-face')) return;
     const at = faceLayout(section.getAttribute('data-face'), beat);
-    if (at.kind !== 'full') return;
+    if (at.kind !== 'full' && at.kind !== 'overlay') return;
     const filmed = track?.dir ? await filmedSettingsFor(track, slide) : null;
     const camera = filmed && showFilmed();
     if (!camera && (mode === 'off' || (mode === 'viseme' && solo) || (filmed && mode === 'video'))) return;
@@ -370,8 +414,10 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     overlay.setAttribute('aria-hidden', 'true');
     placeOverlay(overlay, at);
     const showStillFrame = () => {
-      section.classList.add('decklight-face-page');
+      if (at.kind === 'full') section.classList.add('decklight-face-page');
       section.append(overlay);
+      const video = overlay.querySelector('video.face-cropped');
+      if (video) applyCrop(video);
     };
     if (camera || mode === 'video') {
       if (!track?.dir) return;
@@ -390,7 +436,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
           try { await poster.decode(); } catch { continue; }
           video.poster = poster.src;
           video.dataset.filmed = '1';
-          keyVideo(video, filmed.faceKey);
+          video.dataset.posterAspect = String(poster.naturalWidth / poster.naturalHeight);
+          keyVideo(video, filmed.faceKey, filmed);
           showStillFrame();
           return;
         }
@@ -403,7 +450,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       // Some slides have only audio. Keep their ordinary printed slide
       // unless one of the recorded clips really has a frame to show.
       video.addEventListener('loadeddata', () => {
-        keyVideo(video, filmed?.faceKey);
+        keyVideo(video, filmed?.faceKey, filmed);
         if (filmed) video.dataset.filmed = '1';
         showStillFrame();
       }, { once: true });
@@ -751,8 +798,9 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
         if (currentKey !== key || mode !== 'video') return;
         if (beforeCamera !== null && (!filmed || !ok)) { stop(); return; }
         if (ok && (hasBeat || filmed)) videoEl.dataset.filmed = '1'; else delete videoEl.dataset.filmed;
-        playbackFaceKey = ok ? filmed?.faceKey : null;
-        keyVideo(videoEl, videoEl.dataset.filmed && facePreview?.track === set ? facePreview.faceKey : playbackFaceKey);
+        playbackFootage = ok ? filmed : null;
+        const settings = videoEl.dataset.filmed && facePreview?.track === set ? facePreview : playbackFootage;
+        keyVideo(videoEl, settings?.faceKey, settings);
         filmedZoom = ok ? filmed?.faceZoom ?? 1 : 1;
         placeAt(slideNo, beat);
         if (ok || (!audioUrl && !hidden)) {
@@ -870,7 +918,10 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     get bridge() { return BRIDGE; },
     previewFace(next) {
       facePreview = next;
-      if (videoEl?.dataset.filmed) keyVideo(videoEl, next?.track ? next.faceKey : playbackFaceKey);
+      if (videoEl?.dataset.filmed) {
+        const settings = next?.track ? next : playbackFootage;
+        keyVideo(videoEl, settings?.faceKey, settings);
+      }
       applyFace();
     },
     placeAt, showWritePreview, printFace, setMode, setSolo, prefetchSentence, beginSentence, beginSlide, prefetchFiles,

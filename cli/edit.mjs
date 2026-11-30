@@ -5463,10 +5463,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
         let drift = [];
         let realign = null;
         let faces = [];
-        let faceKey, faceZoom;
+        let faceKey, faceZoom, faceCrop, faceSpill;
         try {
           const m = JSON.parse(readFileSync(resolve(root2, rel, 'manifest.json'), 'utf8'));
-          faceKey = m.faceKey; faceZoom = m.faceZoom;
+          faceKey = m.faceKey; faceZoom = m.faceZoom; faceCrop = m.faceCrop; faceSpill = m.faceSpill;
           engine = m.engine ?? null; voice = m.voice ?? null; voiceId = m.voiceId ?? null; manifest = true; mine = m.recorder === 'mic';
           // …and the rest of who voiced it, so the V panel re-voices a
           // synthesized track as itself rather than as the live voice (#919)
@@ -5508,7 +5508,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
           mine,
           drift,
           faces,
-          ...(faceKey ? { faceKey } : {}), ...(faceZoom ? { faceZoom } : {}),
+          ...(faceKey ? { faceKey } : {}), ...(faceZoom ? { faceZoom } : {}), faceCrop, faceSpill,
           // the clips with no viseme sidecar beside them: what the drawn
           // character needs made before a video can have it (the export card says so)
           nolips: wav.filter((e) => !entries.some((x) => x.name === e.name.replace(/\.[^.]+$/, '.visemes.json'))).length,
@@ -6125,14 +6125,17 @@ export async function editMain(args, { onListen = null, client } = {}) {
       const dir = url.searchParams.get('dir');
       const folder = dir?.trim() && trackDir(dir);
       if (!folder) return json(400, { ok: false, error: 'Choose a track folder beside this deck.' });
-      try { return json(200, { ok: true, key: await sampleTrackScreen(folder, readManifest(folder)) }); }
+      try {
+        const crop = url.searchParams.get('crop');
+        return json(200, { ok: true, key: await sampleTrackScreen(folder, readManifest(folder), crop ? JSON.parse(crop) : undefined) });
+      }
       catch (e) { return json(400, { ok: false, error: e.message }); }
     },
     'POST /deck/edit/narration/face-key': async ({ body, json }) => {
-      const { dir, key, zoom } = JSON.parse(body || '{}') ?? {};
+      const { dir, key, zoom, crop, spill } = JSON.parse(body || '{}') ?? {};
       const folder = typeof dir === 'string' && dir.trim() && trackDir(dir);
       if (!folder) return json(400, { ok: false, error: 'Choose a track folder beside this deck.' });
-      try { return json(200, { ok: true, ...await updateTrackFace(folder, { key, zoom }) }); }
+      try { return json(200, { ok: true, ...await updateTrackFace(folder, { key, zoom, crop, spill }) }); }
       catch (e) { return json(400, { ok: false, error: e.message }); }
     },
     'GET /deck/edit/narration/tracks': tracksRoute,

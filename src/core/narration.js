@@ -18,7 +18,7 @@ import { createCharacter, concatTimelines } from './character.js';
 import { createFilmRecorder, cameraUnavailable, refusal as cameraRefusal } from './film.js';
 import { createFaceCam, hasCamera } from './facecam.js';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
-import { sampleFaceKey, SAMPLE_WIDTH, SAMPLE_HEIGHT, NO_SCREEN } from '../../tools/face-key.mjs';
+import { CROP_EDGES, NO_CROP, validFaceCrop, sampleFaceKey, SAMPLE_WIDTH, SAMPLE_HEIGHT, NO_SCREEN } from '../../tools/face-key.mjs';
 import { faceLayout, faceValue, parseFaceLayout, validFaceZoom, FACE_CORNERS, FACE_ZOOM_MIN, FACE_ZOOM_MAX } from '../../tools/face-layout.mjs';
 import { splitSentences, speechRuns, stripPauses, spoken, canonMarks, writtenMarks, stripAudioTags, hasWords, voicedPauses, CLICK_MARK, PAUSE_MARK } from '../../tools/sentences.mjs';
 import { rangeLabel } from './ranges.js';
@@ -2387,7 +2387,7 @@ export function createNarration({
     if (character.solo) return 'fills the screen on every slide';
     const sl = instance.state.slide;
     const at = faceLayout(instance._sections?.[sl - 1]?.getAttribute('data-face') ?? null, 1);
-    return `slide ${sl}: ${at.kind === 'hide' ? 'hidden' : at.kind === 'full' ? `full screen${at.zoom !== 1 ? ` at ${at.zoom}×` : ''}`
+    return `slide ${sl}: ${at.kind === 'hide' ? 'hidden' : at.kind === 'overlay' ? 'over the slide' : at.kind === 'full' ? `full screen${at.zoom !== 1 ? ` at ${at.zoom}×` : ''}`
       : `in the ${cornerSaid(at.at ?? deckCorner())} corner`}`;
   }
   /** The rows of the second question, onto the home view. */
@@ -2629,7 +2629,7 @@ export function createNarration({
     if (!Array.isArray(m?.slides) || knownOf(t)) return;
     const faces = m.slides.flatMap((s, i) => s?.face ? [i + 1] : []);
     if (m.recorder === 'mic' || faces.length) narrKnown.set(dirKey(t.dir), {
-      dir: t.dir, mine: true, faces, faceKey: m.faceKey, faceZoom: m.faceZoom,
+      dir: t.dir, mine: true, faces, faceKey: m.faceKey, faceZoom: m.faceZoom, faceCrop: m.faceCrop, faceSpill: m.faceSpill,
       slides: m.slides.flatMap((s, i) => s ? [i + 1] : []),
     });
   }
@@ -3026,6 +3026,33 @@ export function createNarration({
     return CORNER_ORDER.includes(at) ? at : 'br';
   };
   const cornerSaid = (at) => Object.keys(FACE_CORNERS).find((k) => FACE_CORNERS[k] === at).replace('-', ' ');
+  function cropControls(card, initial, onCrop) {
+    let crop = validFaceCrop(initial) ? initial : NO_CROP;
+    const group = document.createElement('fieldset');
+    group.className = 'face-crop-controls';
+    const legend = document.createElement('legend');
+    legend.textContent = 'Crop camera edges (%)';
+    group.append(legend);
+    for (const edge of CROP_EDGES) {
+      const label = document.createElement('label');
+      label.textContent = edge;
+      const input = document.createElement('input');
+      Object.assign(input, { type: 'number', min: '0', max: '99', step: '1', value: String(crop[edge]) });
+      input.addEventListener('input', () => {
+        const next = { ...crop, [edge]: input.valueAsNumber };
+        const valid = validFaceCrop(next);
+        input.setCustomValidity(valid ? '' : 'Leave part of the camera frame visible.');
+        if (valid) { crop = next; onCrop(crop); }
+      });
+      input.addEventListener('change', () => {
+        input.value = String(crop[edge]);
+        input.setCustomValidity('');
+      });
+      label.append(input);
+      group.append(label);
+    }
+    card.append(group);
+  }
   function openFacePlacement(from = 'tracks', scope = 'slide', track = null) {
     const slide = instance.state.slide;
     const attr = scope === 'slide' ? instance._sections?.[slide - 1]?.getAttribute('data-face') : null;
@@ -3035,6 +3062,7 @@ export function createNarration({
     narrFace = {
       ...placement, from, scope, slide, track,
       faceKey: knownOf(track)?.faceKey ?? null, cornerZoom: knownOf(track)?.faceZoom ?? 1,
+      faceCrop: knownOf(track)?.faceCrop ?? NO_CROP, faceSpill: knownOf(track)?.faceSpill !== false,
       explicitZoom: rule?.zoom != null, at: placement.at ?? deckCorner(),
       byBeat: parseFaceLayout(attr).rules.some((r) => r.from > 1),
     };
@@ -3050,7 +3078,7 @@ export function createNarration({
     const saved = await response.json();
     if (!response.ok || !saved.ok) throw new Error(saved.error || 'The camera settings could not be saved.');
     const k = knownOf({ dir });
-    if (k) Object.assign(k, { faceKey: saved.faceKey, faceZoom: saved.faceZoom });
+    if (k) Object.assign(k, { faceKey: saved.faceKey, faceZoom: saved.faceZoom, faceCrop: saved.faceCrop, faceSpill: saved.faceSpill });
     manifests.delete(dir + '/manifest.json');
     refreshWritePreview();
   }
@@ -3068,6 +3096,8 @@ export function createNarration({
         const k = knownOf(draft.track);
         const changes = {};
         if (draft.faceKey !== (k.faceKey ?? null)) changes.key = draft.faceKey ?? 'off';
+        if (draft.faceSpill !== (k.faceSpill !== false)) changes.spill = draft.faceSpill;
+        if (CROP_EDGES.some((edge) => draft.faceCrop[edge] !== (k.faceCrop ?? NO_CROP)[edge])) changes.crop = draft.faceCrop;
         if (draft.cornerZoom !== (k.faceZoom ?? 1)) changes.zoom = draft.cornerZoom;
         if (Object.keys(changes).length) await saveFootage(draft.track.dir, changes);
         if (!placement) {
@@ -3536,7 +3566,7 @@ export function createNarration({
         corner.setAttribute('aria-label', cornerSaid(at));
         sketch.appendChild(corner);
       }
-      if (draft.kind === 'full') {
+      if (draft.kind === 'full' || draft.kind === 'overlay') {
         const full = Object.assign(document.createElement('span'), {
           className: 'narr-face-full-preview', textContent: `${draft.zoom}×`,
         });
@@ -3559,7 +3589,8 @@ export function createNarration({
           else {
             draft.sampling = true;
             try {
-              const url = editBase() + '/deck/edit/narration/face-key?dir=' + encodeURIComponent(draft.track.dir);
+              const url = editBase() + '/deck/edit/narration/face-key?dir=' + encodeURIComponent(draft.track.dir)
+                + '&crop=' + encodeURIComponent(JSON.stringify(draft.faceCrop));
               const response = await fetch(url);
               const result = await response.json();
               if (!response.ok || !result.ok) throw new Error(result.error || 'Could not sample the footage.');
@@ -3579,6 +3610,13 @@ export function createNarration({
         } });
         narrRows.push({ group: 'on every slide', text: 'Green screen', switch: !!draft.faceKey, blocked,
           flavor: draft.faceKey ? 'keyed out' : 'sample from the footage', commit: toggleKey });
+        if (draft.faceKey) narrRows.push({ group: 'on every slide', text: 'Suppress colour spill', switch: draft.faceSpill, blocked,
+          commit: () => { draft.faceSpill = !draft.faceSpill; renderNarr('face'); } });
+        cropControls(card, draft.faceCrop, (crop) => {
+          draft.faceCrop = crop;
+          character.previewFace(draft);
+          refreshWritePreview();
+        });
         const size = (n) => {
           draft.cornerZoom = Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, n));
           if (draft.kind === 'corner' && !draft.explicitZoom) draft.zoom = draft.cornerZoom;
@@ -3609,7 +3647,9 @@ export function createNarration({
         const WHERE = `on slide ${slide}`;
         narrRows.push({ group: WHERE, text: 'In the corner', cur: draft.kind === 'corner', commit: () => change({ kind: 'corner' }) });
         narrRows.push({ group: WHERE, text: 'Full screen', flavor: 'the slide steps aside', cur: draft.kind === 'full', commit: () => change({ kind: 'full' }) });
-        if (draft.kind === 'full' || (draft.track && draft.kind === 'corner')) {
+        narrRows.push({ group: WHERE, text: 'Over the slide', flavor: 'keep the whole slide behind the presenter',
+          cur: draft.kind === 'overlay', commit: () => change({ kind: 'overlay' }) });
+        if (draft.kind === 'overlay' || draft.kind === 'full' || (draft.kind === 'corner' && (draft.track || now === 'cartoon'))) {
           const zoom = (delta) => change({ zoom: Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, draft.zoom + delta)), explicitZoom: true });
           const presets = Object.assign(document.createElement('div'), { className: 'narr-face-presets' });
           presets.setAttribute('role', 'group');
@@ -5133,6 +5173,7 @@ export function createNarration({
   // the Camera option: your face, filmed with every beat (facecam.js)
   let micCam = null;         // the camera, open from the card's preview to the last take
   let micFaceZoom;
+  let micFaceCrop, micFaceSpill;
   let micFaceKey;            // undefined preserves this track's existing screen colour
   let micCamView = null;     // its mirrored preview, moved into whichever card is up
   let micCamHas = false;     // a camera is there to offer (asked of the device list)
@@ -6046,7 +6087,9 @@ export function createNarration({
     const slot = card?.querySelector('.rec-cam-slot');
     if (slot && micCamView && micCam?.stream) {
       const mini = slot.classList.contains('rec-cam-mini');
-      character.keyVideo(micCamView, mini ? null : micFaceKey ?? micTarget?.clash?.faceKey);
+      character.keyVideo(micCamView, mini ? null : micFaceKey ?? micTarget?.clash?.faceKey, mini ? null : {
+        faceCrop: micFaceCrop ?? micTarget?.clash?.faceCrop, faceSpill: micFaceSpill ?? micTarget?.clash?.faceSpill,
+      });
       const zoom = mini ? 1 : recorderZoom();
       micCamView.style.transform = 'scale(' + (-zoom) + ', ' + zoom + ')';
       micCamView.style.transformOrigin = zoom < 1 ? 'center bottom' : '50% 40%';
@@ -6067,6 +6110,8 @@ export function createNarration({
       ${face && editBase() != null ? `<label class="rec-line">Behind me <select class="rec-screen" ${micCam?.stream ? '' : 'disabled'}>
         <option value="off">A room</option><option value="auto" ${(micFaceKey ?? micTarget?.clash?.faceKey ?? 'off') !== 'off' ? 'selected' : ''}>A green or blue screen</option>
       </select></label><span class="rec-screen-why rec-warn" role="status"></span>
+      <label class="rec-line"><input type="checkbox" class="rec-face-spill" ${(micFaceSpill ?? micTarget?.clash?.faceSpill) !== false ? 'checked' : ''}>Suppress colour spill</label>
+      <div class="rec-crop"></div>
       <label class="rec-line">Size in the corner <input class="rec-face-zoom" type="number" min="0.5" max="4" step="0.25" value="${recorderZoom()}">×</label>` : ''}
       <div class="rec-cam-slot"></div>
       <div class="rec-opt-why rec-cam-says">${says}</div></div>`;
@@ -6080,6 +6125,15 @@ export function createNarration({
   }
   function wireCamera(card) {
     const screen = card?.querySelector('.rec-screen');
+    const cropSlot = card?.querySelector('.rec-crop');
+    if (cropSlot && !cropSlot.firstChild) cropControls(cropSlot, micFaceCrop ?? micTarget?.clash?.faceCrop, (crop) => {
+      micFaceCrop = crop;
+      mountCamView(card);
+    });
+    card?.querySelector('.rec-face-spill')?.addEventListener('change', (event) => {
+      micFaceSpill = event.target.checked;
+      mountCamView(card);
+    });
     const samplePreview = () => {
       if (!screen?.isConnected || screen.value !== 'auto') return;
       const why = card.querySelector('.rec-screen-why');
@@ -6092,7 +6146,8 @@ export function createNarration({
       canvas.height = SAMPLE_HEIGHT;
       const ctx = canvas.getContext('2d');
       ctx.drawImage(micCamView, 0, 0, canvas.width, canvas.height);
-      const key = sampleFaceKey(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+      const key = sampleFaceKey(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height,
+        micFaceCrop ?? micTarget?.clash?.faceCrop);
       if (key) micFaceKey = key;
       else screen.value = (micFaceKey ?? micTarget?.clash?.faceKey ?? 'off') === 'off' ? 'off' : 'auto';
       why.textContent = key ? '' : NO_SCREEN;
@@ -6175,7 +6230,7 @@ export function createNarration({
       wireFolderRow(card, (t) => {
         // the folder typed is the folder listed: its slides, its drift
         micTarget = { ...t, clash: micTracks.find((x) => x.dir === t.dir) ?? null, why: 'asked' };
-        micFaceKey = micFaceZoom = undefined;
+        micFaceCrop = micFaceSpill = micFaceKey = micFaceZoom = undefined;
         if (card.querySelector('.rec-cam-row')) repaintCamRow();
         const rows = card.querySelector('.rec-slides');
         if (rows) { rows.outerHTML = slideRows(); wireSlides(card); }
@@ -6424,8 +6479,8 @@ export function createNarration({
     const target = micTarget ?? targetFor({ mine: true }, await knownTracks());
     if (run !== micRun) return;
     const dir = base == null ? null : { base, name: target.dir };
-    const footageSettings = { key: micFaceKey, zoom: micFaceZoom };
-    let saveSettings = micFaceKey !== undefined || micFaceZoom !== undefined;
+    const footageSettings = { key: micFaceKey, zoom: micFaceZoom, crop: micFaceCrop, spill: micFaceSpill };
+    let saveSettings = Object.values(footageSettings).some((v) => v !== undefined);
     let stopped = false;
     const plans = list.map((sl) => recordPlan(notesSegs(sl), buildSteps(sl), notesDisplaySegs(sl)));
     // where the take starts, and (the row's end, or --beats) stops; a slide
@@ -6737,7 +6792,7 @@ export function createNarration({
     root.appendChild(micEl);
     const why = micUnavailable();
     micTarget = null;
-    micFaceKey = micFaceZoom = undefined;
+    micFaceCrop = micFaceSpill = micFaceKey = micFaceZoom = undefined;
     micTracks = [];
     micOnly = only ? new Set(only) : null;
     micDecide = new Map(decide ?? []);
@@ -6791,6 +6846,7 @@ export function createNarration({
     isOpen: () => !!micEl,
     close: closeMicRecorder,
     keydown(e) {
+      if (e.target?.closest?.('.face-crop-controls') && e.key !== 'Escape') return false;
       if (micView === 'capture') {
         // → / Enter / ⎵ all end the beat. Space is the universal advance key
         // in a presentation, and binding it to "discard that take" is a trap
@@ -6849,6 +6905,7 @@ export function createNarration({
     isOpen: () => !!narrEl,
     close: closeNarrPicker,
     keydown(e) {
+      if (e.target?.closest?.('.face-crop-controls') && e.key !== 'Escape') return false;
       if (narrView === 'custom') {
         // everything else types into the input
         if (e.key === 'Enter') { commitCustomTone(); return true; }

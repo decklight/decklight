@@ -257,8 +257,8 @@ try {
   assert.ok(pixel(still, .50, .63, '0').every((c) => c > 200), 'PowerPoint holds a decoded presenter frame');
   assert.ok(pixel(still, .78, .60, '0')[2] > 180 && pixel(still, .78, .60, '0')[0] < 80, 'PowerPoint keys the screen');
 
-  writeFileSync(deck, filmedDeck.replace('data-face="full"', 'data-face="bottom-right"'));
   const manifest = join(vo, 'manifest.json');
+  writeFileSync(deck, filmedDeck.replace('data-face="full"', 'data-face="bottom-right"'));
   writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), faceZoom: 2 }));
   for (const mode of ['exact', 'live']) {
     const file = join(dir, 'corner-' + mode + '.mp4');
@@ -266,6 +266,28 @@ try {
     assert.ok(pixel(file, .832, .833).every((c) => c > 200), `${mode}: the presenter grows at the track's corner zoom`);
     const outside = pixel(file, .965, .66);
     assert.ok(outside[2] > 180 && outside[0] < 80, `${mode}: the medallion keeps its diameter`);
+  }
+  // A wall at the left edge of the camera, green reflected onto the subject,
+  // and slide content with no keep marker all exercise different layers.
+  writeFileSync(deck, filmedDeck.replace('data-face="full"', 'data-face="overlay 0.75"')
+    .replace('--bg: #1830df', '--bg: black').replace('background: blue', 'background: yellow'));
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=lime:s=320x180:d=1.5',
+    '-vf', 'drawbox=x=0:y=0:w=64:h=180:color=red:t=fill,drawbox=x=100:y=60:w=120:h=60:color=0x647864:t=fill,drawbox=x=130:y=60:w=60:h=60:color=white:t=fill', join(vo, 'slide-02.mp4')]);
+  const original = JSON.parse(readFileSync(manifest, 'utf8'));
+  writeFileSync(manifest, JSON.stringify({ ...original, faceKey: 'green', faceCrop: { top: 0, right: 0, bottom: 0, left: 22 } }));
+  for (const mode of ['exact', 'live', 'pptx']) {
+    let frame = join(dir, 'over-slide-' + mode + '.mp4');
+    if (mode === 'pptx') {
+      execFileSync(process.execPath, [join(root, 'cli', 'decklight.mjs'), 'pptx', deck, '-o', pptx]);
+      frame = still;
+      writeFileSync(frame, unzip(readFileSync(pptx)).get('ppt/media/slide2.png'));
+    } else render(frame, '--slides', '2', '--render', mode, '--quality', 'draft');
+    const rgb = (x, y) => pixel(frame, x, y, mode === 'pptx' ? '0' : '0.8');
+    assert.ok(rgb(.08, .88)[1] > 200, `${mode}: unmarked yellow slide body shows behind presenter`);
+    assert.ok(rgb(.20, .55).every((c) => c < 35), `${mode}: crop removes the red wall at 0.75×`);
+    assert.ok(rgb(.5, .63).every((c) => c > 200), `${mode}: white foreground stays in place`);
+    const edge = rgb(.40, .63);
+    assert.ok(edge[0] > 50 && Math.max(...edge) - Math.min(...edge) < 8, `${mode}: green spill cleared from grey edge (${edge})`);
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });

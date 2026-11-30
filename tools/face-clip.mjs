@@ -16,7 +16,7 @@
 
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NO_SCREEN, SAMPLE_WIDTH, SAMPLE_HEIGHT, sampleFaceKey, setManifestFaceKey } from './face-key.mjs';
+import { NO_SCREEN, SAMPLE_WIDTH, SAMPLE_HEIGHT, sampleFaceKey, setManifestFaceKey, validFaceCrop } from './face-key.mjs';
 import { validFaceZoom } from './face-layout.mjs';
 import { readManifest } from './deck-family.mjs';
 import { writeFileAtomic } from './atomic-write.mjs';
@@ -24,24 +24,32 @@ import { runAsync, CODEC_MS, PROBE_MS } from './exec.mjs';
 
 export const FACE_FPS = 25;
 
-export async function updateTrackFace(dir, { key, zoom }) {
+export async function updateTrackFace(dir, { key, zoom, crop, spill }) {
   if (zoom !== undefined && !validFaceZoom(zoom)) throw new Error('Corner size must be between 0.5 and 4.');
-  if (key === undefined && zoom === undefined) throw new Error('Choose a screen colour or corner size.');
+  if (crop !== undefined && !validFaceCrop(crop)) throw new Error('Crop percentages must leave part of the frame visible.');
+  if (spill !== undefined && typeof spill !== 'boolean') throw new Error('Spill suppression must be on or off.');
+  if ([key, zoom, crop, spill].every((v) => v === undefined)) throw new Error('Choose a footage setting.');
   const read = () => {
     const m = readManifest(dir);
     if (!Array.isArray(m?.slides)) throw new Error('No recorded track manifest in ' + dir);
     return m;
   };
-  if (key === 'auto') key = await sampleTrackScreen(dir, read());
+  if (key === 'auto') key = await sampleTrackScreen(dir, read(), crop);
   // Merge into the latest take after FFmpeg returns.
   const manifest = read();
   if (key !== undefined) setManifestFaceKey(manifest, key);
   if (zoom !== undefined) manifest.faceZoom = zoom;
+  if (crop !== undefined) {
+    if (Object.values(crop).some(Boolean)) manifest.faceCrop = crop;
+    else delete manifest.faceCrop;
+  }
+  if (spill !== undefined) manifest.faceSpill = spill;
   writeFileAtomic(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-  return { faceKey: manifest.faceKey ?? null, faceZoom: manifest.faceZoom ?? 1 };
+  return { faceKey: manifest.faceKey ?? null, faceZoom: manifest.faceZoom ?? 1,
+    faceCrop: manifest.faceCrop, faceSpill: manifest.faceSpill };
 }
 
-export async function sampleTrackScreen(dir, manifest) {
+export async function sampleTrackScreen(dir, manifest, crop = manifest?.faceCrop) {
   for (const [i, slide] of (manifest?.slides ?? []).entries()) {
     if (!slide?.face) continue;
     const stem = 'slide-' + String(i + 1).padStart(2, '0');
@@ -51,7 +59,7 @@ export async function sampleTrackScreen(dir, manifest) {
     const rgba = await runAsync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf',
       `scale=${SAMPLE_WIDTH}:${SAMPLE_HEIGHT}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'],
     { encoding: 'buffer', timeout: PROBE_MS, why: 'sampling the screen colour' });
-    const key = sampleFaceKey(rgba);
+    const key = sampleFaceKey(rgba, SAMPLE_WIDTH, SAMPLE_HEIGHT, crop);
     if (!key) throw new Error(NO_SCREEN);
     return key;
   }

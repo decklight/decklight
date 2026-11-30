@@ -30,6 +30,7 @@ test('data-face: no attribute, or nothing it understands, is the corner', () => 
 });
 
 test('data-face: a slide-wide value, with a bounded zoom', () => {
+  assert.equal(faceValue(faceLayout('hide 2:overlay 0.75', 2)), 'overlay 0.75');
   assert.deepEqual(faceLayout('full'), { kind: 'full', zoom: 1 });
   assert.deepEqual(faceLayout('full 1.4'), { kind: 'full', zoom: 1.4 });
   assert.deepEqual(faceLayout('FULL 1.5x'), { kind: 'full', zoom: 1.5 }, 'any case, and 1.5x as a person writes it');
@@ -135,6 +136,9 @@ test('screen colours project to transparent, neutral pixels stay opaque', () => 
   const excess = ([r,g,b]) => g - Math.max(r,b);
   for (const pixel of [left,right]) assert.ok(excess(pixel) >= high);
   for (const pixel of [skin,[255,255,255],[135,135,135],[40,32,24]]) assert.ok(excess(pixel) <= low);
+  const wall = Buffer.concat([Buffer.from(skin), frame, Buffer.from(skin)]);
+  assert.equal(sampleFaceKey(wall, 10, 1), null);
+  assert.equal(sampleFaceKey(wall, 10, 1, { left: 10, right: 10, top: 0, bottom: 0 }), '#a0b05e');
   frame.set(skin, 0);
   assert.equal(sampleFaceKey(frame, 8, 1), null);
   frame.set([100,140,156,255], 0);

@@ -796,7 +796,7 @@ const cameraManifests = new Map();
       // A directory track only needs the key and which slides were filmed.
       // Recorder manifests also contain the words read aloud on every beat.
       cameraManifests.set(d + '/manifest.json', {
-        faceKey: track.faceKey, faceZoom: track.faceZoom, recorder: track.recorder, slides: track.slides.map((s) => s?.face ? { face: true } : null),
+        faceKey: track.faceKey, faceZoom: track.faceZoom, faceCrop: track.faceCrop, faceSpill: track.faceSpill, recorder: track.recorder, slides: track.slides.map((s) => s?.face ? { face: true } : null),
       });
     }
     let mp4s = 0;
