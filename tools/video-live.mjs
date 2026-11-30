@@ -20,7 +20,7 @@ import { openPage } from './cdp.mjs';
 // Everything the watchdog reads is on `window.__dlLive`: when the loop last
 // ran, the talk time it showed, the beat it is on, when the slide last
 // changed, the first error, and the media events the watchdog has not read yet.
-function playTalk(beats, fps, fault) {
+async function playTalk(beats, fps, fault) {
   const root = document.querySelector('.decklight');
   const deck = root?.__decklight;
   if (!deck) throw new Error('the deck did not initialize');
@@ -32,6 +32,25 @@ function playTalk(beats, fps, fault) {
   let overlay;
   let video;
   const note = (what) => { if (state.events.length < 200) state.events.push(what); };
+  // Decode the first camera picture before starting the capture clock. Keep
+  // the next beat's clip loading while this one plays.
+  function prepareFace(beat) {
+    if (!beat?.face) return null;
+    const clip = document.createElement('video');
+    clip.muted = true;
+    clip.playsInline = true;
+    clip.preload = 'auto';
+    clip.src = beat.face.url;
+    return clip;
+  }
+  let prepared = prepareFace(beats[0]);
+  if (prepared && prepared.readyState < 2) {
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Timed out loading the first camera frame')), 15000);
+      prepared.addEventListener('loadeddata', () => { clearTimeout(timeout); resolve(); }, { once: true });
+      prepared.addEventListener('error', () => { clearTimeout(timeout); reject(new Error('Could not decode the first camera frame')); }, { once: true });
+    });
+  }
   function show(time) {
     if (fault?.kind === 'throw' && time >= fault.at) throw new Error('simulated failure at ' + fault.at + ' s');
     let next = Math.max(0, index);
@@ -39,6 +58,8 @@ function playTalk(beats, fps, fault) {
     const beat = beats[next];
     const elapsed = Math.max(0, time - beat.start);
     if (next !== index) {
+      const clip = next === index + 1 ? prepared : prepareFace(beat);
+      prepared = prepareFace(beats[next + 1]);
       index = next;
       state.index = next;
       pose = -1;
@@ -46,7 +67,10 @@ function playTalk(beats, fps, fault) {
       if (at !== shown) { shown = at; state.changedAt = wall(); }
       deck.goto(beat.slide, beat.step);
       deck.character?.stop();
-      if (video) video.pause();
+      if (video) {
+        video.pause();
+        deck.character.keyVideo(video, null);
+      }
       overlay?.remove();
       root.classList.remove('decklight-face-full');
       video = null;
@@ -54,24 +78,22 @@ function playTalk(beats, fps, fault) {
         overlay = document.createElement('div');
         const full = beat.face.kind === 'full';
         overlay.className = 'decklight-character show mode-video pos-' + (beat.face.at ?? 'br');
-        overlay.classList.toggle('face-full', full);
+        overlay.classList.toggle('face-full', full || beat.face.kind === 'overlay');
+        overlay.classList.toggle('face-overlay', beat.face.kind === 'overlay');
         overlay.classList.toggle('face-small', beat.face.zoom < 1);
         overlay.style.setProperty('--face-zoom', beat.face.zoom);
         root.classList.toggle('decklight-face-full', full);
-        const face = video = document.createElement('video');
-        face.muted = true;
-        face.playsInline = true;
+        const face = video = clip;
         face.className = 'live';
         face.dataset.filmed = '1';
-        if (beat.face.key) deck.character.keyVideo(face, beat.face.key);
+        deck.character.keyVideo(face, beat.face.key, beat.face);
         for (const type of ['waiting', 'stalled', 'error']) {
           face.addEventListener(type, () => note('slide ' + beat.slide + ' face video: ' + type
             + (type === 'error' && face.error ? ' (' + (face.error.message || 'code ' + face.error.code) + ')' : '')));
         }
-        face.src = beat.face.url;
         overlay.append(face);
         root.append(overlay);
-        face.currentTime = elapsed;
+        if (elapsed > 0) face.currentTime = elapsed;
         face.play().catch(() => {});
       }
     }
@@ -187,7 +209,8 @@ export async function captureLive({ plan, chrome, url, settings, work, exec, sig
     const input = beat.audio ? ['-i', beat.audio, '-af', 'apad'] : ['-f', 'lavfi', '-i', 'anullsrc'];
     await exec('ffmpeg', ['-y', ...input, ...fmt, '-t', String(beat.duration), file]);
     audioFiles.push(file);
-    const face = beat.face && { kind: beat.face.kind, at: beat.face.at, zoom: beat.face.zoom, key: beat.face.key, url: '/decklight-live/face-' + i + '.mp4' };
+    const face = beat.face && { kind: beat.face.kind, at: beat.face.at, zoom: beat.face.zoom, key: beat.face.key,
+      faceCrop: beat.face.faceCrop, faceSpill: beat.face.faceSpill, url: '/decklight-live/face-' + i + '.mp4' };
     if (face) media.set(face.url, beat.face.clip);
     const poses = beat.poses.map(({ character, placement, audioOffset, force }) => ({ character, placement, audioOffset, force }));
     beats.push({ slide: beat.slide, step: beat.step, start: duration, end: duration + beat.duration, face, poses });

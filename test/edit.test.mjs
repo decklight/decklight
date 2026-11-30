@@ -1836,10 +1836,11 @@ test('a slide filmed, then recorded again without the camera, loses its face, an
 
   for (const f of ['slide-01.mp4', 'slide-01-01.mp4', 'slide-01-02.mp4']) writeFileSync(path.join(me, f), 'clip');
   assert.equal((await manifest({ 1: { segments: [1, 2], face: true } })).ok, true);
-  const setKey = (key, zoom) => fetch(`${base}/deck/edit/narration/face-key`, {
-    method: 'POST', body: JSON.stringify({ dir: 'voices/me', key, zoom }),
+  const setKey = (key, zoom, extras) => fetch(`${base}/deck/edit/narration/face-key`, {
+    method: 'POST', body: JSON.stringify({ dir: 'voices/me', key, zoom, ...extras }),
   });
-  assert.equal((await setKey('green', 1.5)).status, 200);
+  const crop = { left: 15, right: 8, top: 4, bottom: 0 };
+  assert.equal((await setKey('green', 1.5, { crop, spill: false })).status, 200);
   const read = () => JSON.parse(readFileSync(path.join(me, 'manifest.json'), 'utf8'));
   assert.equal(read().faceKey, 'green', 'the Camera checkbox sets the key with the take');
   assert.equal(JSON.parse(readFileSync(path.join(me, 'manifest.json'), 'utf8')).slides[0].face, true);
@@ -1848,6 +1849,9 @@ test('a slide filmed, then recorded again without the camera, loses its face, an
   await manifest({ 1: { segments: [1, 2] } });
   assert.equal(read().faceKey, 'green', 'a voice-only retake keeps the track setting');
   assert.equal(read().faceZoom, 1.5);
+  assert.deepEqual(read().faceCrop, crop);
+  assert.equal(read().faceSpill, false);
+  assert.equal((await setKey('off', 1, { crop: { ...crop, right: 85 } })).status, 400);
   assert.equal((await setKey('off', 4.5)).status, 400);
   assert.equal((await setKey('#777777')).status, 400);
   assert.equal(read().faceKey, 'green');

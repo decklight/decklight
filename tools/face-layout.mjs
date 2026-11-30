@@ -25,7 +25,7 @@
 //
 // No imports and no DOM.
 
-export const FACE_KINDS = ['corner', 'hide', 'full'];
+export const FACE_KINDS = ['corner', 'hide', 'full', 'overlay'];
 export const FACE_ZOOM_MAX = 4;
 export const FACE_ZOOM_MIN = 0.5;
 export const validFaceZoom = (v) => Number.isFinite(v) && v >= FACE_ZOOM_MIN && v <= FACE_ZOOM_MAX;
@@ -90,7 +90,7 @@ export function faceLayout(attr, beat = 1, cornerZoom = 1) {
 export function faceValue({ kind, zoom = 1, at, explicitZoom = false } = {}) {
   if (kind === 'hide') return 'hide';
   const z = clampZoom(Number(zoom) || 1);
-  if (kind === 'full') return z === 1 ? 'full' : `full ${z}`;
+  if (kind === 'full' || kind === 'overlay') return z === 1 ? kind : `${kind} ${z}`;
   const name = Object.keys(FACE_CORNERS).find((k) => FACE_CORNERS[k] === at);
   return z === 1 && !explicitZoom ? name ?? '' : `${name ?? 'corner'} ${z}`;
 }

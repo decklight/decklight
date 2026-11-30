@@ -15,18 +15,29 @@ export function faceKeyParams(key) {
   return { channel: blue ? 2 : 1, low, high };
 }
 
+export const CROP_EDGES = ['top', 'right', 'bottom', 'left'];
+export const NO_CROP = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
+
+export function validFaceCrop(crop) {
+  return crop != null && CROP_EDGES.every((edge) => Number.isFinite(crop[edge]) && crop[edge] >= 0)
+    && crop.top + crop.bottom < 100 && crop.left + crop.right < 100;
+}
+
 export const SAMPLE_WIDTH = 64;
 export const SAMPLE_HEIGHT = 48;
 export const NO_SCREEN = 'The frame edges are not mostly green or blue. Show the screen along both sides and try again.';
 
 // Sample the outer eighth on both sides. Use the tenth percentile among
 // the dominant hue's pixels, so dark areas count and isolated noise does not.
-export function sampleFaceKey(rgba, width = SAMPLE_WIDTH, height = SAMPLE_HEIGHT) {
+export function sampleFaceKey(rgba, width = SAMPLE_WIDTH, height = SAMPLE_HEIGHT, crop = NO_CROP) {
+  if (!validFaceCrop(crop)) crop = NO_CROP;
   const greens = [], blues = [];
-  const edge = Math.max(1, Math.floor(width / 8));
-  for (let y = 0; y < height; y++) {
+  const left = Math.floor(width * crop.left / 100), right = Math.ceil(width * (1 - crop.right / 100));
+  const top = Math.floor(height * crop.top / 100), bottom = Math.ceil(height * (1 - crop.bottom / 100));
+  const edge = Math.max(1, Math.floor((right - left) / 8));
+  for (let y = top; y < bottom; y++) {
     for (let i = 0; i < 2 * edge; i++) {
-      const x = i < edge ? i : width - 2 * edge + i;
+      const x = i < edge ? left + i : right - 2 * edge + i;
       const p = (y * width + x) * 4;
       const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
       const excess = Math.max(g, b) - Math.max(r, Math.min(g, b));
@@ -34,7 +45,7 @@ export function sampleFaceKey(rgba, width = SAMPLE_WIDTH, height = SAMPLE_HEIGHT
     }
   }
   const pixels = greens.length > blues.length ? greens : blues;
-  if (pixels.length <= edge * height) return null;
+  if (pixels.length <= edge * (bottom - top)) return null;
   pixels.sort((a, b) => a.excess - b.excess);
   const { r, g, b } = pixels[Math.floor(pixels.length * 0.1)];
   return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');

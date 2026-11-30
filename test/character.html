@@ -308,7 +308,7 @@ try {
     twoRoot.style.cssText = 'position:relative;width:1280px;height:720px;--build-duration:0s';
     twoRoot.innerHTML = '<div class="decklight-stage"><section class="active"><div><h2 data-face-keep><span>Divider</span></h2><p style="visibility:visible">Body</p></div></section></div>';
     document.body.appendChild(twoRoot);
-    const faces = { 2: 'full 1.4', 3: 'top-left', 4: 'hide 2:corner' };
+    const faces = { 2: 'full 1.4', 3: 'top-left 0.75', 4: 'hide 2:corner' };
     const two = createCharacter({
       root: twoRoot, config: { narration: { character: { mode: 'viseme' } } }, debugLog: () => {}, toast: () => {},
       faceOf: (sl) => faces[sl] ?? null,
@@ -352,6 +352,7 @@ try {
     two.beginSlide(set, 3);
     results.bodyReturns = getComputedStyle(body).opacity === '1';
     results.twoSlide3 = at();
+    results.twoCornerZoom = el().getBoundingClientRect().width === 165;
     two.beginSlide(set, 4, 1);
     results.twoBeat1 = at();
     two.beginSlide(set, 4, 2);
@@ -479,7 +480,7 @@ try {
     && results.twoSlide1 === 'corner false br' && results.twoSlide2 === 'full true br' && results.twoFullSize
     && results.twoFullMouth === 'D' && results.twoFullArt && results.kept && results.keptBuild
     && results.removedKeep && results.optedOut && results.bodyReturns
-    && results.twoSlide3 === 'corner false tl' && results.twoBeat1 === 'hide false br' && results.twoBeat2 === 'corner false br'
+    && results.twoCornerZoom && results.twoSlide3 === 'corner false tl' && results.twoBeat1 === 'hide false br' && results.twoBeat2 === 'corner false br'
     && results.twoLiveFull === 'full true br' && results.twoLiveHide === 'hide false br' && results.twoLiveCorner === 'corner false br'
     && results.twoSoloWins && results.twoFullAgain && results.twoStopClears && results.twoOffClears
     && results.filmRefusalSaid && results.filmAskedNoMic && results.filmLivePreview && results.filmTipsShown

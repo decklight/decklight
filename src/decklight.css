@@ -3172,6 +3172,11 @@
 .decklight-mic .rec-cam-row .rec-cam-slot { width: 144px; aspect-ratio: 1; margin: 4px 12px; border-radius: 50%; overflow: hidden;
   background: repeating-conic-gradient(#30353d 0 25%, #3c434d 0 50%) 0 0 / 16px 16px;
 }
+.face-crop-controls {
+  display: flex; flex-wrap: wrap; gap: .5em; margin: .5em 0; border: 0; padding: 0;
+}
+.face-crop-controls label { display: grid; text-transform: capitalize; }
+.face-crop-controls input { width: 4em; color: inherit; background: var(--bg); font: inherit; }
 .decklight-mic .rec-face-zoom { width: 5em; }
 .decklight-mic .rec-screen-why:not(:empty) { display: block; margin: 4px 12px; }
 .decklight-mic .rec-cam-row .rec-cam-says { padding: 0 12px; }
@@ -3618,6 +3623,10 @@
   display: none;
   filter: drop-shadow(0 6px 18px rgba(0, 0, 0, .35));
 }
+.decklight-character:not(.mode-video, .face-full) {
+  width: min(calc(var(--character-size, 220px) * var(--face-zoom, 1)), 90vw, 90vh);
+  height: min(calc(var(--character-size, 220px) * var(--face-zoom, 1)), 90vw, 90vh);
+}
 .decklight-character.show { display: block; }
 /* its corner is the slide's, so a docked panel's gutter (--dock-*) moves it in */
 .decklight-character.pos-br { right: calc(28px + var(--dock-right, 0px)); bottom: calc(28px + var(--dock-bottom, 0px)); }
@@ -3717,11 +3726,12 @@
 .decklight .decklight-character.mode-video.face-small video { transform-origin: center bottom; }
 .decklight-character.mode-video.face-small .still { display: none; }
 .decklight-character.face-full.mode-video .still { display: none; }
-.decklight .decklight-character.face-full:has(video.face-keyed) { background: transparent; }
-.decklight.decklight-face-full:fullscreen:has(video.face-keyed, .face-small video) { background: var(--bg, #111); }
-.decklight.decklight-face-full:fullscreen:has(video.face-keyed, .face-small video)::before { content: ''; }
+.decklight .decklight-character.face-overlay,
+.decklight .decklight-character.face-full:has(video.face-keyed, video.face-cropped) { background: transparent; }
+.decklight.decklight-face-full:fullscreen:has(video.face-keyed, video.face-cropped, .face-small video) { background: var(--bg, #111); }
+.decklight.decklight-face-full:fullscreen:has(video.face-keyed, video.face-cropped, .face-small video)::before { content: ''; }
 .decklight-character.mode-camera .still,
-.decklight-character.mode-video:has(video.face-keyed) .still { display: none; }
+.decklight-character.mode-video:has(video.face-keyed, video.face-cropped) .still { display: none; }
 .decklight-character.face-full.mode-video video {
   border-radius: 0;
   transform: scale(var(--face-zoom, 1));
@@ -3757,6 +3767,7 @@
   to { transform: rotate(1.1deg) translateY(1.5px); }
 }
 .decklight.decklight-print .decklight-character { display: none !important; }
+.decklight.decklight-print section > .decklight-face-still.face-overlay { display: block !important; }
 .decklight section.decklight-face-page > .decklight-face-still {
   display: block !important;
   visibility: visible;
@@ -3804,7 +3815,7 @@ html.decklight-face-layer, .decklight-face-layer body, .decklight-face-layer .de
   opacity: 1;
   outline: none;
 }
-.decklight .decklight-character-preview.preview-playing.face-full:not(.face-small):has(video:not(.face-keyed)) {
+.decklight .decklight-character-preview.preview-playing.face-full:not(.face-small, .face-overlay):has(video:not(.face-keyed, .face-cropped)) {
   background: #000;
 }
 .decklight-character-preview.face-full::after { top: 6px; transform: translateX(-50%); }

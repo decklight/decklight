@@ -1682,6 +1682,9 @@
             r.controls = !!find('Show my face') && !!find('Green screen') && !!find('Size in the corner') && !!find('Zoom');
             const movie = () => preview()?.querySelector('video');
             const first = movie();
+            find('Suppress colour spill')?.click();
+            const crop = document.querySelector('.decklight-narr .face-crop-controls input');
+            if (crop) { crop.value = '12'; crop.dispatchEvent(new Event('input')); }
             find('Green screen')?.click();
             r.draftOff = !!first && !first.classList.contains('face-keyed') && footageWrites.length === 0;
             find('Green screen')?.click();
@@ -1694,7 +1697,8 @@
             find('Save for slide 1')?.click();
             await until(() => footageWrites.length);
             r.saved = footageWrites.length === 1 && footageWrites[0].dir === 'voices/me'
-              && footageWrites[0].zoom === 1.75 && footageWrites[0].key === '#4e823c';
+              && footageWrites[0].zoom === 1.75 && footageWrites[0].key === '#4e823c'
+              && footageWrites[0].crop?.top === 12 && footageWrites[0].spill === false;
             await until(() => find('Myself'));
             r.placeholderBack = !movie() && preview()?.dataset.previewLabel === 'Filmed face';
             if (!find('Myself')) deck.narration.openPicker('tracks');

@@ -41,7 +41,7 @@ import { createEngine, engineStatus, engineBlocker, ENGINES, piperModelDir } fro
 import { loadTtsConfig } from './tts-setup.mjs';
 import { createTtsCache } from './tts-cache.mjs';
 import { faceLayout } from './face-layout.mjs';
-import { faceKeyParams } from './face-key.mjs';
+import { faceKeyParams, validFaceCrop } from './face-key.mjs';
 import { videoCache, videoDigest, videoMarkup } from './video-cache.mjs';
 import { captureLive } from './video-live.mjs';
 import { visemeMismatch, wavDuration } from './viseme-match.mjs';
@@ -252,6 +252,8 @@ export function faceFor(p, { narration, faces, defaultCorner, exists = existsSyn
   const face = { clip, ...at };
   if (at.kind === 'corner' && !at.at && defaultCorner) face.at = defaultCorner;
   if (faceKeyParams(narration.faceKey)) face.key = narration.faceKey;
+  if (validFaceCrop(narration.faceCrop)) face.faceCrop = narration.faceCrop;
+  if (narration.faceSpill === false) face.faceSpill = false;
   return face;
 }
 
@@ -623,18 +625,27 @@ function faceSegmentArgs({ frame, frames, rest, audio, audioOffset = 0, duration
   const { w, h } = size;
   const hold = `tpad=stop_mode=clone:stop_duration=${Number(pad + 1).toFixed(3)}`;
   const key = faceKeyParams(face.key);
-  let keyFilter = '';
+  const crop = face.faceCrop;
+  const mask = [];
+  const rgb = ['r(X,Y)', 'g(X,Y)', 'b(X,Y)'];
   if (key) {
-    const rgb = ['r(X,Y)', 'g(X,Y)', 'b(X,Y)'];
-    const excess = `(${rgb[key.channel]}-max(${rgb.filter((_, i) => i !== key.channel).join(',')}))`;
+    const other = `max(${rgb.filter((_, i) => i !== key.channel).join(',')})`;
+    const excess = `(${rgb[key.channel]}-${other})`;
     const opacity = `clip((${key.high}-${excess})/${key.high - key.low},0,1)`;
-    keyFilter = `format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${opacity}':i=nearest,`;
+    mask.push(opacity);
+    if (face.faceSpill !== false) rgb[key.channel] = `min(${rgb[key.channel]},${other})`;
   }
-  const full = face.kind === 'full';
+  if (crop) {
+    mask.push(`gte(X,W*${crop.left / 100})*lt(X,W*${1 - crop.right / 100})`,
+      `gte(Y,H*${crop.top / 100})*lt(Y,H*${1 - crop.bottom / 100})`);
+  }
+  const footageFilter = mask.length
+    ? `format=gbrap,geq=r='${rgb[0]}':g='${rgb[1]}':b='${rgb[2]}':a='alpha(X,Y)*${mask.join('*')}':i=nearest,` : '';
+  const full = face.kind === 'full' || face.kind === 'overlay';
   const width = full ? w : FACE_CORNER_PX.size;
   const height = full ? h : FACE_CORNER_PX.size;
   let graph = `[2:v]fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=increase,`
-    + `crop=${width}:${height},setsar=1,${hold},${keyFilter}format=yuva420p,`;
+    + `${crop ? footageFilter : ''}crop=${width}:${height},setsar=1,${hold},${crop ? '' : footageFilter}format=yuva420p,`;
   if (face.zoom !== 1) {
     const zw = Math.ceil(width * face.zoom / 2) * 2;
     const zh = Math.ceil(height * face.zoom / 2) * 2;
@@ -643,9 +654,10 @@ function faceSegmentArgs({ frame, frames, rest, audio, audioOffset = 0, duration
       : `crop=${width}:${height}:(iw-${width})/2:(ih-${height})*0.4,`);
   }
   if (full) {
-    if (key || face.zoom < 1) {
+    if (key || crop || face.zoom < 1 || face.kind === 'overlay') {
       const bg = face.keep ? '3:v' : '0:v';
-      graph += `format=yuva420p[fg];[${bg}][fg]overlay=eof_action=repeat,`;
+      const slide = face.kind === 'overlay' && rest > 0 ? `tpad=stop_mode=clone:stop_duration=${rest.toFixed(3)}[s];[s]` : '';
+      graph += `format=yuva420p[fg];[${bg}]${slide}[fg]overlay=eof_action=repeat,`;
     }
     graph += 'format=yuv420p' + (face.keep ? '[f];[f][0:v]overlay=eof_action=repeat,format=yuv420p[v]' : '[v]');
   } else {
@@ -905,7 +917,7 @@ export function resolveNarration(deckPath, narrationDir, { allowEmpty = false } 
     }
     // the header rides along: the freshness check hashes the deck's notes under it
     return { dir, slides: m.slides, engine: m.engine, model: m.model, voice: m.voice, voiceId: m.voiceId, style: m.style, format: m.format, recorder: m.recorder,
-      ...(m.faceKey ? { faceKey: m.faceKey } : {}), ...(m.faceZoom ? { faceZoom: m.faceZoom } : {}) };
+      ...(m.faceKey ? { faceKey: m.faceKey } : {}), ...(m.faceZoom ? { faceZoom: m.faceZoom } : {}), faceCrop: m.faceCrop, faceSpill: m.faceSpill };
   };
   if (narrationDir) return load(resolve(narrationDir), true);
   return load(join(resolve(deckPath, '..'), defaultTrackDir(resolve(deckPath))), false);
@@ -1234,7 +1246,7 @@ async function renderExact({ plan, kinds, chrome, url, settings, work, exec, sig
   let reused = 0;
   let firstError;
   let pages = 0;
-  const shared = videoDigest(JSON.stringify([markup.shared, url.slice(url.indexOf('?')), settings, 3]));
+  const shared = videoDigest(JSON.stringify([markup.shared, url.slice(url.indexOf('?')), settings, 4]));
   const files = new Map();
   const digestFile = (file) => {
     if (!files.has(file)) files.set(file, videoDigest(readFileSync(file)));
@@ -1279,7 +1291,7 @@ async function renderExact({ plan, kinds, chrome, url, settings, work, exec, sig
           const frame = join(dir, '00000.png');
           mkdirSync(dir);
           const layer = beat.face?.keep;
-          const needsBackground = beat.face?.kind === 'full' && (beat.face.key || beat.face.zoom < 1);
+          const needsBackground = beat.face?.kind === 'full' && (beat.face.key || beat.face.faceCrop || beat.face.zoom < 1);
           const count = beat.poses.length ? Math.ceil(beat.duration * fps) : needsBackground && !layer ? 0 : m.count;
           const beatUrl = new URL(url);
           if (needsBackground) beatUrl.searchParams.set('capture', 'face-background');
