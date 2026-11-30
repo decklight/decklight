@@ -144,7 +144,7 @@ function legacyTitle(words, label = words) {
     i++;
     return `<span class="cf-w" aria-hidden="true">${letters}</span>`;
   });
-  return `<h2 class="headline cf-write cf-write-out" data-slot="title" style="color:inherit; --n:${i - 1}" aria-label="${label}">${spans.join(' ')}</h2>`;
+  return `<h2 class="headline cf-write cf-write-out" data-slot="title" style="color:inherit; --cf-write-fade:500ms; --n:${i - 1}" aria-label="${label}">${spans.join(' ')}</h2>`;
 }
 
 test('a plain animated title is translated as one run, even when its length and word count change', async (t) => {
@@ -197,9 +197,9 @@ test('check --fix migrates a scrambled title and its old letter pairs alongside 
   const fixed = check(deck, '--fix');
   assert.equal(fixed.status, 0, fixed.stderr + fixed.stdout);
   assert.match(fixed.stderr, /converted 2 split-letter titles/);
-  assert.match(readFileSync(srcPath, 'utf8'), /<h2 class="headline" data-slot="title" style="color:inherit" data-write="out">The problem<\/h2>/);
+  assert.match(readFileSync(srcPath, 'utf8'), /<h2 class="headline" data-slot="title" style="color:inherit; --cf-write-fade:500ms" data-write="out">The problem<\/h2>/);
   const converted = readFileSync(deck, 'utf8');
-  assert.match(converted, /data-write="out">Le problème<\/h2>/);
+  assert.match(converted, /style="color:inherit; --cf-write-fade:500ms" data-write="out">Le problème<\/h2>/);
   assert.match(converted, /FR:Three &amp; things/);
   const migrated = JSON.parse(readFileSync(file, 'utf8'));
   assert.deepEqual(migrated.slides[0][0], { kind: 'run', state: 'reviewed', source: 'The problem', target: 'Le problème' });

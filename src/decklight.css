@@ -5435,12 +5435,19 @@ html.dl-placing-stop .decklight-stage, html.dl-placing-stop .decklight-stage * {
 .decklight .dl-write-visual { pointer-events: none; }
 .decklight .dl-write-word { display: inline-block; white-space: nowrap; }
 .decklight :is(.dl-write-letter, .dl-write-gap)::before { content: attr(data-dl-write-glyph); }
+.decklight :is(.dl-write-letter, .dl-write-out) {
+  --dl-write-tick: var(--dl-write-step, var(--cf-write-step, 45ms));
+}
 .decklight .dl-write-letter {
-  animation: dl-write-show 0s calc(var(--dl-write-index) * var(--dl-write-step, var(--cf-write-step, 45ms))) both;
+  animation: dl-write-show var(--dl-write-letter-in, var(--cf-write-fade, 0ms)) linear
+    calc(var(--dl-write-index) * var(--dl-write-tick)) both;
 }
 .decklight .dl-write-out {
+  /* Without a letter fade, existing decks hold after the last full tick. */
   animation: dl-write-fade var(--dl-write-fade, var(--cf-write-out, 350ms)) linear
-    calc(var(--dl-write-length) * var(--dl-write-step, var(--cf-write-step, 45ms)) + var(--dl-write-hold, var(--cf-write-hold, 900ms))) both;
+    calc((var(--dl-write-length) - 1) * var(--dl-write-tick)
+      + var(--dl-write-letter-in, var(--cf-write-fade, var(--dl-write-tick)))
+      + var(--dl-write-hold, var(--cf-write-hold, 900ms))) both;
 }
 .decklight .dl-write-follows { animation: dl-write-show 0s var(--dl-write-start, 0ms) both; }
 @keyframes dl-write-show { from { opacity: 0; } to { opacity: 1; } }

@@ -76,6 +76,10 @@ ${slides}
 const FIXTURES = {
   writing: deckOf(`    <section>
       <h2 data-write="out" style="--dl-write-step: 100ms; --dl-write-hold: 100ms; --dl-write-fade: 100ms">Go now</h2>
+      <div style="--dl-write-step: 100ms; --cf-write-fade: 1s">
+        <h3 data-write="out" style="--dl-write-letter-in: 400ms; --dl-write-hold: 200ms; --dl-write-fade: 200ms">ABC</h3>
+        <p data-write>X</p>
+      </div>
       <p data-write-after>Then speak</p>
     </section>
     <section data-template="example/divider">
@@ -264,8 +268,15 @@ try {
       const h = document.querySelector('.decklight-stage > section.active h2');
       return h?.textContent === 'Go later' && h.querySelectorAll('.dl-write-letter').length === 7;
     });
+    const saved = srv.read();
     check('writing', 'the effect replays and the saved title contains only plain text',
-      /data-write="out"[^>]*>Go later<\/h2>/.test(srv.read()) && !/dl-write-(?:letter|source|visual)/.test(srv.read()));
+      /data-write="out"[^>]*>Go later<\/h2>/.test(saved) && !/class="[^"]*\bdl-write-(?:letter|source|visual)\b/.test(saved));
+    const showsAllWriting = (sec) => sec.querySelector('h3')?.textContent === 'ABC'
+      && [...sec.querySelectorAll('.dl-write-letter, .dl-write-out, [data-write-after]')]
+        .every((el) => getComputedStyle(el).opacity === '1' && !el.getAnimations().length);
+    await page.keyboard.press('o');
+    check('writing', 'the overview thumbnail shows the completed text', await page.locator('.ov-clone').first().evaluate(showsAllWriting));
+    await page.keyboard.press('Escape');
     await page.close();
 
     const movie = await browser.newPage({ viewport: { width: 960, height: 600 }, reducedMotion: 'no-preference' });
@@ -278,19 +289,29 @@ try {
         if (index === 7) writtenFrame = png;
         frames.push(await movie.evaluate(() => {
           const select = (s) => document.querySelector(s);
+          const opacity = (el) => Number(getComputedStyle(el).opacity);
           return {
             visible: [...document.querySelectorAll('h2 .dl-write-letter')].filter((l) => getComputedStyle(l).opacity === '1').length,
-            fade: Number(getComputedStyle(select('h2 .dl-write-visual')).opacity),
-            follow: Number(getComputedStyle(select('[data-write-after]')).opacity),
+            fade: opacity(select('h2 .dl-write-visual')),
+            letters: Array.from(document.querySelectorAll('h3 .dl-write-letter'), opacity),
+            title: opacity(select('h3 .dl-write-visual')),
+            legacy: opacity(select('p[data-write] .dl-write-letter')),
+            follow: opacity(select('[data-write-after]')),
           };
         }));
       },
     });
-    check('writing', 'Exact frames reveal letters, hold, and fade on the frame clock',
+    check('writing', 'the default reveals letters instantly and keeps its original fade-out timing',
       frames[0]?.visible === 1 && frames[2]?.visible === 2 && frames[4]?.visible === 4
-      && frames[7]?.visible === 7 && frames[7]?.fade === 1 && frames[10]?.fade === 0 && !firstFrame.equals(writtenFrame),
+      && frames[7]?.visible === 7 && frames[9]?.fade === 1 && frames[10]?.fade === 0 && !firstFrame.equals(writtenFrame),
       JSON.stringify(frames));
-    check('writing', 'the follower waits for the last character', frames[6]?.follow === 0 && frames[7]?.follow === 1,
+    check('writing', 'an Exact frame catches overlapping letter fades', frames[2]?.letters.join() === '0.5,0.25,0',
+      JSON.stringify(frames[2]));
+    check('writing', 'the full title holds for 200ms after its last letter finishes at 600ms',
+      frames[6]?.letters[2] === 1 && frames[8]?.title === 1 && frames[9]?.title === 0.5 && frames[10]?.title === 0,
+      JSON.stringify(frames));
+    check('writing', 'the follower waits for the slowest writer, which inherits the legacy fade-in',
+      frames[5]?.legacy === 0.5 && frames[9]?.follow === 0 && frames[10]?.follow === 1,
       JSON.stringify(frames));
     await movie.goto(srv.url + '?capture=live#/2/0');
     const slot = await movie.locator(`${ACTIVE} h2`).evaluate((el) => ({
@@ -301,8 +322,13 @@ try {
     check('writing', 'a template default is inherited, opt-out works, and a grapheme stays whole', slot.text === 'Café noir'
       && slot.visibleTree === 'true' && slot.accent && slot.plain, JSON.stringify(slot));
     await movie.goto(srv.url + '?capture#/1/0');
-    check('writing', 'a still shows the full sentence without the fade', await movie.locator(`${ACTIVE} h2`)
-      .evaluate((h) => h.innerHTML === 'Go later' && getComputedStyle(h).opacity === '1'));
+    check('writing', 'a still shows both titles as plain text', await movie.locator(ACTIVE).evaluate((sec) =>
+      sec.querySelector('h2').innerHTML === 'Go later' && sec.querySelector('h3').innerHTML === 'ABC'
+      && [...sec.querySelectorAll('h2, h3')].every((el) => getComputedStyle(el).opacity === '1')));
+    await movie.emulateMedia({ reducedMotion: 'reduce' });
+    await movie.goto(srv.url + '?capture=live#/1/0');
+    check('writing', 'reduced motion shows letters, titles and followers immediately',
+      await movie.locator(ACTIVE).evaluate(showsAllWriting));
     await movie.close();
   });
 
