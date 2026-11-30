@@ -33,6 +33,7 @@ import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { firstPositional, isMain } from '../tools/args.mjs';
 import { deckLang } from '../tools/deck-html.mjs';
+import { updateTrackFace } from '../tools/face-clip.mjs';
 import { deckFamily, ownsTrack, readManifest, defaultTrackDir } from '../tools/deck-family.mjs';
 import { runMain, wrongRecorder } from './util.mjs';
 import { configuredTrackDirs } from './edit.mjs';
@@ -42,7 +43,7 @@ const LIPSYNC = fileURLToPath(new URL('../tools/lipsync.mjs', import.meta.url));
 // the flags either side takes a value for, so the deck is found past them
 const VALUE_FLAGS = new Set(['-o', '--dir', '--engine', '--voice', '--style', '--data-dir', '--project',
   '--format', '--slides', '--beats', '--countdown', '--takes', '--port', '--model', '--lang', '--location', '--tts-format', '--tts-stability',
-  '--rhubarb', '--portrait', '--python', '--wav2lip-dir', '--wav2lip-ckpt', '--sadtalker-dir',
+  '--face-key', '--rhubarb', '--portrait', '--python', '--wav2lip-dir', '--wav2lip-ckpt', '--sadtalker-dir',
   '--veo-project', '--veo-location', '--veo-model', '--veo-seconds', '--veo-prompt', '--veo-face-y']);
 
 export const USAGE = `usage: decklight narrate <deck.html> [--mic] [--slides a-b] [--dir NAME] …
@@ -70,6 +71,10 @@ export const USAGE = `usage: decklight narrate <deck.html> [--mic] [--slides a-b
     --camera     film your face too, beat by beat; the deck and decklight video show it
     --port N, --no-open
     EXAMPLE: decklight narrate talk.html --mic
+
+  remove a screen colour from a recorded camera track
+    --face-key auto|green|blue|'#rrggbb'|off   apply or remove the key across the track
+    --dir NAME   choose the track when the deck has several recordings
 
   either way, an engine or the microphone
     --slides a-b only these slides; every other slide's files are left alone
@@ -267,6 +272,19 @@ export async function narrateMain(argv = []) {
     return argv.length ? 0 : 1;
   }
   const plan = narratePlan(argv);
+  if (argv.includes('--face-key')) {
+    if (!plan.deck || !existsSync(plan.deck)) { console.error('decklight narrate: name an existing deck'); return 1; }
+    const index = argv.indexOf('--dir');
+    const dirs = index < 0 ? manifestTracks(dirname(resolve(plan.deck)), resolve(plan.deck)) : [argv[index + 1]];
+    if (dirs.length !== 1 || !dirs[0]) { console.error('decklight narrate: choose one recorded track with --dir NAME'); return 1; }
+    const dir = resolve(dirname(plan.deck), dirs[0]);
+    const key = argv[argv.indexOf('--face-key') + 1];
+    try {
+      const saved = await updateTrackFace(dir, { key });
+      console.log(`${dirs[0]}: screen colour ${saved.faceKey ?? 'off'}`);
+      return 0;
+    } catch (e) { console.error(`decklight narrate: ${e.message}`); return 2; }
+  }
   if (argv.includes('--check') || argv.includes('--realign')) return checkMain(plan, argv);
   if (argv.includes('--face')) return faceMain(plan, argv);
   // a terminal script is `cast`'s, whichever way it was meant to be narrated

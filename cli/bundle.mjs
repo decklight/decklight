@@ -52,6 +52,8 @@ import { bundleDesignSystem, designSystemRefs, packageVerdict, resolveDesignSyst
 import { bundleFont, fontRefs, fontVerdict, resolveFontRef } from './font-refs.mjs';
 import { MarketplaceError } from './marketplace.mjs';
 import { escapeHtml } from '../tools/escape.mjs';
+import { faceKeyParams } from '../tools/face-key.mjs';
+import { readManifest } from '../tools/deck-family.mjs';
 import { isMain } from '../tools/args.mjs';
 import { AUDIO_CHOICES, CODECS, estimateAudio, inlineAudio, narrationAudio, sizeLabel } from './bundle-audio.mjs';
 import { injectBeforeBodyEnd } from '../tools/deck-html.mjs';
@@ -780,6 +782,7 @@ html = html.replace(
 // on file:// and a bundle should not depend on a sidecar folder. Per-slide
 // MP4s stay external: video cannot inline sanely (a deck's worth is
 // 50–150 MB), same posture as playlist links.
+const cameraManifests = new Map();
 {
   const seen = new Set();
   // `dir: 'voices'` in a boot call, `"dir": "voices"` in a configuration block
@@ -788,6 +791,14 @@ html = html.replace(
   for (const d of narrDirs) {
     const abs = path.resolve(deckDir, d);
     if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) continue;
+    const track = readManifest(abs);
+    if (Array.isArray(track?.slides) && (track.slides.some((s) => s?.face) || faceKeyParams(track.faceKey))) {
+      // A directory track only needs the key and which slides were filmed.
+      // Recorder manifests also contain the words read aloud on every beat.
+      cameraManifests.set(d + '/manifest.json', {
+        faceKey: track.faceKey, faceZoom: track.faceZoom, recorder: track.recorder, slides: track.slides.map((s) => s?.face ? { face: true } : null),
+      });
+    }
     let mp4s = 0;
     for (const f of fs.readdirSync(abs).sort()) {
       // slide-NN and slide-NN-KK alike: a beat-paced track carries a sidecar
@@ -852,6 +863,11 @@ html = html.replace(
     embeds.push(`<script type="application/json" data-decklight-voices="${rel.replace(/"/g, '&quot;')}">\n`
       + `${scriptSafe(text)}\n</script>`);
     n++;
+  }
+  for (const [rel, camera] of cameraManifests) {
+    if (manifests.includes(rel)) continue;
+    embeds.push(`<script type="application/json" data-decklight-voices="${escapeHtml(rel)}">\n`
+      + `${JSON.stringify(sliceManifest(camera, chapter))}\n</script>`);
   }
   if (n) notices.push(`narration: inlined ${n} voice manifest(s) — the audio stays in its bucket`);
 }

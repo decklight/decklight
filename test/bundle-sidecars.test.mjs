@@ -23,6 +23,7 @@ const SECTIONS = '<div class="decklight"><section><h2>One</h2></section></div>';
 function deck(t, { data }) {
   const dir = scratch('bundle-sidecars', t);
   mkdirSync(path.join(dir, 'voices'));
+  writeFileSync(path.join(dir, 'voices', 'manifest.json'), '{"faceKey":"green","slides":[{"face":true,"beats":["private take text"]}]}');
   writeFileSync(path.join(dir, 'voices', 'slide-01.visemes.json'), '{"v":1,"cues":[]}');
   writeFileSync(path.join(dir, 'voices', 'slide-01-02.visemes.json'), '{"v":1,"cues":[]}');
   writeFileSync(path.join(dir, 'take.json'), '{"slides":[{"file":"slide-01.m4a"}]}');
@@ -46,6 +47,8 @@ for (const data of [true, false]) {
     assert.match(html, /data-decklight-visemes="slide-01"/, 'the slide sidecar');
     assert.match(html, /data-decklight-visemes="slide-01-02"/, 'and the beat sidecar');
     assert.match(html, /data-decklight-voices="take\.json"/, 'the manifest, under its own path');
+    assert.match(html, /data-decklight-voices="voices\/manifest\.json">\s*\{"faceKey":"green"/, 'file playback can identify the keyed filmed slides');
+    assert.doesNotMatch(html, /private take text/);
     assert.match(r.stdout, /character visemes: inlined 2 timeline\(s\)/);
     assert.match(r.stdout, /narration: inlined 1 voice manifest\(s\)/);
   });

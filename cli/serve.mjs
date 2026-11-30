@@ -12,6 +12,7 @@
 // writes a file.
 
 import { createServer } from 'node:http';
+import { runAsync, PROBE_MS } from '../tools/exec.mjs';
 import { readFileSync, existsSync, statSync, createReadStream } from 'node:fs';
 import { resolve, extname, sep, dirname, basename } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
@@ -227,11 +228,14 @@ function rangeOf(header, size) {
  * this machine and never the network. Nothing else escapes root or answers
  * for a missing path — a probe still learns nothing from a 404.
  */
-export function staticFiles(root, { index = '/index.html', html: rewriteHtml = null, knownTypesOnly = false, media = null } = {}) {
+export function staticFiles(root, { index = '/index.html', html: rewriteHtml = null, knownTypesOnly = false, media = null, faceStills = false } = {}) {
   return (req, res, url) => {
     if (req.method !== 'GET') return false;
     const rel = url.pathname === '/' ? index : decodeURIComponent(url.pathname);
-    let file = resolve(root, '.' + rel);
+    // Print captures run on Chrome's virtual clock. Serve a real image of the
+    // recorded frame so the screenshot waits for it like any other image.
+    const poster = faceStills && /\/slide-\d+(?:-\d+)?\.mp4\.poster\.png$/.test(rel);
+    let file = resolve(root, '.' + (poster ? rel.slice(0, -'.poster.png'.length) : rel));
     let type;
     let extra = {};
     const dotted = rel.split('/').some((s) => s.startsWith('.'));
@@ -262,6 +266,14 @@ export function staticFiles(root, { index = '/index.html', html: rewriteHtml = n
     type ??= MIME[extname(file).toLowerCase()];
     if (dotted || (knownTypesOnly && !type)) {
       res.writeHead(403); res.end('forbidden'); return true;
+    }
+    if (poster) {
+      runAsync('ffmpeg', ['-v', 'error', '-nostdin', '-protocol_whitelist', 'file', '-f', 'mov', '-i', file,
+        '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=min(1920\\,iw):-2', '-c:v', 'png', '-f', 'image2pipe', 'pipe:1'],
+      { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, timeout: PROBE_MS })
+        .then((png) => { res.writeHead(200, { 'content-type': 'image/png', 'content-length': png.length }); res.end(png); })
+        .catch(() => { res.writeHead(404); res.end(); });
+      return true;
     }
     const headers = {
       ...extra,
@@ -482,8 +494,8 @@ export const CSP = [
  * Returns `{ origin, close }` — `origin` is `http://127.0.0.1:<port>`, `close`
  * resolves when the listener is shut.
  */
-export async function serveForRender(root, { html = null, media = null } = {}) {
-  const files = staticFiles(root, { html, media });
+export async function serveForRender(root, { html = null, media = null, faceStills = false } = {}) {
+  const files = staticFiles(root, { html, media, faceStills });
 
   const server = createServer(withHeaders({ 'content-security-policy': CSP }, (req, res) => {
     let url;

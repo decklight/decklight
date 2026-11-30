@@ -114,7 +114,7 @@ export async function pptxMain(args = [], { render = chromeShot, log = console.e
   // `capture=print`: each picture is the slide as it prints, so a stepped code
   // block is whole unless it asks for its last step (CODE_AND_MATH)
   const renderQuery = `?${['capture=print', ...themeParams].join('&')}`;
-  const server = await serveForRender(root);
+  const server = await serveForRender(root, { faceStills: true });
   const scratch = mkdtempSync(join(tmpdir(), 'decklight-pptx-'));
   const slides = [];
   try {

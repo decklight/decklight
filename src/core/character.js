@@ -32,6 +32,7 @@
 import { DEFAULT_CHARACTER_SVG, VISEMES } from './character-art.js';
 import { readJson, writeJson } from './prefs.js';
 import { faceLayout, FACE_CORNER } from '../../tools/face-layout.mjs';
+import { faceKeyParams } from '../../tools/face-key.mjs';
 import { timelineFits } from '../../tools/viseme-fit.mjs';
 import { mouthTimeline, wavSamples } from '../../tools/mouth.mjs';
 
@@ -88,7 +89,40 @@ export function lipCorrection(d, rate = 1) {
   return { seek: false, rate };
 }
 
-export function createCharacter({ root, config, debugLog, toast, faceOf = () => null, onModeChange = () => {} }) {
+// The filter lives outside the stage so every printed page and the live
+// medallion can reference it. SVG defaults to linearRGB; the movie uses sRGB.
+function keyVideo(video, key) {
+  const params = faceKeyParams(key);
+  video.classList.toggle('face-keyed', !!params);
+  if (!params) { video.style.removeProperty('filter'); return; }
+  const id = 'decklight-face-key-' + key.replace('#', '');
+  if (!document.getElementById(id)) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '0');
+    svg.setAttribute('height', '0');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.cssText = 'position:absolute;top:0;left:0';
+    const { channel, low, high } = params;
+    // max of the two opacity ramps is the ramp against the stronger competing
+    // channel. Compose the original in that mask to retain source alpha.
+    const masks = [0, 1, 2].filter((i) => i !== channel).map((other, i) => {
+      const coefficients = [0, 0, 0, 0, high / (high - low)];
+      coefficients[channel] = -255 / (high - low);
+      coefficients[other] = 255 / (high - low);
+      const row = coefficients.join(' ');
+      return `<feColorMatrix in="SourceGraphic" result="mask${i}" values="${row} ${row} ${row} 0 0 0 0 1"/>`;
+    });
+    svg.innerHTML = `<filter id="${id}" color-interpolation-filters="sRGB">${masks.join('')}
+      <feBlend in="mask0" in2="mask1" mode="lighten"/>
+      <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1 0 0 0 0"/>
+      <feComposite in="SourceGraphic" operator="in"/></filter>`;
+    document.body.append(svg);
+  }
+  video.style.filter = `url(#${id})`;
+}
+
+export function createCharacter({ root, config, debugLog, toast, faceOf = () => null,
+  filmedSettingsFor = async () => null, showFilmed = () => true, onModeChange = () => {} }) {
   const cfg = config.narration?.character ?? {};
   // Same origin by convention (#520), like the voice bridge: `open` proxies
   // `/deck/lipsync/*` to the lip-sync bridge it started; from disk, the bridge's
@@ -99,6 +133,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   const storeKey = 'decklight-character:' + location.pathname;
 
   let mode = cfg.mode ?? 'off';           // 'off' | 'viseme' | 'video'
+  let beforeCamera = null;
+  let filmedZoom = 1;
   let engine = cfg.engine ?? 'wav2lip';   // video-mode synth engine
   let portrait = cfg.portrait ?? 'default';
   let solo = cfg.solo ?? false;           // narrator centre stage, slides hidden
@@ -123,10 +159,10 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   const videoKey = (key) => `${key}|${engine}|${portrait}`;
   // the still under the video: the same head crop the bridge renders clips from
   let stillEl = null;
-  const showStill = () => { if (stillEl) stillEl.src = `${BRIDGE}/portrait?name=${encodeURIComponent(portrait)}`; };
+  const showStill = () => { if (stillEl && beforeCamera === null) stillEl.src = `${BRIDGE}/portrait?name=${encodeURIComponent(portrait)}`; };
 
   function persist() {
-    writeJson(storeKey, { mode, engine, portrait, solo });
+    writeJson(storeKey, { mode: beforeCamera ?? mode, engine, portrait, solo });
   }
   // Solo lives on the ROOT, not the overlay: the character is a sibling of
   // .decklight-stage, so hiding the stage is what clears the slide away. The
@@ -134,7 +170,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // otherwise stopping the narration would leave a blank deck behind.
   function applySolo() {
     root.classList.toggle('decklight-solo',
-      solo && mode !== 'off' && !!el?.classList.contains('show'));
+      solo && beforeCamera === null && mode !== 'off' && !!el?.classList.contains('show'));
     applyFace();
   }
 
@@ -153,11 +189,13 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // screen.
   let face = FACE_CORNER;
   let facePreview = null;
+  let playbackFaceKey = null;
   function placeOverlay(overlay, at) {
     if (!overlay) return;
     overlay.classList.toggle('face-full', at.kind === 'full');
     overlay.classList.toggle('face-hide', at.kind === 'hide');
     overlay.style.setProperty('--face-zoom', String(at.zoom));
+    overlay.classList.toggle('face-small', at.zoom < 1);
     const pos = at.kind === 'corner' && at.at ? at.at : (config.narration?.character?.position ?? 'br');
     for (const p of ['br', 'bl', 'tr', 'tl']) overlay.classList.toggle(`pos-${p}`, p === pos);
   }
@@ -174,7 +212,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     debugLog('lipsync', `face ${face.kind}${face.kind === 'full' && face.zoom !== 1 ? ` ×${face.zoom}` : ''}`);
   }
   function placeAt(slide, beat) {
-    setFace(faceLayout(faceOf(slide), beat));
+    setFace(faceLayout(faceOf(slide), beat, filmedZoom));
   }
   function warnOnce() {
     if (warned) return;
@@ -194,6 +232,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       if (cfg.size) el.style.setProperty('--character-size', cfg.size + 'px');
       root.appendChild(el);
     }
+    el.classList.toggle('mode-camera', beforeCamera !== null);
     if (artMode === mode) return;
     artMode = mode;
     el.classList.toggle('mode-video', mode === 'video');
@@ -261,8 +300,16 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // Editor chrome lives beside the stage, independently of the playback
   // overlay. In particular it never puts face-full or solo on the root.
   let writeOverlay;
-  function showWritePreview(kind, at) {
+  let previewVideo = null;
+  function showWritePreview(kind, at, clip = null, key = null) {
     root.classList.toggle('decklight-face-preview-full', !!kind && at.kind === 'full');
+    if (previewVideo && (!clip || at?.kind === 'hide')) {
+      previewVideo.pause();
+      previewVideo.removeAttribute('src');
+      previewVideo.load();
+      previewVideo.remove();
+      previewVideo = null;
+    }
     if (!kind || at.kind === 'hide') {
       writeOverlay?.classList.remove('show');
       return;
@@ -287,17 +334,37 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       }
     }
     placeOverlay(overlay, at);
-    overlay.dataset.previewLabel = at.kind === 'full' ? `Full screen · ${at.zoom}×`
+    overlay.classList.toggle('preview-playing', !!clip);
+    if (clip) {
+      if (!previewVideo) {
+        previewVideo = document.createElement('video');
+        previewVideo.muted = true;
+        previewVideo.loop = true;
+        previewVideo.playsInline = true;
+        previewVideo.className = 'live';
+        previewVideo.dataset.filmed = '1';
+        overlay.replaceChildren(previewVideo);
+      }
+      if (previewVideo.getAttribute('src') !== clip) {
+        previewVideo.src = clip;
+        previewVideo.play().catch(() => {});
+      }
+      keyVideo(previewVideo, key);
+    }
+    overlay.dataset.previewLabel = clip ? '' : at.kind === 'full' ? `Full screen · ${at.zoom}×`
       : kind === 'filmed' ? 'Filmed face' : '';
     overlay.classList.add('show');
   }
 
   // PDF and PowerPoint have one fully built picture per slide. Give each
   // full-screen slide its own resting narrator, inside its print page.
-  function printFace(section, slide, beat, track) {
-    if (mode === 'off' || !section.hasAttribute('data-face')) return;
+  async function printFace(section, slide, beat, track) {
+    if (!section.hasAttribute('data-face')) return;
     const at = faceLayout(section.getAttribute('data-face'), beat);
-    if (at.kind !== 'full' || (mode === 'viseme' && solo)) return;
+    if (at.kind !== 'full') return;
+    const filmed = track?.dir ? await filmedSettingsFor(track, slide) : null;
+    const camera = filmed && showFilmed();
+    if (!camera && (mode === 'off' || (mode === 'viseme' && solo) || (filmed && mode === 'video'))) return;
     const overlay = document.createElement('div');
     overlay.className = 'decklight-character decklight-face-still show';
     overlay.setAttribute('aria-hidden', 'true');
@@ -306,23 +373,40 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       section.classList.add('decklight-face-page');
       section.append(overlay);
     };
-    if (mode === 'video') {
+    if (camera || mode === 'video') {
       if (!track?.dir) return;
       const stem = track.dir + '/slide-' + String(slide).padStart(2, '0');
       const video = document.createElement('video');
       video.className = 'live';
       video.muted = true;
       video.preload = 'auto';
-      for (const file of [stem + '-' + String(beat).padStart(2, '0'), stem]) {
+      const clips = [stem + '-' + String(beat).padStart(2, '0'), stem];
+      overlay.classList.add('mode-video');
+      overlay.append(video);
+      if (camera && /^https?:$/.test(location.protocol)) {
+        for (const clip of clips) {
+          const poster = new Image();
+          poster.src = clip + '.mp4.poster.png';
+          try { await poster.decode(); } catch { continue; }
+          video.poster = poster.src;
+          video.dataset.filmed = '1';
+          keyVideo(video, filmed.faceKey);
+          showStillFrame();
+          return;
+        }
+      }
+      for (const file of clips) {
         const source = document.createElement('source');
         source.src = file + '.mp4#t=0.001';
         video.append(source);
       }
-      overlay.classList.add('mode-video');
-      overlay.append(video);
       // Some slides have only audio. Keep their ordinary printed slide
       // unless one of the recorded clips really has a frame to show.
-      video.addEventListener('loadeddata', showStillFrame, { once: true });
+      video.addEventListener('loadeddata', () => {
+        keyVideo(video, filmed?.faceKey);
+        if (filmed) video.dataset.filmed = '1';
+        showStillFrame();
+      }, { once: true });
     } else {
       overlay.dataset.viseme = 'X';
       mountArt(overlay, () => overlay.isConnected);
@@ -341,9 +425,11 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     el?.classList.remove('show');
     videoEl?.pause();
     if (videoEl) delete videoEl.dataset.filmed;
+    if (videoEl) keyVideo(videoEl, null);
     videoEl?.classList.remove('live');
     timeline = null;
     currentKey = null;
+    filmedZoom = 1;
     face = FACE_CORNER;
     setViseme('X');
     applySolo();
@@ -542,6 +628,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     currentKey = key;
     setFace(at?.slide ? faceLayout(faceOf(at.slide), at.beat ?? 1) : FACE_CORNER);
     if (videoEl) delete videoEl.dataset.filmed;
+    if (videoEl) keyVideo(videoEl, null);
     if (mode === 'viseme') {
       timeline = null;
       ensureTimeline(key, Promise.resolve(clip), text)
@@ -616,7 +703,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
    * audio files; the bridge's queue is serial, so this is an order, not a burst.
    */
   function prefetchFiles(set, slideNo, urls) {
-    if (mode !== 'video' || !set || set.live || !urls?.length) return;
+    if (beforeCamera !== null || mode !== 'video' || !set || set.live || !urls?.length) return;
     const src = `${set.dir}/slide-${String(slideNo).padStart(2, '0')}.mp4`;
     hasSidecar(src).then(async (ok) => {
       if (ok || mode !== 'video' || !(await bridgeMakesVideo())) return;
@@ -632,6 +719,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     const key = `file|${set.dir}|${stem}`;
     if (currentKey === key) return;   // same beat re-armed — keep the timeline
     currentKey = key;
+    filmedZoom = 1;
     placeAt(slideNo, beat);
     if (mode === 'viseme') {
       timeline = null;
@@ -655,12 +743,19 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       // long, so the face cannot drift from the voice across a slide.
       const slideSrc = `${set.dir}/slide-${nn}.mp4`;
       const beatSrc = seg == null ? null : `${set.dir}/${stem}.mp4`;
-      (beatSrc ? hasSidecar(beatSrc) : Promise.resolve(false)).then(async (filmed) => {
-        const src = filmed ? beatSrc : slideSrc;
-        const ok = filmed || await hasSidecar(slideSrc);
+      const screen = filmedSettingsFor(set, slideNo);
+      Promise.all([beatSrc ? hasSidecar(beatSrc) : false, screen]).then(async ([hasBeat, filmed]) => {
+        const src = hasBeat ? beatSrc : slideSrc;
+        const hidden = filmed && !showFilmed();
+        const ok = !hidden && (hasBeat || await hasSidecar(slideSrc));
         if (currentKey !== key || mode !== 'video') return;
-        if (filmed) videoEl.dataset.filmed = '1'; else delete videoEl.dataset.filmed;
-        if (ok || !audioUrl) {
+        if (beforeCamera !== null && (!filmed || !ok)) { stop(); return; }
+        if (ok && (hasBeat || filmed)) videoEl.dataset.filmed = '1'; else delete videoEl.dataset.filmed;
+        playbackFaceKey = ok ? filmed?.faceKey : null;
+        keyVideo(videoEl, videoEl.dataset.filmed && facePreview?.track === set ? facePreview.faceKey : playbackFaceKey);
+        filmedZoom = ok ? filmed?.faceZoom ?? 1 : 1;
+        placeAt(slideNo, beat);
+        if (ok || (!audioUrl && !hidden)) {
           // The WHOLE path, not the `/slide-NN.mp4` suffix: every track names its
           // files the same way, so a suffix match said "already playing" when the
           // presenter switched tracks on this slide — rachel's face kept mouthing
@@ -706,7 +801,18 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     } catch { bridgeInfo = null; }
     return bridgeInfo;
   }
+  function setCamera(active) {
+    if (active === (beforeCamera !== null)) return;
+    stop();
+    if (active) { beforeCamera = mode; mode = 'video'; }
+    else { mode = beforeCamera; beforeCamera = null; }
+    mount();
+    if (!active) showStill();
+    applySolo();
+    onModeChange();
+  }
   function setMode(m, opts = {}) {
+    beforeCamera = null;
     mode = m;
     if (opts.engine) engine = opts.engine;
     if (opts.portrait) portrait = opts.portrait;
@@ -755,6 +861,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
 
   return {
     get mode() { return mode; },
+    get camera() { return beforeCamera !== null; },
+    setCamera,
     get engine() { return engine; },
     get portrait() { return portrait; },
     get solo() { return solo; },
@@ -762,9 +870,10 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     get bridge() { return BRIDGE; },
     previewFace(next) {
       facePreview = next;
+      if (videoEl?.dataset.filmed) keyVideo(videoEl, next?.track ? next.faceKey : playbackFaceKey);
       applyFace();
     },
     placeAt, showWritePreview, printFace, setMode, setSolo, prefetchSentence, beginSentence, beginSlide, prefetchFiles,
-    attachAudio, stop, probe, ensureTimeline, capture,
+    attachAudio, stop, probe, ensureTimeline, capture, keyVideo,
   };
 }

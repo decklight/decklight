@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { have } from './helpers.mjs';
@@ -16,6 +16,8 @@ import { parseFaceLayout, faceLayout, faceValue, FACE_CORNER } from '../tools/fa
 import { wavSeconds, faceClipArgs, faceJoinArgs, writeFaceClip, joinFaceClips } from '../tools/face-clip.mjs';
 import { extractFaces, faceFor, segmentArgs, FACE_CORNER_PX } from '../tools/video.mjs';
 import { recorderManifest } from '../tools/narration-manifest.mjs';
+import { faceKeyParams, sampleFaceKey } from '../tools/face-key.mjs';
+import { narrateMain } from '../cli/narrate.mjs';
 import { recordUrl } from '../cli/record.mjs';
 import { videoExportProblem } from '../cli/edit.mjs';
 
@@ -27,13 +29,13 @@ test('data-face: no attribute, or nothing it understands, is the corner', () => 
   assert.deepEqual(parseFaceLayout('sideways 1.4').bad, ['sideways', '1.4'], 'a zoom with no full before it is not read either');
 });
 
-test('data-face: a slide-wide value, with a zoom only full takes', () => {
+test('data-face: a slide-wide value, with a bounded zoom', () => {
   assert.deepEqual(faceLayout('full'), { kind: 'full', zoom: 1 });
   assert.deepEqual(faceLayout('full 1.4'), { kind: 'full', zoom: 1.4 });
   assert.deepEqual(faceLayout('FULL 1.5x'), { kind: 'full', zoom: 1.5 }, 'any case, and 1.5x as a person writes it');
   assert.deepEqual(faceLayout('full ×2', 3), { kind: 'full', zoom: 2 }, 'every beat of the slide');
   assert.deepEqual(faceLayout('full 9'), { kind: 'full', zoom: 4 }, 'clamped: a 9× crop is a blur');
-  assert.deepEqual(faceLayout('full 0.5'), { kind: 'full', zoom: 1 }, 'never smaller than the frame it fills');
+  assert.deepEqual(faceLayout('full 0.5'), { kind: 'full', zoom: 0.5 }, 'the face can stand below the top of the frame');
   assert.deepEqual(faceLayout('hide'), { kind: 'hide', zoom: 1 });
 });
 
@@ -51,7 +53,10 @@ test('data-face: a named corner moves the medallion for the slide, and a bare co
   assert.deepEqual(faceLayout('top-right'), { kind: 'corner', zoom: 1, at: 'tr' });
   assert.deepEqual(faceLayout('hide 2:bottom-left', 2), { kind: 'corner', zoom: 1, at: 'bl' });
   assert.deepEqual(faceLayout('corner'), FACE_CORNER, 'no corner named: wherever the deck keeps it');
-  assert.deepEqual(parseFaceLayout('top-right 1.4').bad, ['1.4'], 'a corner takes no zoom');
+  assert.deepEqual(faceLayout('top-right 1.4', 1, 2), { kind: 'corner', zoom: 1.4, at: 'tr' });
+  assert.equal(faceLayout('corner 1', 1, 2).zoom, 1);
+  assert.equal(faceLayout(null, 1, 2).zoom, 2);
+  assert.equal(faceLayout('full', 1, 2).zoom, 1);
 });
 
 test('faceValue writes back what faceLayout reads, the default as no attribute', () => {
@@ -120,6 +125,49 @@ test('with ffmpeg: a take comes out as long as its beat, and the beats join into
 });
 
 // ── the manifest ────────────────────────────────────────────────────────────
+test('screen colours project to transparent, neutral pixels stay opaque', () => {
+  const frame = Buffer.alloc(8 * 4);
+  const left = [160,176,94,255], right = [78,130,60,255], skin = [210,170,120,255];
+  [left,skin,skin,skin,skin,skin,skin,right].forEach((rgba,i) => frame.set(rgba,4*i));
+  assert.equal(sampleFaceKey(frame, 8, 1), '#a0b05e');
+  const { channel, low, high } = faceKeyParams('#a0b05e');
+  assert.equal(channel, 1);
+  const excess = ([r,g,b]) => g - Math.max(r,b);
+  for (const pixel of [left,right]) assert.ok(excess(pixel) >= high);
+  for (const pixel of [skin,[255,255,255],[135,135,135],[40,32,24]]) assert.ok(excess(pixel) <= low);
+  frame.set(skin, 0);
+  assert.equal(sampleFaceKey(frame, 8, 1), null);
+  frame.set([100,140,156,255], 0);
+  frame.set([40,80,151,255], 28);
+  assert.equal(sampleFaceKey(frame, 8, 1), '#648c9c');
+  frame[3] = 0;
+  assert.equal(sampleFaceKey(frame, 8, 1), null, 'already transparent pixels cannot establish the screen colour');
+  assert.equal(faceKeyParams('blue').channel, 2);
+  for (const invalid of ['#ff0066', '#00ffff', '#bbbbbb', 'auto', null]) assert.equal(faceKeyParams(invalid), null);
+});
+
+test('narrate sets a track key, a retake preserves it, and off removes only the key', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'decklight-face-key-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const deck = path.join(dir, 'slides.html');
+  const track = path.join(dir, 'me');
+  mkdirSync(track);
+  writeFileSync(deck, '<section>One</section>');
+  const file = path.join(track, 'manifest.json');
+  const original = { voice: null, slides: [{ face: true }] };
+  writeFileSync(file, JSON.stringify(original));
+  const change = (key) => narrateMain(['--dir', 'me', '--face-key', key, deck]);
+  const read = () => JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(await change('green'), 0);
+  assert.deepEqual(read(), { ...original, faceKey: 'green' });
+  const retake = recorderManifest({ prev: read(), header: {}, texts: ['hello'], range: { from: 1, to: 1 }, recorded: { 1: {} } });
+  assert.equal(retake.faceKey, 'green');
+  assert.equal(await change('#cccccc'), 2);
+  assert.equal(read().faceKey, 'green');
+  assert.equal(await change('off'), 0);
+  assert.deepEqual(read(), original);
+});
+
 test('the recorder\'s manifest says which slides were filmed', () => {
   const header = { engine: null, model: null, voice: null, style: null };
   const m = recorderManifest({ prev: null, header, texts: ['a', 'b'], range: { from: 1, to: 2 },
@@ -178,7 +226,7 @@ test('segmentArgs: a face segment composes the clip; a plain one is as it was', 
 
   const full = segmentArgs({ ...base, face: { clip: 'c.mp4', kind: 'full', zoom: 1.5 }, size: { w: 1280, h: 720 } });
   const gf = full[full.indexOf('-filter_complex') + 1];
-  assert.match(gf, /scale=1920:1080:force_original_aspect_ratio=increase,crop=1280:720:\(iw-1280\)\/2:\(ih-720\)\*0\.4/);
+  assert.match(gf, /scale=1920:1080,crop=1280:720:\(iw-1280\)\/2:\(ih-720\)\*0\.4/);
   assert.doesNotMatch(gf, /overlay/, 'the slide steps aside');
 });
 

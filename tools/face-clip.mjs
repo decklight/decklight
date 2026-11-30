@@ -15,9 +15,48 @@
 // clock both players already follow.
 
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { NO_SCREEN, SAMPLE_WIDTH, SAMPLE_HEIGHT, sampleFaceKey, setManifestFaceKey } from './face-key.mjs';
+import { validFaceZoom } from './face-layout.mjs';
+import { readManifest } from './deck-family.mjs';
+import { writeFileAtomic } from './atomic-write.mjs';
 import { runAsync, CODEC_MS, PROBE_MS } from './exec.mjs';
 
 export const FACE_FPS = 25;
+
+export async function updateTrackFace(dir, { key, zoom }) {
+  if (zoom !== undefined && !validFaceZoom(zoom)) throw new Error('Corner size must be between 0.5 and 4.');
+  if (key === undefined && zoom === undefined) throw new Error('Choose a screen colour or corner size.');
+  const read = () => {
+    const m = readManifest(dir);
+    if (!Array.isArray(m?.slides)) throw new Error('No recorded track manifest in ' + dir);
+    return m;
+  };
+  if (key === 'auto') key = await sampleTrackScreen(dir, read());
+  // Merge into the latest take after FFmpeg returns.
+  const manifest = read();
+  if (key !== undefined) setManifestFaceKey(manifest, key);
+  if (zoom !== undefined) manifest.faceZoom = zoom;
+  writeFileAtomic(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  return { faceKey: manifest.faceKey ?? null, faceZoom: manifest.faceZoom ?? 1 };
+}
+
+export async function sampleTrackScreen(dir, manifest) {
+  for (const [i, slide] of (manifest?.slides ?? []).entries()) {
+    if (!slide?.face) continue;
+    const stem = 'slide-' + String(i + 1).padStart(2, '0');
+    const clips = [stem, ...(slide.segments ?? []).map((_, j) => stem + '-' + String(j + 1).padStart(2, '0'))];
+    const file = clips.map((name) => join(dir, name + '.mp4')).find(existsSync);
+    if (!file) continue;
+    const rgba = await runAsync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf',
+      `scale=${SAMPLE_WIDTH}:${SAMPLE_HEIGHT}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'],
+    { encoding: 'buffer', timeout: PROBE_MS, why: 'sampling the screen colour' });
+    const key = sampleFaceKey(rgba);
+    if (!key) throw new Error(NO_SCREEN);
+    return key;
+  }
+  throw new Error('This track has no filmed clip to sample.');
+}
 
 /** The seconds a 16-bit PCM WAV runs, from its own header; null when it is not one. */
 export function wavSeconds(buf) {

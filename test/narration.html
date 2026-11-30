@@ -169,6 +169,8 @@
     // browser's download folder is the honest fallback and must still work
     const writeFace = mode === 'writeface';
     const filmedFace = writeFace && params.has('filmed');
+    const savedFace = { faceZoom: 1.5, faceKey: '#a0b05e' };
+    const footageWrites = [];
     const authored = (recording || writeFace || trackVoice) && !params.has('nosrv');
     if (writeFace && authored) window.EventSource = class extends EventTarget {};
     const ttsSeen = new Set();   // sentences the mock bridge has synthesized once
@@ -202,7 +204,7 @@
           // rule 2 (refresh, do not accumulate takes) has something to find.
           // ?dir tests rule 3 instead — the deck's OWN configured folder — so
           // it reports nothing, or rule 2 would rightly win over it.
-          return new Response(JSON.stringify({ ok: true, tracks: writeFace ? [{ dir: 'voices/me', faces: [1] }] : trackVoice ? [{
+          return new Response(JSON.stringify({ ok: true, tracks: writeFace ? (filmedFace ? [{ dir: 'voices/me', faces: [1], mine: true, slides: [1], ...savedFace }] : []) : trackVoice ? [{
             dir: 'voices/track', manifest: true, engine: 'elevenlabs', model: 'eleven_v4',
             voice: legacyVoice ? null : trackCase === 'renamed' ? 'Before rename' : 'Capucine',
             voiceId: trackCase === 'renamed' || trackCase === 'removed' ? 'track-id' : null,
@@ -210,6 +212,14 @@
           }] : params.has('dir') || defaultVoice ? [] : [
             { dir: 'voices/alnilam', files: 6, segments: false, ext: 'm4a', engine: 'mock', voice: 'Alnilam' },
           ] }), { status: 200, headers: { 'content-type': 'application/json' } });
+        }
+        if (filmedFace && u.includes('/deck/edit/narration/face-key')) {
+          if (!opts?.body) return Response.json({ ok: true, key: '#4e823c' });
+          const changes = JSON.parse(opts.body);
+          footageWrites.push(changes);
+          if ('zoom' in changes) savedFace.faceZoom = changes.zoom;
+          if ('key' in changes) savedFace.faceKey = changes.key === 'off' ? null : changes.key;
+          return Response.json({ ok: true, ...savedFace });
         }
         if (writeFace && u.endsWith('/deck/edit/slide/face')) {
           return Response.json({ ok: true });
@@ -529,7 +539,8 @@
       four.setAttribute('data-face', 'top-right 2:bottom-left');
       four.insertAdjacentHTML('beforeend', '<p data-build>One build</p>');
       if (filmedFace) {
-        cfg.narration.files = [{ label: 'My voice', dir: 'voices/me' }];
+        // The edit server discovers the recorded folder even if config has no entry.
+        cfg.narration.files = [];
         localStorage.setItem('decklight-narration:' + location.pathname, JSON.stringify({ dir: 'voices/me' }));
       } else if (!params.has('empty')) {
         cfg.narration.character = {
@@ -1659,7 +1670,40 @@
             r.placeholder = overlay?.classList.contains('mode-video') && overlay.dataset.previewLabel === 'Filmed face';
             deck.goto(2, 0);
             r.onlyFilmedSlides = !preview();
-            r.PASS = r.placeholder && r.onlyFilmedSlides;
+            deck.goto(1, 0);
+            deck.narration.openPicker('tracks');
+            const rows = () => [...document.querySelectorAll('.decklight-narr .narr-row')];
+            const find = (label) => rows().find((el) => (el.querySelector('.narr-name')?.textContent ?? el.querySelector('.narr-row-label')?.firstChild?.textContent) === label);
+            const face = await until(() => find('My face…'));
+            r.myself = !!find('Myself') && /Record myself…/.test(document.querySelector('.decklight-narr').textContent);
+            r.summary = face?.textContent.includes('1 slide filmed · green screen keyed out · 1.5× in the corner');
+            r.automatic = deck.character.camera && !find('A cartoon character');
+            face?.click();
+            r.controls = !!find('Show my face') && !!find('Green screen') && !!find('Size in the corner') && !!find('Zoom');
+            const movie = () => preview()?.querySelector('video');
+            const first = movie();
+            find('Green screen')?.click();
+            r.draftOff = !!first && !first.classList.contains('face-keyed') && footageWrites.length === 0;
+            find('Green screen')?.click();
+            await until(() => movie()?.classList.contains('face-keyed'));
+            find('Size in the corner')?.querySelector('[aria-label="more size in the corner"]')?.click();
+            r.draftSize = movie() === first && preview()?.style.getPropertyValue('--face-zoom') === '1.75' && !footageWrites.length;
+            find('Show my face')?.click();
+            r.hiddenChoice = !deck.character.camera && localStorage.getItem('decklight-show-my-face') === 'off';
+            find('Show my face')?.click();
+            find('Save for slide 1')?.click();
+            await until(() => footageWrites.length);
+            r.saved = footageWrites.length === 1 && footageWrites[0].dir === 'voices/me'
+              && footageWrites[0].zoom === 1.75 && footageWrites[0].key === '#4e823c';
+            await until(() => find('Myself'));
+            r.placeholderBack = !movie() && preview()?.dataset.previewLabel === 'Filmed face';
+            if (!find('Myself')) deck.narration.openPicker('tracks');
+            find('Nobody')?.click();
+            if (!find('Myself')) deck.narration.openPicker('tracks');
+            r.otherVoice = !deck.character.camera && !!find('A cartoon character');
+            find('Myself')?.click();
+            r.ownVoice = deck.character.camera;
+            r.PASS = r.draftOff && r.draftSize && r.saved && r.placeholderBack && r.otherVoice && r.ownVoice && r.placeholder && r.onlyFilmedSlides && r.myself && r.summary && r.automatic && r.controls && r.hiddenChoice;
           } else if (params.has('off')) {
             r.rememberedOff = row()?.value === 'off' && !preview();
             row()?.run();
