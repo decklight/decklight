@@ -286,5 +286,6 @@ export function recorderManifest({ prev, header, texts, range, recorded, recorde
     slides.push(entry);
   }
   const { engine, model, voice, voiceId, style, format } = header;
-  return { engine, model, voice, ...(voiceId ? { voiceId } : {}), style, ...(format ? { format } : {}), recorder, slides };
+  return { engine, model, voice, ...(voiceId ? { voiceId } : {}), style, ...(format ? { format } : {}), recorder,
+    ...(prev?.faceKey ? { faceKey: prev.faceKey } : {}), ...(prev?.faceZoom != null ? { faceZoom: prev.faceZoom } : {}), slides };
 }

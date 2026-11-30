@@ -18,7 +18,8 @@ import { createCharacter, concatTimelines } from './character.js';
 import { createFilmRecorder, cameraUnavailable, refusal as cameraRefusal } from './film.js';
 import { createFaceCam, hasCamera } from './facecam.js';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
-import { faceLayout, faceValue, parseFaceLayout, FACE_CORNERS, FACE_ZOOM_MAX } from '../../tools/face-layout.mjs';
+import { sampleFaceKey, SAMPLE_WIDTH, SAMPLE_HEIGHT, NO_SCREEN } from '../../tools/face-key.mjs';
+import { faceLayout, faceValue, parseFaceLayout, validFaceZoom, FACE_CORNERS, FACE_ZOOM_MIN, FACE_ZOOM_MAX } from '../../tools/face-layout.mjs';
 import { splitSentences, speechRuns, stripPauses, spoken, canonMarks, writtenMarks, stripAudioTags, hasWords, voicedPauses, CLICK_MARK, PAUSE_MARK } from '../../tools/sentences.mjs';
 import { rangeLabel } from './ranges.js';
 import { withTimeout, retrying, failureReason, notSavedLine, slidesPhrase, TTS_TIMEOUT_MS } from './take-retry.js';
@@ -870,7 +871,7 @@ export function createNarration({
     toast(`tone ${note}`, 4200);
     debugLog('tts', `tone ${note}: ${liveStyle()}`);
   };
-  const narrSets = narrationTracks(config.narration);
+  const narrSets = [...narrationTracks(config.narration)];
   const LIVE_TRACK = { live: true };
   let liveCfg = { voice: 'Alnilam', tone: TONES[0][0], style: TONES[0][1], defaultVoice: true };
   /**
@@ -899,6 +900,14 @@ export function createNarration({
     }
   } catch { /* ignore */ }
   let narrating = false, narrAudio = null;
+  let recordedBeat = null;
+  function showRecordedBeat() {
+    if (character.mode !== 'off' && recordedBeat?.track === narrSet && recordedBeat.slide === instance.state.slide) {
+      const { track, slide, segment, url, beat } = recordedBeat;
+      character.attachAudio(narrAudio);
+      character.beginSlide(track, slide, segment, url, beat);
+    }
+  }
   // voice speed — YouTube's ⇧< / ⇧> in 0.25× steps, clamped 0.25–2×,
   // persisted per deck; applies to live and recorded narration alike
   const narrRateKey = 'decklight-narr-rate:' + location.pathname;
@@ -919,8 +928,18 @@ export function createNarration({
   // the narration. Live mode rides the sentence pipeline below (prefetch in
   // the lookahead worker, beginSentence per clip); recorded mode loads
   // slide-NN sidecar files. Chosen in the V panel (who is on screen).
+  const showFaceKey = 'decklight-show-my-face';
+  let showMyFace = readPref(showFaceKey) !== 'off';
   const character = createCharacter({
+    showFilmed: () => showMyFace,
     root, config, debugLog, toast, onModeChange: refreshWritePreview,
+    async filmedSettingsFor(track, slide) {
+      const known = knownOf(track);
+      if (known?.faces) return known.faces.includes(slide) ? known : null;
+      if (!track.dir) return null;
+      const m = await loadManifest(track.dir + '/manifest.json').catch(() => null);
+      return m?.slides?.[slide - 1]?.face === true ? m : null;
+    },
     // where a filmed face shows, slide by slide and beat by beat (FACE_LAYOUT)
     faceOf: (sl) => instance._sections?.[sl - 1]?.getAttribute('data-face') ?? null,
   });
@@ -1601,6 +1620,12 @@ export function createNarration({
    * why, so the caller just stops.
    */
   async function ensureTrack() {
+    const track = narrSet;
+    if (track?.dir && !knownOf(track)) {
+      await readFaceTrack(track);
+      if (track !== narrSet) return false;
+    }
+    syncCamera();
     if (!narrSet || narrSet.live || !narrSet.manifest) {
       loaded = null;
       drivesBuilds = resolveDrivesBuilds();
@@ -1775,9 +1800,9 @@ export function createNarration({
     narrAudio.src = file;
     narrAudioAt = positionKey();
     narrAudio.playbackRate = narrRate;
+    recordedBeat = { track: narrSet, slide: sl, segment: null, url: file, beat: step + 1 };
+    showRecordedBeat();
     if (character.mode !== 'off') {
-      character.attachAudio(narrAudio);
-      character.beginSlide(narrSet, sl, null, file, step + 1);
       // no clips beside the track? the bridge starts on the next slide's now
       const next = sl < instance.state.totalSlides && notesText(sl + 1) ? slideFileUrl(sl + 1) : null;
       character.prefetchFiles(narrSet, sl, [file, next].filter(Boolean));
@@ -1883,14 +1908,9 @@ export function createNarration({
         }
         if (stale()) return;
         narrAudio ??= new Audio();
-        if (character.mode !== 'off') {
-          character.attachAudio(narrAudio);
-          // Per BEAT: the sidecar is cut to the same audio this element is
-          // about to play, so the mouth cannot drift across a ⟨CLICK⟩ the way
-          // one slide-long timeline replayed per beat inevitably did.
-          character.beginSlide(narrSet, sl, files[i].file, files[i].url, step + 1);
-          if (i === 0) character.prefetchFiles(narrSet, sl, upcomingFiles(sl, step));
-        }
+        recordedBeat = { track: narrSet, slide: sl, segment: files[i].file, url: files[i].url, beat: step + 1 };
+        showRecordedBeat();
+        if (i === 0 && character.mode !== 'off') character.prefetchFiles(narrSet, sl, upcomingFiles(sl, step));
         // both cleared before the src moves — see playLive
         narrAudio.onended = null;
         narrAudio.onerror = null;
@@ -2276,6 +2296,7 @@ export function createNarration({
   function applyLive(toneLabel, styleText) {
     liveCfg = { voice: liveDraft ?? liveCfg.voice, tone: toneLabel, style: styleText };
     narrSet = LIVE_TRACK;
+    syncCamera();
     persistNarr();
     closeNarrPicker();
     if (!narrating) narrating = true;
@@ -2331,27 +2352,14 @@ export function createNarration({
     };
   }
   // ── who is on screen ─────────────────────────────────────────────────────
-  // One answer out of four, where there used to be three features under
-  // three names: the camera that filmed you while you read (FACE_LAYOUT), the
-  // drawn character, and the talking head made from a portrait. Underneath
-  // they are still the character's modes: the camera's footage and a
-  // rendered head are both `video`, told apart by whether the voice that
-  // plays was filmed, since a filmed clip always wins over a rendered one.
   const ON_SCREEN = 'who is on screen';
-  /** The slides of `t` filmed with the camera; null where nobody can say (no server to read the take). */
-  const filmedOf = (t) => (t && !t.live && isMine(t) ? (knownOf(t) ? knownOf(t).faces ?? [] : null) : []);
-  /** Why the camera's footage cannot be what is on screen, or null. */
-  function cameraWhy() {
-    if (!narrSet || narrSet.live || !isMine(narrSet)) return 'it is filmed while you record your own voice · choose My voice first';
-    const filmed = filmedOf(narrSet);
-    if (filmed && !filmed.length) return 'no slide was filmed yet · record with the camera on';
-    return null;
+  const filmedOf = (track) => knownOf(track)?.faces ?? [];
+  function syncCamera() {
+    character.setCamera(showMyFace && filmedOf(narrSet).length > 0);
   }
-  /** Who is on screen, as one answer: nobody, camera, cartoon or head. */
   function onScreen() {
-    if (character.mode === 'off') return 'nobody';
-    if (character.mode === 'viseme') return 'cartoon';
-    return cameraWhy() ? 'head' : 'camera';
+    if (character.camera) return 'camera';
+    return { off: 'nobody', viseme: 'cartoon', video: 'head' }[character.mode];
   }
   const ON_SCREEN_SAID = { nobody: 'slides only', camera: 'my camera', cartoon: 'a cartoon character', head: 'a talking head of me' };
   function applyCharacter(m, opts) {
@@ -2401,14 +2409,6 @@ export function createNarration({
       sub: { text: blocked || flavor || '' }, blocked: blocked || null, ...extra,
     });
     narrRows.push(row('nobody', { text: 'Nobody', flavor: 'slides only', commit: () => applyCharacter('off') }));
-    const camWhy = cameraWhy();
-    const filmed = filmedOf(narrSet);
-    narrRows.push(row('camera', {
-      text: 'My camera',
-      flavor: camWhy ? '' : `you, as filmed while you read${filmed ? ` · ${filmed.length} slide${filmed.length === 1 ? '' : 's'} filmed` : ''}`,
-      blocked: camWhy,
-      commit: () => (camWhy ? toast(`my camera: ${camWhy}`, 5000) : applyCharacter('video')),
-    }));
     narrRows.push(row('cartoon', {
       text: 'A cartoon character',
       flavor: bi?.engines?.viseme ? 'drawn · its lips follow the words'
@@ -2621,10 +2621,29 @@ export function createNarration({
    * tracksRoute): who voiced it, which slides it holds, and which of them are
    * out of step with the notes (#850). Asked on every open of the panel.
    */
-  let narrKnown = new Map();   // track dir → { dir, engine, voice, style, mine, drift, slides, … }
+  const narrKnown = new Map();   // track dir → { dir, engine, voice, style, mine, drift, slides, … }
   const dirKey = (dir) => String(dir ?? '').replace(/^\.\//, '').replace(/\/+$/, '');
+  async function readFaceTrack(t) {
+    if (!t?.dir || knownOf(t)) return;
+    const m = await loadManifest(t.dir + '/manifest.json').catch(() => null);
+    if (!Array.isArray(m?.slides) || knownOf(t)) return;
+    const faces = m.slides.flatMap((s, i) => s?.face ? [i + 1] : []);
+    if (m.recorder === 'mic' || faces.length) narrKnown.set(dirKey(t.dir), {
+      dir: t.dir, mine: true, faces, faceKey: m.faceKey, faceZoom: m.faceZoom,
+      slides: m.slides.flatMap((s, i) => s ? [i + 1] : []),
+    });
+  }
   function rememberTracks(tracks) {
-    narrKnown = new Map(tracks.map((t) => [dirKey(t.dir), t]));
+    for (const t of tracks) {
+      narrKnown.set(dirKey(t.dir), t);
+      if (t.mine && !narrSets.some((s) => dirKey(s.dir) === dirKey(t.dir))) {
+        const track = { dir: t.dir, label: 'Myself', ext: t.ext, segments: t.segments };
+        narrSets.push(track);
+        const saved = readJson(narrKey);
+        if (!narrSet && !saved?.off && (saved?.track ?? saved?.dir) === trackKey(track)) narrSet = track;
+      }
+    }
+    syncCamera();
     refreshWritePreview();
   }
   const knownOf = (t) => (t?.dir ? narrKnown.get(dirKey(t.dir)) ?? null : null);
@@ -2679,7 +2698,7 @@ export function createNarration({
       const at = name.toLowerCase().lastIndexOf(` · ${k.engine.toLowerCase()}`);
       if (at > 0) name = name.slice(0, at) + name.slice(at + 3 + k.engine.length);
     }
-    return name;
+    return /^my voice$/i.test(name) || (isMine(t) && name === 'Narration') ? 'Myself' : name;
   }
   /** The line under a recorded voice's name: what made it, and whether it still matches the notes. */
   function voiceLine(t) {
@@ -2779,6 +2798,7 @@ export function createNarration({
   /** Make `t` the voice that plays — the row's ⏎ — and, asked to, start it. */
   function useVoice(t, { play = false } = {}) {
     narrSet = t;
+    syncCamera();
     persistNarr();
     // chosen from the export card, the panel stays open for who is on screen; asked to play, it closes
     if (play) closeNarrPicker(); else answered();
@@ -2960,15 +2980,24 @@ export function createNarration({
   const canPreviewFace = () => writing && (character.mode === 'viseme' || !!currentFaceTrack()?.faces?.length);
 
   function refreshWritePreview() {
+    if (writing && narrFace?.track) {
+      const slides = filmedOf(narrFace.track);
+      const slide = slides.includes(narrFace.slide) ? narrFace.slide : slides[0];
+      if (showMyFace && slide) {
+        const clip = narrFace.track.dir + '/slide-' + String(slide).padStart(2, '0') + '.mp4';
+        character.showWritePreview('filmed', narrFace, clip, narrFace.faceKey);
+      } else character.showWritePreview(null);
+      return;
+    }
     if (!writePreviewOn || !canPreviewFace()) {
       character.showWritePreview(null);
       return;
     }
     const { slide, step } = instance.state;
-    const filmed = currentFaceTrack()?.faces?.includes(slide);
-    const kind = character.mode === 'viseme' ? 'viseme' : filmed ? 'filmed' : null;
+    const filmed = showMyFace && currentFaceTrack()?.faces?.includes(slide);
+    const kind = filmed ? 'filmed' : character.mode === 'viseme' ? 'viseme' : null;
     const attr = instance._sections?.[slide - 1]?.getAttribute('data-face');
-    let at = faceLayout(attr, step + 1);
+    let at = faceLayout(attr, step + 1, kind === 'filmed' ? currentFaceTrack()?.faceZoom : 1);
     if (narrFace?.slide === slide) {
       if (narrFace.scope === 'slide') at = narrFace;
       else if (at.kind === 'corner' && !at.at) at = { ...at, at: narrFace.at };
@@ -2978,7 +3007,7 @@ export function createNarration({
   async function setWriteMode(on) {
     writing = on;
     refreshWritePreview();
-    if (!on || !narrSets.length) return;
+    if (!on) return;
     const tracks = await knownTracks();
     rememberTracks(tracks);
   }
@@ -2997,26 +3026,55 @@ export function createNarration({
     return CORNER_ORDER.includes(at) ? at : 'br';
   };
   const cornerSaid = (at) => Object.keys(FACE_CORNERS).find((k) => FACE_CORNERS[k] === at).replace('-', ' ');
-  function openFacePlacement(from = 'tracks', scope = 'slide') {
+  function openFacePlacement(from = 'tracks', scope = 'slide', track = null) {
     const slide = instance.state.slide;
     const attr = scope === 'slide' ? instance._sections?.[slide - 1]?.getAttribute('data-face') : null;
-    const placement = faceLayout(attr, instance.state.step + 1);
+    const beat = instance.state.step + 1;
+    const placement = faceLayout(attr, beat, knownOf(track)?.faceZoom);
+    const rule = parseFaceLayout(attr).rules.filter((r) => r.from <= beat).at(-1);
     narrFace = {
-      ...placement, from, scope, slide, at: placement.at ?? deckCorner(),
+      ...placement, from, scope, slide, track,
+      faceKey: knownOf(track)?.faceKey ?? null, cornerZoom: knownOf(track)?.faceZoom ?? 1,
+      explicitZoom: rule?.zoom != null, at: placement.at ?? deckCorner(),
       byBeat: parseFaceLayout(attr).rules.some((r) => r.from > 1),
     };
     renderNarr('face');
   }
-  async function saveFace(slides, face) {
+  async function saveFootage(dir, changes) {
+    const base = editBase();
+    if (base == null) throw new Error('Open the deck in write mode to change the recording.');
+    const response = await fetch(base + '/deck/edit/narration/face-key', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ dir: dirKey(dir), ...changes }),
+    });
+    const saved = await response.json();
+    if (!response.ok || !saved.ok) throw new Error(saved.error || 'The camera settings could not be saved.');
+    const k = knownOf({ dir });
+    if (k) Object.assign(k, { faceKey: saved.faceKey, faceZoom: saved.faceZoom });
+    manifests.delete(dir + '/manifest.json');
+    refreshWritePreview();
+  }
+  async function saveFace(slides, face, placement) {
     const draft = narrFace;
     const base = editBase();
-    if (base == null || draft.saving) return;
+    if (base == null || draft.saving || draft.sampling) return;
     draft.saving = true;
     const isDefault = draft.scope === 'deck';
     const path = isDefault ? '/deck/edit/config' : '/deck/edit/slide/face';
     const corner = draft.at;
     const payload = isDefault ? { set: { 'narration.character.position': corner } } : { slides, face };
     try {
+      if (draft.track) {
+        const k = knownOf(draft.track);
+        const changes = {};
+        if (draft.faceKey !== (k.faceKey ?? null)) changes.key = draft.faceKey ?? 'off';
+        if (draft.cornerZoom !== (k.faceZoom ?? 1)) changes.zoom = draft.cornerZoom;
+        if (Object.keys(changes).length) await saveFootage(draft.track.dir, changes);
+        if (!placement) {
+          if (narrFace === draft && narrEl) renderNarr(draft.from);
+          return;
+        }
+      }
       const r = await fetch(base + path, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
       });
@@ -3084,6 +3142,7 @@ export function createNarration({
     // wrong card.
     const keepSel = cameFrom === view && (view === 'tracks' || view === 'card' || view === 'face') ? narrSel : -1;
     narrView = view;
+    narrEl.classList.toggle('narr-face-previewing', view === 'face' && !!narrFace?.track && writing);
     // ARRIVING here means you are looking for something, so the box takes the
     // keyboard. Re-rendering because you typed does not re-decide that — it is
     // already true, and re-deciding would fight the ArrowDown that just left.
@@ -3138,6 +3197,7 @@ export function createNarration({
         commit: () => {
           const spoke = narrating || narrPaused;
           narrSet = null;
+          syncCamera();
           persistNarr();
           answered();
           // stopNarration toasts and resets the character; with nothing
@@ -3161,7 +3221,23 @@ export function createNarration({
       // Your own voice first, and there before it exists: the row is where
       // it gets recorded, which is what "Add a voice" used to be a door to.
       const mine = narrSets.filter((t) => isMine(t));
-      mine.forEach((t) => narrRows.push(trackRow(t)));
+      for (const t of mine) {
+        const voice = trackRow(t);
+        voice.acts.push({ text: 'Record myself…', run: () => {
+          closeNarrPicker();
+          openMicRecorder({ dir: dirKey(t.dir), label: t.label });
+        } });
+        narrRows.push(voice);
+        const count = filmedOf(t).length;
+        if (count) {
+          const k = knownOf(t);
+          narrRows.push({ group: WHO, sub: true, text: 'My face…',
+            flavor: [showMyFace ? 'shown with my voice' : 'hidden', `${count} slide${count === 1 ? '' : 's'} filmed`,
+              k.faceKey ? 'green screen keyed out' : 'room background', `${k.faceZoom ?? 1}× in the corner`].join(' · '),
+            commit: () => openFacePlacement('tracks', 'slide', t),
+          });
+        }
+      }
       if (!mine.length) {
         const record = () => {
           const why = micUnavailable();
@@ -3173,10 +3249,10 @@ export function createNarration({
           group: WHO,
           me: true,
           voice: true,
-          text: 'My voice',
+          text: 'Myself',
           tags: ['mine'],
           sub: { text: micUnavailable() || 'not recorded yet · read the script into your microphone' },
-          acts: [{ text: 'Record…', run: record }],
+          acts: [{ text: 'Record myself…', run: record }],
           commit: record,
         });
       }
@@ -3205,11 +3281,8 @@ export function createNarration({
         commit: () => (named ? useVoice(LIVE_TRACK) : renderNarr('voices')),
         manage: () => openVoiceCard(LIVE_TRACK),
       });
-      // WHO IS ON SCREEN. One list for what were three features: the camera
-      // that filmed you while you read, the drawn character, and the talking
-      // head made from a portrait. The first is footage and belongs to your
-      // own voice; the other two lip-sync whoever speaks.
-      onScreenRows();
+      // The filmed presenter belongs to their voice. Other narrators have their own list.
+      if (!character.camera) onScreenRows();
       // Hear and see the two answers together, on the slide in front of you
       narrRows.push({
         text: `▶ Preview slide ${instance.state.slide}`,
@@ -3431,12 +3504,17 @@ export function createNarration({
       const { slide, scope, from } = draft;
       const isDefault = scope === 'deck';
       const now = onScreen();
-      const filmed = now === 'camera' ? filmedOf(narrSet) ?? [] : [];
+      const filmed = filmedOf(draft.track);
       const whom = now === 'cartoon' ? 'the character' : now === 'head' ? 'the talking head' : now === 'camera' ? 'my camera' : 'the narrator';
       head.textContent = isDefault ? `where ${whom} shows · the default corner` : `where ${whom} shows · slide ${slide}`;
+      if (draft.track) head.textContent = 'My face';
       character.previewFace(draft);
       refreshWritePreview();
       const change = (values) => {
+        draft.placed = true;
+        if (values.kind && draft.kind !== values.kind && !draft.explicitZoom) {
+          draft.zoom = values.kind === 'corner' ? draft.cornerZoom : 1;
+        }
         Object.assign(draft, values);
         renderNarr('face');
       };
@@ -3467,64 +3545,100 @@ export function createNarration({
       }
       card.appendChild(sketch);
       cardFacts(card, [
-        ...(isDefault || now !== 'camera' ? []
-          : [filmedOf(narrSet) == null || filmed.includes(slide) ? ['filmed', 'yes, with this slide'] : ['filmed', 'no: this slide was recorded without the camera', true]]),
+        ...(draft.track ? [['footage', filmed.includes(slide) ? 'filmed with this slide' : 'preview from slide ' + filmed[0]]] : []),
         ...(draft.byBeat ? [['now', 'it changes beat by beat; saving sets one place for the whole slide', true]] : []),
         ['saved', isDefault ? 'in the deck: every slide without a place of its own uses it'
           : 'in the deck, slide by slide · nothing is filmed or recorded again'],
         ...(character.solo ? [['but', 'the narrator fills the screen on every slide now, so a slide\'s own place waits', true]] : []),
       ]);
+      if (draft.track) {
+        const current = draft.cornerZoom;
+        const toggleKey = async () => {
+          if (draft.sampling) return;
+          if (draft.faceKey) draft.faceKey = null;
+          else {
+            draft.sampling = true;
+            try {
+              const url = editBase() + '/deck/edit/narration/face-key?dir=' + encodeURIComponent(draft.track.dir);
+              const response = await fetch(url);
+              const result = await response.json();
+              if (!response.ok || !result.ok) throw new Error(result.error || 'Could not sample the footage.');
+              draft.faceKey = result.key;
+            } catch (e) { if (narrFace === draft) toast(e.message, 6000); }
+            finally { draft.sampling = false; }
+          }
+          if (narrFace === draft && narrEl) renderNarr('face');
+        };
+        const blocked = editBase() == null ? 'open the deck in write mode to change the recording' : null;
+        narrRows.push({ group: 'on every slide', text: 'Show my face', switch: showMyFace, commit: () => {
+          showMyFace = !showMyFace;
+          writePref(showFaceKey, showMyFace ? null : 'off');
+          syncCamera();
+          if (narrating) showRecordedBeat();
+          renderNarr('face');
+        } });
+        narrRows.push({ group: 'on every slide', text: 'Green screen', switch: !!draft.faceKey, blocked,
+          flavor: draft.faceKey ? 'keyed out' : 'sample from the footage', commit: toggleKey });
+        const size = (n) => {
+          draft.cornerZoom = Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, n));
+          if (draft.kind === 'corner' && !draft.explicitZoom) draft.zoom = draft.cornerZoom;
+          renderNarr('face');
+        };
+        narrRows.push({ group: 'on every slide', text: 'Size in the corner', blocked,
+          stepper: { value: current + '×', less: () => size(current - 0.25), more: () => size(current + 0.25) },
+          commit: () => size(current === FACE_ZOOM_MAX ? FACE_ZOOM_MIN : current + 0.25) });
+      }
       // Fill the screen, on every slide: what Solo was. A choice of this
       // browser, not of the deck, so it is a switch and saves nothing.
-      narrRows.push({
+      if (!draft.track) narrRows.push({
         group: 'on every slide',
         text: 'Fill the screen',
         flavor: 'the slides step aside for the narrator · in this browser, nothing is saved',
         switch: character.solo,
         commit: () => { character.setSolo(!character.solo); renderNarr('face'); },
       });
-      narrRows.push({
+      if (!draft.track) narrRows.push({
         group: 'on every slide',
         text: isDefault ? `A place for slide ${slide}…` : 'Default corner…',
         flavor: isDefault ? 'a place of its own for this slide' : `now: the ${cornerSaid(deckCorner())} corner, wherever a slide has no place of its own`,
         commit: () => openFacePlacement(from, isDefault ? 'slide' : 'deck'),
       });
       const blocked = editBase() == null ? 'needs write mode — it writes the deck' : null;
-      const save = (slides, face) => () => (blocked ? toast(blocked, 4000) : saveFace(slides, face));
+      const save = (slides, face, placement = true) => () => (blocked ? toast(blocked, 4000) : saveFace(slides, face, placement));
       if (!isDefault) {
         const WHERE = `on slide ${slide}`;
         narrRows.push({ group: WHERE, text: 'In the corner', cur: draft.kind === 'corner', commit: () => change({ kind: 'corner' }) });
         narrRows.push({ group: WHERE, text: 'Full screen', flavor: 'the slide steps aside', cur: draft.kind === 'full', commit: () => change({ kind: 'full' }) });
-        if (draft.kind === 'full') {
-          const zoom = (delta) => change({ zoom: Math.min(FACE_ZOOM_MAX, Math.max(1, draft.zoom + delta)) });
+        if (draft.kind === 'full' || (draft.track && draft.kind === 'corner')) {
+          const zoom = (delta) => change({ zoom: Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, draft.zoom + delta)), explicitZoom: true });
           const presets = Object.assign(document.createElement('div'), { className: 'narr-face-presets' });
           presets.setAttribute('role', 'group');
-          presets.setAttribute('aria-label', 'Full-screen zoom presets');
-          for (const scale of [1, 1.5, 2, 3, FACE_ZOOM_MAX]) {
+          presets.setAttribute('aria-label', 'Face zoom presets');
+          for (const scale of [0.5, 0.75, 1, 1.5, 2, 3, FACE_ZOOM_MAX]) {
             const label = `${scale}×`;
-            const preset = previewButton(label, '', draft.zoom === scale, () => change({ zoom: scale }));
+            const preset = previewButton(label, '', draft.zoom === scale, () => change({ zoom: scale, explicitZoom: true }));
             preset.setAttribute('aria-label', label);
             presets.appendChild(preset);
           }
           card.appendChild(presets);
           narrRows.push({
             group: WHERE, text: 'Zoom', sub: true, flavor: 'how close',
-            stepper: { value: `${draft.zoom}×`, less: () => zoom(-0.5), more: () => zoom(0.5) },
-            commit: () => zoom(draft.zoom >= FACE_ZOOM_MAX ? 1 - FACE_ZOOM_MAX : 0.5),
+            stepper: { value: `${draft.zoom}×`, less: () => zoom(-0.25), more: () => zoom(0.25) },
+            commit: () => zoom(draft.zoom >= FACE_ZOOM_MAX ? FACE_ZOOM_MIN - FACE_ZOOM_MAX : 0.25),
           });
         }
         narrRows.push({ group: WHERE, text: 'Hidden', flavor: 'the voice plays on', cur: draft.kind === 'hide', commit: () => change({ kind: 'hide' }) });
       }
       narrRows.push({
         text: isDefault ? 'Save as the default corner' : `Save for slide ${slide}`, blocked,
-        commit: save([slide], faceValue(draft)),
+        commit: save([slide], faceValue(draft.kind === 'corner' && !draft.explicitZoom ? { ...draft, zoom: 1 } : draft), !draft.track || draft.placed),
       });
       if (!isDefault) {
         narrRows.push({ text: 'Use the default corner on this slide', blocked, commit: save([slide], '') });
         if (filmed.length > 1) {
           narrRows.push({
             text: 'Save for every filmed slide', flavor: `${filmed.length} slides`, blocked,
-            commit: save(filmed, faceValue(draft)),
+            commit: save(filmed, faceValue(draft.kind === 'corner' && !draft.explicitZoom ? { ...draft, zoom: 1 } : draft)),
           });
         }
       }
@@ -4192,9 +4306,11 @@ export function createNarration({
     // who voiced each track and which slides are out of step with the notes
     // (#850), from the server that can read their manifests; repainted only
     // if there is news, and only on the views that show it
-    editReady().then(knownTracks).then((tracks) => {
+    editReady().then(knownTracks).then(async (tracks) => {
       const had = narrKnown.size;
       rememberTracks(tracks);
+      await Promise.all(narrSets.map(readFaceTrack));
+      syncCamera();
       if (!narrEl || !(had || narrKnown.size)) return;
       if (view === 'record' && narrView !== 'card' && narrView !== 'tracks') return;
       if (view === 'record') renderNarr(route());
@@ -5003,7 +5119,7 @@ export function createNarration({
   // blob:. A ScriptProcessorNode is deprecated and universally shipped, and
   // works under that policy today.
   let micEl = null, micView = 'intro', micRun = 0, micTarget = null;
-  let micHead = 'record my voice';   // re-record, when a voice's card opened it on its drifted slides
+  let micHead = 'record myself';   // re-record, when a voice's card opened it on its drifted slides
   let micCtx = null, micStream = null, micNode = null, micSource = null;
   let micChunks = null;      // the beat being captured, or null between beats
   let micRolling = false;    // → cuts the beat and the take runs on into the next (per slide)
@@ -5016,6 +5132,8 @@ export function createNarration({
   let micCanEdit = false;    // E is offered: the server is there to write the notes
   // the Camera option: your face, filmed with every beat (facecam.js)
   let micCam = null;         // the camera, open from the card's preview to the last take
+  let micFaceZoom;
+  let micFaceKey;            // undefined preserves this track's existing screen colour
   let micCamView = null;     // its mirrored preview, moved into whichever card is up
   let micCamHas = false;     // a camera is there to offer (asked of the device list)
   let micCamWhy = null;      // why it could not be opened, said on the card
@@ -5919,10 +6037,21 @@ export function createNarration({
     micCam = null;
     if (micCamView) { micCamView.srcObject = null; micCamView.remove(); }
   }
+  function recorderZoom() {
+    const zoom = micFaceZoom ?? micTarget?.clash?.faceZoom;
+    return validFaceZoom(zoom) ? zoom : 1;
+  }
   /** The preview, into the card that is up: the element is kept, so the picture never restarts. */
   function mountCamView(card) {
     const slot = card?.querySelector('.rec-cam-slot');
-    if (slot && micCamView && micCam?.stream) slot.appendChild(micCamView);
+    if (slot && micCamView && micCam?.stream) {
+      const mini = slot.classList.contains('rec-cam-mini');
+      character.keyVideo(micCamView, mini ? null : micFaceKey ?? micTarget?.clash?.faceKey);
+      const zoom = mini ? 1 : recorderZoom();
+      micCamView.style.transform = 'scale(' + (-zoom) + ', ' + zoom + ')';
+      micCamView.style.transformOrigin = zoom < 1 ? 'center bottom' : '50% 40%';
+      slot.appendChild(micCamView);
+    }
   }
   function camRow() {
     if (!camAvailable()) return '';
@@ -5931,10 +6060,14 @@ export function createNarration({
     const says = micCamWhy
       ? `<span class="rec-check-why">${escapeHtml(micCamWhy)}: your voice is recorded without it</span>`
       : face
-        ? 'Your camera films you with every beat, and the deck shows it with your voice. Afterwards, V → Where… moves it to another corner, full screen or out of the way, slide by slide.'
+        ? 'The words will appear under the camera. Place this window at the top of the screen with your camera so you can read while looking toward the lens.'
         : 'Record with your camera too, while you read: you are on screen with your voice, in the deck and in its exported video.';
     return `<div class="rec-cam-row"><div class="rec-line"><span class="rec-seg" role="group" aria-label="record with my camera">${
-      seg('on', '📹 with my camera', face)}${seg('off', 'voice only', !face)}</span></div>
+      seg('on', 'Film my face', face)}${seg('off', 'Voice only', !face)}</span></div>
+      ${face && editBase() != null ? `<label class="rec-line">Behind me <select class="rec-screen" ${micCam?.stream ? '' : 'disabled'}>
+        <option value="off">A room</option><option value="auto" ${(micFaceKey ?? micTarget?.clash?.faceKey ?? 'off') !== 'off' ? 'selected' : ''}>A green or blue screen</option>
+      </select></label><span class="rec-screen-why rec-warn" role="status"></span>
+      <label class="rec-line">Size in the corner <input class="rec-face-zoom" type="number" min="0.5" max="4" step="0.25" value="${recorderZoom()}">×</label>` : ''}
       <div class="rec-cam-slot"></div>
       <div class="rec-opt-why rec-cam-says">${says}</div></div>`;
   }
@@ -5946,6 +6079,39 @@ export function createNarration({
     wireCamera(card);
   }
   function wireCamera(card) {
+    const screen = card?.querySelector('.rec-screen');
+    const samplePreview = () => {
+      if (!screen?.isConnected || screen.value !== 'auto') return;
+      const why = card.querySelector('.rec-screen-why');
+      if (!micCamView?.videoWidth) {
+        why.textContent = 'Waiting for the camera preview…';
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = SAMPLE_WIDTH;
+      canvas.height = SAMPLE_HEIGHT;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(micCamView, 0, 0, canvas.width, canvas.height);
+      const key = sampleFaceKey(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+      if (key) micFaceKey = key;
+      else screen.value = (micFaceKey ?? micTarget?.clash?.faceKey ?? 'off') === 'off' ? 'off' : 'auto';
+      why.textContent = key ? '' : NO_SCREEN;
+      mountCamView(card);
+    };
+    screen?.addEventListener('change', () => {
+      if (screen.value === 'auto') {
+        samplePreview();
+        if (micCamView && !micCamView.videoWidth) micCamView.addEventListener('loadeddata', samplePreview, { once: true });
+      } else {
+        micFaceKey = 'off';
+        card.querySelector('.rec-screen-why').textContent = '';
+        mountCamView(card);
+      }
+    });
+    card?.querySelector('.rec-face-zoom')?.addEventListener('input', (event) => {
+      const zoom = event.target.valueAsNumber;
+      if (validFaceZoom(zoom)) { micFaceZoom = zoom; mountCamView(card); }
+    });
     card?.querySelectorAll('.rec-cam-row [data-face]').forEach((b) => {
       b.addEventListener('mousedown', (e) => e.preventDefault());
       b.addEventListener('click', async () => {
@@ -5962,6 +6128,7 @@ export function createNarration({
 
   function renderMicCard(view, data = {}) {
     micView = view;
+    micEl?.classList.toggle('rec-eye-line', view === 'capture' && !!micCam?.stream);
     micBeat = view === 'capture' ? { slide: data.sl, beat: data.i + 1, of: data.of } : null;
     micChanged();
     const card = micEl?.querySelector('.narr-card');
@@ -5999,7 +6166,7 @@ export function createNarration({
         ${data.target ? `<div class="rec-sect">Where</div>${folderRow(data.target)}` : ''}
         <div class="rec-sect">Microphone</div>
         ${micCheckRow()}
-        ${camAvailable() ? `<div class="rec-sect">Camera</div>${camRow()}` : ''}
+        ${camAvailable() ? `<div class="rec-sect">My face</div>${camRow()}` : ''}
         ${beats === 0 ? '' : phoneRow()}
         ${warn ? `<div class="rec-line rec-warn">${warn}</div>` : ''}
         <div class="rec-foot">${canStart ? `<button type="button" class="narr-row narr-sel rec-start">${escapeHtml(startLabel)} <span aria-hidden="true">→</span></button>` : ''}
@@ -6008,6 +6175,8 @@ export function createNarration({
       wireFolderRow(card, (t) => {
         // the folder typed is the folder listed: its slides, its drift
         micTarget = { ...t, clash: micTracks.find((x) => x.dir === t.dir) ?? null, why: 'asked' };
+        micFaceKey = micFaceZoom = undefined;
+        if (card.querySelector('.rec-cam-row')) repaintCamRow();
         const rows = card.querySelector('.rec-slides');
         if (rows) { rows.outerHTML = slideRows(); wireSlides(card); }
       });
@@ -6136,7 +6305,7 @@ export function createNarration({
     const offer = useTrackRow(dir, 'Use my voice in this deck');
     card.innerHTML = `${recTop(stopped ? 'recording stopped' : 'your recording is saved', 'mine', 2)}
       <div class="rec-line rec-done-sum">${slides} slide${slides === 1 ? '' : 's'} · ${files} file${files === 1 ? '' : 's'}${secs ? ` · ${durationText(secs)}` : ''} · ${where}</div>
-      ${faces ? `<div class="rec-line rec-done-face">📹 your camera filmed ${faces} slide${faces === 1 ? '' : 's'}: you are on screen with your voice whenever it plays · V → Where… chooses where, slide by slide</div>` : ''}
+      ${faces ? `<div class="rec-line rec-done-face">📹 your camera filmed ${faces} slide${faces === 1 ? '' : 's'}: you are on screen with your voice whenever it plays · V → Myself → My face… chooses where, slide by slide</div>` : ''}
       ${faceWhy ? `<div class="rec-line rec-warn">${escapeHtml(faceWhy)}</div>` : ''}
       ${left ? `<div class="rec-line rec-done-left">stopped early: ${left} slide${left === 1 ? '' : 's'} not reached, left as ${left === 1 ? 'it was' : 'they were'}</div>` : ''}
       ${takeRows ? `<div class="rec-takes">${takeRows}</div>` : ''}
@@ -6255,6 +6424,8 @@ export function createNarration({
     const target = micTarget ?? targetFor({ mine: true }, await knownTracks());
     if (run !== micRun) return;
     const dir = base == null ? null : { base, name: target.dir };
+    const footageSettings = { key: micFaceKey, zoom: micFaceZoom };
+    let saveSettings = micFaceKey !== undefined || micFaceZoom !== undefined;
     let stopped = false;
     const plans = list.map((sl) => recordPlan(notesSegs(sl), buildSteps(sl), notesDisplaySegs(sl)));
     // where the take starts, and (the row's end, or --beats) stops; a slide
@@ -6320,11 +6491,20 @@ export function createNarration({
     const saveMicManifest = async (sl, segments, face = false) => {
       if (!dir) return;
       try {
-        await fetch(`${dir.base}/deck/edit/narration/record?slide=${sl}&kind=manifest&dir=${encodeURIComponent(dir.name)}`, {
+        const response = await fetch(`${dir.base}/deck/edit/narration/record?slide=${sl}&kind=manifest&dir=${encodeURIComponent(dir.name)}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ mine: true, range: [sl, sl], slides: { [sl]: { segments, ...(face ? { face: true } : {}) } } }),
+          body: JSON.stringify({ mine: true, range: [sl, sl],
+            slides: { [sl]: { segments, ...(face ? { face: true } : {}) } } }),
         });
+        if (response.ok) {
+          manifests.delete(dir.name + '/manifest.json');
+          // Each finished slide survives an interrupted session.
+          if (face && saveSettings) {
+            try { await saveFootage(dir.name, footageSettings); saveSettings = false; }
+            catch (e) { faceWhy = e.message; }
+          }
+        }
       } catch { /* the take is on disk; the next slide's write tries again */ }
     };
     // A slide's face: each beat's clip after its WAV (the server makes it as
@@ -6530,8 +6710,7 @@ export function createNarration({
     const rows = [...saved.entries()].sort((a, b) => a[0] - b[0]).map(([sl, d]) => ({ sl, secs: d.secs ?? 0, note: d.note ?? null, again: !!d.again, beats: d.beats ?? [], face: !!d.face }));
     const faces = all.filter((d) => d.face).length;
     // filmed: the character shows it, in the medallion, the moment the track plays
-    if (faces && character.mode !== 'video') character.setMode('video');
-    if (writing && toDisk && dirKey(narrSet?.dir) === dirKey(dir.name)) {
+    if (faces || (writing && toDisk && dirKey(narrSet?.dir) === dirKey(dir.name))) {
       knownTracks().then(rememberTracks);
     }
     const left = stopped ? list.slice(s).filter((x) => !saved.has(x)).length : 0;
@@ -6550,7 +6729,7 @@ export function createNarration({
    */
   function openMicRecorder({ dir = null, label = null, only = null, decide = null } = {}) {
     if (micEl) return;
-    micHead = only ? 're-record my voice' : 'record my voice';
+    micHead = only ? 're-record myself' : 'record myself';
     micEl = document.createElement('div');
     micEl.className = 'decklight-narr decklight-record decklight-mic';
     micEl.innerHTML = '<div class="narr-card" role="dialog" aria-label="Record your voice"></div>';
@@ -6558,6 +6737,7 @@ export function createNarration({
     root.appendChild(micEl);
     const why = micUnavailable();
     micTarget = null;
+    micFaceKey = micFaceZoom = undefined;
     micTracks = [];
     micOnly = only ? new Set(only) : null;
     micDecide = new Map(decide ?? []);
@@ -6769,7 +6949,7 @@ export function createNarration({
       const [tracks, bridge] = await Promise.all([knownTracks(), probeLive()]);
       // the panel's own picture of each voice, so who is on screen is read
       // from what the server says now and not from the last time V was open
-      if (tracks.length || narrKnown.size) narrKnown = new Map(tracks.map((t) => [dirKey(t.dir), t]));
+      rememberTracks(tracks);
       const notes = [];
       let voice = { kind: 'silent' };
       let who = 'Nobody';

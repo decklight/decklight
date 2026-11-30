@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { unzip } from '../tools/zip.mjs';
 import { ffprobeArgs } from '../tools/video.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -231,6 +232,41 @@ try {
       `${kind}: the blue sibling is hidden (${body})`);
   }
   console.log('video-e2e: OK — template title over drawn and filmed full-screen narrators');
+  // The same H.264 camera clip against a blue theme. The green screen
+  // clears, the white presenter survives, and the animated red title stays above.
+  const filmedDeck = readFileSync(deck, 'utf8').replace('--bg: black', '--bg: #1830df')
+    .replace('narration:{character:', "narration:{files:'voiceover',character:");
+  writeFileSync(deck, filmedDeck.replace('data-face="full"', 'data-face="full 0.75"'));
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=0xa0b05e:s=320x180:d=1.5',
+    '-vf', 'drawbox=x=160:y=0:w=160:h=180:color=0x4e823c:t=fill,drawbox=x=120:y=60:w=80:h=60:color=white:t=fill', join(vo, 'slide-02.mp4')]);
+  execFileSync(process.execPath, [join(root, 'cli', 'decklight.mjs'), 'narrate', deck, '--face-key', 'auto', '--dir', 'voiceover']);
+  for (const mode of ['exact', 'live']) {
+    const file = join(dir, 'keyed-' + mode + '.mp4');
+    render(file, '--slides', '2', '--render', mode, '--quality', 'draft');
+    const bg = pixel(file, .8, .1);
+    assert.ok(bg[2] > 180 && bg[1] < 80, `${mode}: keyed screen shows the blue deck (${bg})`);
+    for (const x of [.22, .78]) assert.ok(pixel(file, x, .6)[2] > 180, `${mode}: both screen shades clear`);
+    assert.ok(pixel(file, .5, .48)[2] > 180 && pixel(file, .5, .48)[0] < 80, `${mode}: presenter is bottom anchored`);
+    assert.ok(pixel(file, .5, .63).every((c) => c > 200), `${mode}: foreground stays opaque`);
+    assert.ok(pixel(file, .08, .08)[0] > 200, `${mode}: kept title shows over the keyed clip`);
+  }
+  const pptx = join(dir, 'filmed.pptx');
+  execFileSync(process.execPath, [join(root, 'cli', 'decklight.mjs'), 'pptx', deck, '-o', pptx]);
+  const still = join(dir, 'filmed.png');
+  writeFileSync(still, unzip(readFileSync(pptx)).get('ppt/media/slide2.png'));
+  assert.ok(pixel(still, .50, .63, '0').every((c) => c > 200), 'PowerPoint holds a decoded presenter frame');
+  assert.ok(pixel(still, .78, .60, '0')[2] > 180 && pixel(still, .78, .60, '0')[0] < 80, 'PowerPoint keys the screen');
+
+  writeFileSync(deck, filmedDeck.replace('data-face="full"', 'data-face="bottom-right"'));
+  const manifest = join(vo, 'manifest.json');
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), faceZoom: 2 }));
+  for (const mode of ['exact', 'live']) {
+    const file = join(dir, 'corner-' + mode + '.mp4');
+    render(file, '--slides', '2', '--render', mode, '--quality', 'draft');
+    assert.ok(pixel(file, .832, .833).every((c) => c > 200), `${mode}: the presenter grows at the track's corner zoom`);
+    const outside = pixel(file, .965, .66);
+    assert.ok(outside[2] > 180 && outside[0] < 80, `${mode}: the medallion keeps its diameter`);
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

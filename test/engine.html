@@ -3047,8 +3047,8 @@
         // panel names it. Two of the three slides with notes are recorded, and
         // the card says which one the video would hold in silence, FOR THE
         // RANGE CHOSEN: slide 3 is in 2–3, and not in slide 1 alone.
-        await speakWith(/^My voice/);
-        r.followsMyVoice = /^Narrator\s*My voice · slides only\s*Change… ›$/.test(link('narrator')?.textContent ?? '')
+        await speakWith(/^Myself/);
+        r.followsMyVoice = /^Narrator\s*Myself · slides only\s*Change… ›$/.test(link('narrator')?.textContent ?? '')
           && /Export video · slides 2–3/.test(go()?.textContent ?? '') && /MOV/.test(settingRow('Format'));
         r.saysTheGap = /^Missing\s*slide 3 has notes and no recording · silent in the video\s*(Record them|Change)… ›$/.test(link('missing')?.textContent ?? '')
           && link('missing').classList.contains('range-link-warn');
@@ -10359,9 +10359,9 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         // your own voice is a row before it exists, with the button that records it:
         // there is no "Add a voice" door to find first
         const voiceRows = () => [...document.querySelectorAll('.decklight-narr .narr-row.narr-voice')];
-        const mineRow = () => voiceRows().find((n) => /^My voice/.test(n.textContent));
+        const mineRow = () => voiceRows().find((n) => /^Myself/.test(n.textContent));
         r.panelOffersRecording = /not recorded yet|microphone/.test(mineRow()?.textContent ?? '')
-          && /Record…/.test(mineRow()?.querySelector('.narr-act')?.textContent ?? '')
+          && /Record myself…/.test(mineRow()?.querySelector('.narr-act')?.textContent ?? '')
           && !rowText().some((t) => /Add a voice/.test(t));
         r.panelOffersCaptions = rowText().some((t) => /Captions/.test(t));
         r.panelOffersSpeed = rowText().some((t) => /Speed/.test(t));
@@ -10378,13 +10378,10 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.twoQuestions = groups[0] === 'who speaks' && groups[1] === 'who is on screen'
           && !groups.some((g) => /^(recorded|live)/.test(g));
         r.liveSectionSaysHow = /needs a connection|no voice service running|not connected yet/.test(live()?.querySelector('.narr-sub')?.textContent ?? '');
-        // who is on screen: one list of four, nobody first and current on a deck with no character
+        // who is on screen: one list of three, nobody first and current on a deck with no character
         const screens = () => [...document.querySelectorAll('.decklight-narr .narr-row[data-screen]')];
-        r.fourOnScreen = screens().map((n) => n.dataset.screen).join() === 'nobody,camera,cartoon,head'
+        r.otherNarrators = screens().map((n) => n.dataset.screen).join() === 'nobody,cartoon,head'
           && screens()[0].classList.contains('narr-cur');
-        // the camera's footage belongs to your own voice, and the row says so instead of failing
-        const cam = screens()[1];
-        r.cameraSaysWhy = cam.classList.contains('narr-blocked') && /your own voice/.test(cam.textContent);
         // nothing asks about a character, a face or solo under another name
         r.noOldDoors = !rowText().some((t) => /Character…|Place my face|Solo|Film yourself/.test(t));
         // preview: blocked, with its reason, until somebody speaks
@@ -10447,16 +10444,16 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.noCommands = !/decklight narrate/.test(document.querySelector('.decklight-narr')?.textContent ?? '');
         press('ArrowLeft');
         await settle();
-        r.arrowComesBack = !!mineRow() && screens().length === 4;
+        r.arrowComesBack = !!mineRow() && screens().length === 3;
         r.homeHidesWhatCannotBeDone = ![...(live()?.querySelectorAll('.narr-act') ?? [])].some((b) => /Save with the deck/.test(b.textContent))
           && [...(live()?.querySelectorAll('.narr-act') ?? [])].some((b) => /Change…|Choose…/.test(b.textContent));
         // the cartoon character is one click: the panel closes on it, and V finds it current
-        screens()[2].click();
+        screens().find((el) => el.dataset.screen === 'cartoon').click();
         await settle();
         r.cartoonChosen = !document.querySelector('.decklight-narr') && deck.character.mode === 'viseme';
         press('v');
         await settle();
-        r.cartoonCurrent = screens()[2].classList.contains('narr-cur') && !screens()[0].classList.contains('narr-cur');
+        r.cartoonCurrent = screens().find((el) => el.dataset.screen === 'cartoon').classList.contains('narr-cur') && !screens()[0].classList.contains('narr-cur');
         // …and now that somebody is on screen, Where… is one control for them:
         // fill the screen on every slide (what Solo was), or a place on this slide
         const where = () => [...document.querySelectorAll('.decklight-narr .narr-row')].find((n) => /^Where…/.test(n.textContent));
@@ -10475,7 +10472,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         // Esc walks back to the two questions rather than closing outright
         press('Escape');
         await settle();
-        r.escapeGoesBack = !!mineRow() && screens().length === 4 && deck.character.solo === false;
+        r.escapeGoesBack = !!mineRow() && screens().length === 3 && deck.character.solo === false;
         screens()[0].click();   // nobody again, as the deck arrived
         await settle();
         press('v');
@@ -10491,7 +10488,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.PASS = r.vOpensPanel && r.panelOffersRecording && r.panelOffersCaptions
           && r.panelOffersSpeed && r.silentFirst && r.liveHasManage
           && r.liveSectionSaysHow && r.liveTaggedAi && r.nowSaysWho && r.speedSteps && r.captionsIsSwitch && r.noSizeWhileOff && r.captionSizeSteps && r.arrowOpensCard && r.arrowComesBack
-          && r.twoQuestions && r.fourOnScreen && r.cameraSaysWhy && r.noOldDoors && r.previewNeedsAVoice
+          && r.twoQuestions && r.otherNarrators && r.noOldDoors && r.previewNeedsAVoice
           && r.blockedRowSaysWhy && r.blockedRowKeptThePanel && r.noCommands && r.homeHidesWhatCannotBeDone
           && r.cartoonChosen && r.cartoonCurrent && r.whereOffered && r.whereIsOneView && r.fillIsSolo
           && r.escapeGoesBack && r.vCloses && r.nDoesNothing;

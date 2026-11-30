@@ -4339,7 +4339,17 @@ export function init(userConfig = {}) {
 
   if (printMode || params.get('capture') === 'print') {
     const track = narration.status().track ?? narrationTracks(config.narration)[0];
-    instance._sections.forEach((s, i) => character.printFace(s, i + 1, instance._records[i].groups.length + 1, track));
+    const page = !printMode && /^#\/(\d+)\//.exec(location.hash);
+    // A PowerPoint capture photographs one slide. A PDF prints the whole deck.
+    const printFaces = async () => {
+      for (const [i, section] of instance._sections.entries()) {
+        if (!page || Number(page[1]) === i + 1) {
+          const ready = character.printFace(section, i + 1, instance._records[i].groups.length + 1, track);
+          if (track?.dir) await ready;
+        }
+      }
+    };
+    void printFaces();
   }
 
   if (printMode) {
@@ -4391,7 +4401,9 @@ export function init(userConfig = {}) {
     if (i !== target.slide - 1) applyBuildState(instance._records[i], 0);
   });
   instance.goto(target.slide, target.step, { force: true });
-  if (params.get('capture') === 'face-layer') {
+  if (params.get('capture') === 'face-background') {
+    root.classList.add('decklight-face-background');
+  } else if (params.get('capture') === 'face-layer') {
     document.documentElement.classList.add('decklight-face-layer');
     root.classList.add('decklight-face-full');
   }

@@ -79,6 +79,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, appendFileSync, wa
 // edit server rewrites the whole file on every small edit, and a truncate
 // that is interrupted leaves a prefix of a talk where the talk was.
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
+import { sampleTrackScreen, updateTrackFace } from '../tools/face-clip.mjs';
 import { LINE_DASHES, SHAPES, SHAPE_LABELS, shapeGeometry, shapeBox } from '../tools/diagram-shapes.mjs';
 import { resolve, relative, dirname, sep, basename } from 'node:path';
 import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_FACE, VIDEO_RENDER_MODES, valuesOf } from '../tools/video-options.mjs';
@@ -5462,8 +5463,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
         let drift = [];
         let realign = null;
         let faces = [];
+        let faceKey, faceZoom;
         try {
           const m = JSON.parse(readFileSync(resolve(root2, rel, 'manifest.json'), 'utf8'));
+          faceKey = m.faceKey; faceZoom = m.faceZoom;
           engine = m.engine ?? null; voice = m.voice ?? null; voiceId = m.voiceId ?? null; manifest = true; mine = m.recorder === 'mic';
           // …and the rest of who voiced it, so the V panel re-voices a
           // synthesized track as itself rather than as the live voice (#919)
@@ -5482,6 +5485,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
             // …and which slides were filmed with your face (FACE_LAYOUT), so
             // the panel offers to place it only where there is one
             faces = m.slides.map((e, i) => (e?.face === true ? i + 1 : null)).filter(Boolean);
+            if (faces.length) mine = true;
           }
         } catch { /* a folder recorded by hand has no manifest, and needs none */ }
         seen.push({
@@ -5504,6 +5508,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
           mine,
           drift,
           faces,
+          ...(faceKey ? { faceKey } : {}), ...(faceZoom ? { faceZoom } : {}),
           // the clips with no viseme sidecar beside them: what the drawn
           // character needs made before a video can have it (the export card says so)
           nolips: wav.filter((e) => !entries.some((x) => x.name === e.name.replace(/\.[^.]+$/, '.visemes.json'))).length,
@@ -6116,6 +6121,20 @@ export async function editMain(args, { onListen = null, client } = {}) {
 
 
     'POST /deck/edit/narration/record': recordRoute,
+    'GET /deck/edit/narration/face-key': async ({ url, json }) => {
+      const dir = url.searchParams.get('dir');
+      const folder = dir?.trim() && trackDir(dir);
+      if (!folder) return json(400, { ok: false, error: 'Choose a track folder beside this deck.' });
+      try { return json(200, { ok: true, key: await sampleTrackScreen(folder, readManifest(folder)) }); }
+      catch (e) { return json(400, { ok: false, error: e.message }); }
+    },
+    'POST /deck/edit/narration/face-key': async ({ body, json }) => {
+      const { dir, key, zoom } = JSON.parse(body || '{}') ?? {};
+      const folder = typeof dir === 'string' && dir.trim() && trackDir(dir);
+      if (!folder) return json(400, { ok: false, error: 'Choose a track folder beside this deck.' });
+      try { return json(200, { ok: true, ...await updateTrackFace(folder, { key, zoom }) }); }
+      catch (e) { return json(400, { ok: false, error: e.message }); }
+    },
     'GET /deck/edit/narration/tracks': tracksRoute,
     'POST /deck/edit/narration/lipsync': lipsyncRoute,
     'POST /deck/edit/narration/realign': realignRoute,

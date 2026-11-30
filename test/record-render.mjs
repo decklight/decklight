@@ -84,8 +84,11 @@ const DECK = `<!doctype html>
         const g = c.getContext('2d');
         let n = 0;
         window.__camTimer = setInterval(() => {
-          g.fillStyle = 'hsl(' + ((n++ * 7) % 360) + ', 70%, 50%)';
+          n++;
+          g.fillStyle = '#a0b05e';
           g.fillRect(0, 0, 320, 240);
+          g.fillStyle = '#4e823c';
+          g.fillRect(160, 0, 160, 240);
           g.fillStyle = '#fff';
           g.fillRect(140 + (n % 40), 100, 40, 40);
         }, 40);
@@ -246,6 +249,14 @@ const DECK = `<!doctype html>
         r.camRow = !!(await until(() => card()?.querySelector('.rec-cam-row'), 5000));
         r.camOn = card()?.querySelector('.rec-cam-row [data-face="on"]')?.classList.contains('on') ?? null;
         r.camPreview = !!(await until(() => card()?.querySelector('.rec-cam-slot video'), 3000));
+        if (r.camPreview) {
+          await until(() => card()?.querySelector('.rec-cam-slot video')?.videoWidth, 3000);
+          const screen = card().querySelector('.rec-screen');
+          screen.value = 'auto'; screen.dispatchEvent(new Event('change'));
+          const size = card().querySelector('.rec-face-zoom');
+          size.value = '1.5'; size.dispatchEvent(new Event('input'));
+          r.keyedPreview = !!card().querySelector('.rec-cam-slot video.face-keyed');
+        }
         r.camSays = card()?.querySelector('.rec-cam-says')?.textContent ?? null;
       } else {
         await wait(300);
@@ -288,7 +299,17 @@ const DECK = `<!doctype html>
             r.progress = [...document.querySelectorAll('.decklight-mic .rec-progress span')].map((e) => e.className).join(',');
             r.clock = document.querySelector('.decklight-mic .rec-clock')?.textContent ?? null;
             // you, as the camera films you, beside the words
-            r.camMini = !!document.querySelector('.decklight-mic .rec-cam-mini video');
+            const thumbnail = card().querySelector('.rec-cam-mini video');
+            r.camMini = !!thumbnail;
+            const script = card().querySelector('.rec-script');
+            const read = card().querySelector('.rec-read');
+            const cardRect = card().getBoundingClientRect();
+            r.eyeLine = cardRect.top < 8 && cardRect.width <= 562
+              && script.getBoundingClientRect().bottom <= card().querySelector('.rec-strip').getBoundingClientRect().top + 1
+              && getComputedStyle(read).textAlign === 'center'
+              && parseFloat(getComputedStyle(script).maxHeight) <= innerHeight / 3 + 1
+              && [...card().querySelectorAll('.rec-past')].every((e) => getComputedStyle(e).display === 'none')
+              && !thumbnail?.classList.contains('face-keyed');
           }
           if (i === 0 && params.has('early')) {
             // → during the 3-2-1 waits for the take, it does not skip the beat
@@ -354,6 +375,26 @@ const DECK = `<!doctype html>
         r.doneBeatRows = [...(card()?.querySelectorAll('.rec-take-beat:not([hidden])') ?? [])]
           .map((e) => e.textContent.replace(/\\s+/g, ' ').trim());
         r.doneBeatPlays = card()?.querySelectorAll('.rec-take-beat .rec-play').length ?? 0;
+        if (r.faceRows) {
+          press('Escape');
+          if (!document.querySelector('.decklight-editbar')) press('e');
+          deck.goto(3, 0);
+          deck.narration.openPicker('tracks');
+          const row = (label) => [...document.querySelectorAll('.decklight-narr .narr-row')].find((e) => e.textContent.startsWith(label));
+          (await until(() => row('My face…'), 4000))?.click();
+          const preview = document.querySelector('.decklight-character-preview');
+          const video = await until(() => preview?.querySelector('video'), 3000);
+          r.loopsFilm = !!video && !!(await until(() => video.readyState >= 2 && !video.paused, 3000))
+            && video.muted && video.loop && video.currentSrc.endsWith('/filmed/slide-01.mp4')
+            && getComputedStyle(preview).opacity === '1' && video.classList.contains('face-keyed');
+          row('Green screen')?.click();
+          row('Size in the corner')?.querySelector('[aria-label="more size in the corner"]')?.click();
+          r.previewDraft = !!video && !video.classList.contains('face-keyed') && preview.style.getPropertyValue('--face-zoom') === '1.75';
+          row('Full screen')?.click();
+          r.previewDraft &&= preview.classList.contains('face-full') && preview.querySelector('video') === video;
+          press('Escape');
+          r.previewStopped = !video?.isConnected && !preview?.querySelector('video');
+        }
         // ?redobeat=K: that beat's redo reopens the plan card on it alone
         if (params.has('redobeat')) {
           card()?.querySelector('[data-redo="1"][data-redo-beat="' + params.get('redobeat') + '"]')?.click();
@@ -415,10 +456,14 @@ for (const f of ['decklight.js', 'decklight.css']) copyFileSync(path.join(root, 
 // ffmpeg beside the deck, the one binary the narrowed PATH lets through: the
 // server makes the filmed face into clips with it. Without one, the face
 // checks are skipped, said as such, never passed.
-const which = (bin) => { try { return execFileSync('which', [bin], { encoding: 'utf8' }).trim() || null; } catch { return null; } };
-const FFMPEG = process.platform === 'win32' ? null : which('ffmpeg');
+const windows = process.platform === 'win32';
+const which = (bin) => {
+  try { return execFileSync(windows ? 'where.exe' : 'which', [bin], { encoding: 'utf8' }).trim().split(/\r?\n/)[0]; }
+  catch { return null; }
+};
+const FFMPEG = which('ffmpeg');
 const FFPROBE = FFMPEG ? which('ffprobe') : null;
-if (FFMPEG) symlinkSync(FFMPEG, path.join(tmp, 'ffmpeg'));
+if (FFMPEG && !windows) symlinkSync(FFMPEG, path.join(tmp, 'ffmpeg'));
 
 // --remote: the QR on the recorder's card is only offered when the remote is
 // on. The phone's taps go over loopback, which answers either way.
@@ -426,7 +471,7 @@ const server = spawn(process.execPath, [EDIT, 'deck.html', '--port', '0', '--no-
   cwd: tmp,
   stdio: ['ignore', 'pipe', 'pipe'],
   // PATH narrowed to the temp dir: no git, no agents, no surprises
-  env: { ...process.env, PATH: tmp },
+  env: { ...process.env, PATH: windows && FFMPEG ? tmp + path.delimiter + path.dirname(FFMPEG) : tmp },
 });
 kill.add(server);
 let log = '';
@@ -835,6 +880,11 @@ if (!FFMPEG || !FFPROBE) {
   const fManifest = existsSync(path.join(fDir, 'manifest.json')) ? JSON.parse(readFileSync(path.join(fDir, 'manifest.json'), 'utf8')) : {};
   check('face card', filmed.camRow === true && filmed.camOn === true && filmed.camPreview === true && filmed.camMini === true,
     `row=${filmed.camRow} · on=${filmed.camOn} · preview on the plan=${filmed.camPreview} · and beside the words=${filmed.camMini}`);
+  check('eye line', filmed.eyeLine && /top of the screen/.test(filmed.camSays), 'script first under the lens, with the raw camera thumbnail below');
+  check('film preview', filmed.loopsFilm && filmed.previewDraft && filmed.previewStopped,
+    `decoded loop=${filmed.loopsFilm}, draft=${filmed.previewDraft}, stopped=${filmed.previewStopped} · ${filmed.exception ?? ''}`);
+  check('green screen', filmed.keyedPreview && /^#[0-9a-f]{6}$/.test(fManifest.faceKey) && fManifest.faceZoom === 1.5,
+    `camera preview keyed=${filmed.keyedPreview} · track screen colour=${fManifest.faceKey}`);
   check('face files', JSON.stringify(mp4s) === JSON.stringify(['slide-01-01.mp4', 'slide-01-02.mp4', 'slide-01-03.mp4', 'slide-01.mp4', 'slide-02.mp4'])
     && JSON.stringify(wavs(fDir)) === JSON.stringify(files),
   `beside the audio: ${mp4s.join(' ') || '(nothing)'}`);
@@ -842,7 +892,7 @@ if (!FFMPEG || !FFPROBE) {
   check('face sync', drift.length > 0 && drift.every((d) => d <= 0.125),
     `each clip as long as its WAV: ${mp4s.map((f, k) => `${f.replace('slide-0', '')}±${drift[k].toFixed(3)}`).join(' ')}`);
   check('face done', fManifest.slides?.[0]?.face === true && fManifest.slides?.[1]?.face === true && !fManifest.slides?.[2]
-    && /your camera filmed 2 slides/.test(filmed.faceLine ?? '') && filmed.faceRows === 2 && filmed.charMode === 'video',
+    && /your camera filmed 2 slides/.test(filmed.faceLine ?? '') && filmed.faceRows === 2,
   `manifest face=${fManifest.slides?.map((e) => e?.face ?? '-').join(',')} · card "${filmed.faceLine}" · character ${filmed.charMode}`);
 
   // a camera refused costs the face, never the take: the voice is recorded, and the card says why

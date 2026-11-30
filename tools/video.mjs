@@ -41,6 +41,7 @@ import { createEngine, engineStatus, engineBlocker, ENGINES, piperModelDir } fro
 import { loadTtsConfig } from './tts-setup.mjs';
 import { createTtsCache } from './tts-cache.mjs';
 import { faceLayout } from './face-layout.mjs';
+import { faceKeyParams } from './face-key.mjs';
 import { videoCache, videoDigest, videoMarkup } from './video-cache.mjs';
 import { captureLive } from './video-live.mjs';
 import { visemeMismatch, wavDuration } from './viseme-match.mjs';
@@ -246,15 +247,17 @@ export function faceFor(p, { narration, faces, defaultCorner, exists = existsSyn
   if (!p.audio || !narration?.slides?.[p.slide - 1]?.face) return null;
   const clip = join(narration.dir, p.audio.replace(/\.[^.]+$/, '.mp4'));
   if (!exists(clip)) return null;
-  const at = exportFaceLayout(p, faces);
+  const at = exportFaceLayout(p, faces, narration.faceZoom);
   if (at.kind === 'hide') return null;
-  if (at.kind === 'corner' && !at.at && defaultCorner) return { clip, ...at, at: defaultCorner };
-  return { clip, ...at };
+  const face = { clip, ...at };
+  if (at.kind === 'corner' && !at.at && defaultCorner) face.at = defaultCorner;
+  if (faceKeyParams(narration.faceKey)) face.key = narration.faceKey;
+  return face;
 }
 
-export function exportFaceLayout(p, faces) {
+export function exportFaceLayout(p, faces, cornerZoom) {
   const beat = Number(/^slide-\d+-(\d+)\./.exec(basename(p.audio ?? ''))?.[1] ?? 1);
-  return faceLayout(faces?.[p.slide - 1], beat);
+  return faceLayout(faces?.[p.slide - 1], beat, cornerZoom);
 }
 
 /** Per-slide hold seconds: data-video-hold="8" on the section, else the default. */
@@ -619,18 +622,36 @@ export function segmentArgs({ frame, frames = null, audio, audioOffset = 0, dura
 function faceSegmentArgs({ frame, frames, rest, audio, audioOffset = 0, duration, fps, out, pad, enc, quality, face, size }) {
   const { w, h } = size;
   const hold = `tpad=stop_mode=clone:stop_duration=${Number(pad + 1).toFixed(3)}`;
-  let graph;
-  if (face.kind === 'full') {
-    const zw = Math.ceil((w * face.zoom) / 2) * 2;
-    const zh = Math.ceil((h * face.zoom) / 2) * 2;
-    graph = `[2:v]fps=${fps},scale=${zw}:${zh}:force_original_aspect_ratio=increase,`
-      + `crop=${w}:${h}:(iw-${w})/2:(ih-${h})*0.4,setsar=1,${hold},format=yuv420p`
-      + (face.keep ? '[f];[f][0:v]overlay=eof_action=repeat,format=yuv420p[v]' : '[v]');
+  const key = faceKeyParams(face.key);
+  let keyFilter = '';
+  if (key) {
+    const rgb = ['r(X,Y)', 'g(X,Y)', 'b(X,Y)'];
+    const excess = `(${rgb[key.channel]}-max(${rgb.filter((_, i) => i !== key.channel).join(',')}))`;
+    const opacity = `clip((${key.high}-${excess})/${key.high - key.low},0,1)`;
+    keyFilter = `format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${opacity}':i=nearest,`;
+  }
+  const full = face.kind === 'full';
+  const width = full ? w : FACE_CORNER_PX.size;
+  const height = full ? h : FACE_CORNER_PX.size;
+  let graph = `[2:v]fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=increase,`
+    + `crop=${width}:${height},setsar=1,${hold},${keyFilter}format=yuva420p,`;
+  if (face.zoom !== 1) {
+    const zw = Math.ceil(width * face.zoom / 2) * 2;
+    const zh = Math.ceil(height * face.zoom / 2) * 2;
+    graph += `scale=${zw}:${zh},` + (face.zoom < 1
+      ? `pad=${width}:${height}:(ow-iw)/2:oh-ih:color=black@0,`
+      : `crop=${width}:${height}:(iw-${width})/2:(ih-${height})*0.4,`);
+  }
+  if (full) {
+    if (key || face.zoom < 1) {
+      const bg = face.keep ? '3:v' : '0:v';
+      graph += `format=yuva420p[fg];[${bg}][fg]overlay=eof_action=repeat,`;
+    }
+    graph += 'format=yuv420p' + (face.keep ? '[f];[f][0:v]overlay=eof_action=repeat,format=yuv420p[v]' : '[v]');
   } else {
-    const d = FACE_CORNER_PX.size;
+    const d = width;
     const m = FACE_CORNER_PX.margin;
-    graph = `[2:v]fps=${fps},scale=${d}:${d}:force_original_aspect_ratio=increase,crop=${d}:${d},setsar=1,${hold},format=yuva420p,`
-      + `geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lte(hypot(X-${d / 2},Y-${d / 2}),${d / 2}),255,0)'[f];`
+    graph += `geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lte(hypot(X-${d / 2},Y-${d / 2}),${d / 2}),alpha(X,Y),0)':i=nearest[f];`
       // the corner the slide names (data-face="top-left"), else the deck's bottom right
       + `[0:v]${rest > 0 ? `tpad=stop_mode=clone:stop_duration=${rest.toFixed(3)},` : ''}setsar=1[s];[s][f]overlay=`
       + `${/l$/.test(face.at ?? '') ? m : w - d - m}:${/^t/.test(face.at ?? '') ? m : h - d - m}:eof_action=repeat,format=yuv420p[v]`;
@@ -640,6 +661,7 @@ function faceSegmentArgs({ frame, frames, rest, audio, audioOffset = 0, duration
       ? ['-framerate', String(fps), '-i', frames.pattern]
       : ['-loop', '1', '-framerate', String(fps), '-i', frame]),
     ...(audioOffset ? ['-ss', Number(audioOffset).toFixed(3)] : []), '-i', audio, '-i', face.clip,
+    ...(face.background ? ['-loop', '1', '-framerate', String(fps), '-i', face.background] : []),
     '-filter_complex', `${graph};[1:a]apad=pad_dur=${pad}[a]`,
     '-map', '[v]', '-map', '[a]', '-r', String(fps),
     ...enc.video(quality, true), ...enc.audio(quality),
@@ -882,7 +904,8 @@ export function resolveNarration(deckPath, narrationDir, { allowEmpty = false } 
       throw new Error(`${path}: not a voiceover manifest (no slides array) — regenerate it with tools/voiceover.mjs`);
     }
     // the header rides along: the freshness check hashes the deck's notes under it
-    return { dir, slides: m.slides, engine: m.engine, model: m.model, voice: m.voice, voiceId: m.voiceId, style: m.style, format: m.format, recorder: m.recorder };
+    return { dir, slides: m.slides, engine: m.engine, model: m.model, voice: m.voice, voiceId: m.voiceId, style: m.style, format: m.format, recorder: m.recorder,
+      ...(m.faceKey ? { faceKey: m.faceKey } : {}), ...(m.faceZoom ? { faceZoom: m.faceZoom } : {}) };
   };
   if (narrationDir) return load(resolve(narrationDir), true);
   return load(join(resolve(deckPath, '..'), defaultTrackDir(resolve(deckPath))), false);
@@ -918,7 +941,7 @@ export async function checkVideoTrack(html, narration, range, { face = true, cha
       if (!audioName || checked.has(audioName)) continue;
       const p = { slide: n, audio: audioName };
       const audio = join(narration.dir, audioName);
-      if (!existsSync(audio) || exportFaceLayout(p, faces).kind === 'hide' || faceFor(p, { narration, faces })) continue;
+      if (!existsSync(audio) || exportFaceLayout(p, faces).kind === 'hide' || (character !== 'viseme' && faceFor(p, { narration, faces }))) continue;
       checked.add(audioName);
       const file = audio.replace(/\.[^.]+$/, '.visemes.json');
       const { why, tl } = checkVisemes({ audio, file });
@@ -1243,15 +1266,41 @@ async function renderExact({ plan, kinds, chrome, url, settings, work, exec, sig
           pages++;
         }
         const resources = new Set();
+        const collectResources = async () => {
+          if (!page) return;
+          for (const resource of await page.evaluate("performance.getEntriesByType('resource').map((entry) => entry.name)")) {
+            resources.add(resource);
+          }
+        };
         const segments = [];
         for (const [i, { beat, motion: m }] of beats.entries()) {
           const id = `${nn}-${i}`;
           const dir = join(work, 'frames-' + id);
           const frame = join(dir, '00000.png');
           mkdirSync(dir);
-          const count = beat.poses.length ? Math.ceil(beat.duration * fps) : m.count;
           const layer = beat.face?.keep;
+          const needsBackground = beat.face?.kind === 'full' && (beat.face.key || beat.face.zoom < 1);
+          const count = beat.poses.length ? Math.ceil(beat.duration * fps) : needsBackground && !layer ? 0 : m.count;
           const beatUrl = new URL(url);
+          if (needsBackground) beatUrl.searchParams.set('capture', 'face-background');
+          const still = async (file) => {
+            if (page) {
+              await loadBeat(page, beatUrl, slide, beat.step);
+              writeFileSync(file, await page.screenshot());
+            } else {
+              await run(chrome, chromeArgs(
+                '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', `--window-size=${w},${h}`,
+                ...(beatUrl.searchParams.get('capture') === 'face-layer' ? ['--default-background-color=00000000'] : []),
+                '--virtual-time-budget=1500', `--screenshot=${file}`, `${beatUrl}#/${slide}/${beat.step}`,
+              ));
+            }
+          };
+          let face = beat.face;
+          if (needsBackground && layer) {
+            face = { ...face, background: join(dir, 'background.png') };
+            await still(face.background);
+            await collectResources();
+          }
           if (layer) beatUrl.searchParams.set('capture', 'face-layer');
           if (page) await page.send('Emulation.setDefaultBackgroundColorOverride', layer ? { color: { r: 0, g: 0, b: 0, a: 0 } } : {});
           if (page && count) {
@@ -1259,25 +1308,14 @@ async function renderExact({ plan, kinds, chrome, url, settings, work, exec, sig
               url: beatUrl, slide, from: m.from, to: beat.step, offset: m.offset, count, fps, poses: beat.poses,
               frameAt: (f, png) => writeFile(join(dir, String(f).padStart(5, '0') + '.png'), png, { signal: captureSignal }),
             });
-          } else if (page) {
-            await loadBeat(page, beatUrl, slide, beat.step);
-            writeFileSync(frame, await page.screenshot());
           } else {
-            if (beat.poses.length) throw new Error('animated character export needs Node 22 or later');
-            await run(chrome, chromeArgs(
-              '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', `--window-size=${w},${h}`,
-              ...(layer ? ['--default-background-color=00000000'] : []),
-              '--virtual-time-budget=1500', `--screenshot=${frame}`, `${beatUrl}#/${slide}/${beat.step}`,
-            ));
+            if (!page && beat.poses.length) throw new Error('animated character export needs Node 22 or later');
+            await still(frame);
           }
-          if (page) {
-            for (const resource of await page.evaluate("performance.getEntriesByType('resource').map((entry) => entry.name)")) {
-              resources.add(resource);
-            }
-          }
+          await collectResources();
           const out = join(work, `seg-${id}.${format}`);
           const args = segmentArgs({
-            ...beat, frame, frames: count && page ? { pattern: join(dir, '%05d.png'), count } : null,
+            ...beat, face, frame, frames: count && page ? { pattern: join(dir, '%05d.png'), count } : null,
             fps, out, format, quality, size: { w, h },
           });
           // Each worker can encode at the same time. Use the same encoder
@@ -1537,7 +1575,7 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log }
       // see the panel's choice), else the deck's own config decides
       const { on: characterOn, force: characterForce } = characterPlan(opt('--character'), characterConfig.mode, !faceOn);
       const drafts = basePlan.map((p) => {
-        const face = faceOn ? faceFor(p, faceContext) : null;
+        const face = faceOn && !characterForce ? faceFor(p, faceContext) : null;
         if (face?.kind === 'full' && characterConfig.keep?.[p.slide - 1]) face.keep = true;
         const placement = exportFaceLayout(p, faces);
         const audio = p.audio ? join(narration.dir, p.audio) : null;

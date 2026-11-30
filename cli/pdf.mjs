@@ -229,7 +229,7 @@ export async function pdfMain(args = [], { signal = null } = {}) {
   // would find no engine beside it. Same-origin, so its casts and media load
   // exactly as siblings did.
   const root = dirname(src);
-  const server = await serveForRender(root);
+  const server = await serveForRender(root, { faceStills: true });
   const url = printUrl(`${server.origin}/${relative(root, src).split(sep).join('/')}`, { theme, gen, variant });
   const shared = chromeArgs(`--virtual-time-budget=${wait}`);
   try {

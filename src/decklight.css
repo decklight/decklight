@@ -2377,6 +2377,11 @@
   align-items: center;
   justify-content: center;
 }
+.decklight-narr.narr-face-previewing { background: transparent; backdrop-filter: none; }
+@media (min-width: 1000px) {
+  .decklight-narr.narr-face-previewing { justify-content: flex-start; padding-inline: 16px; }
+  .decklight:has(> .preview-playing:is(.pos-tl, .pos-bl):not(.face-full)) > .narr-face-previewing { justify-content: flex-end; }
+}
 .decklight-narr .narr-card {
   background: #16181d;
   color: #e8eaee;
@@ -3164,7 +3169,11 @@
    expects (the film is not). A thumbnail on the plan card, a smaller one in
    the strip beside REC while you read */
 .decklight-mic .rec-cam-slot:empty { display: none; }
-.decklight-mic .rec-cam-row .rec-cam-slot { width: 192px; aspect-ratio: 16 / 9; margin: 4px 12px 2px; border-radius: 8px; overflow: hidden; background: #000; }
+.decklight-mic .rec-cam-row .rec-cam-slot { width: 144px; aspect-ratio: 1; margin: 4px 12px; border-radius: 50%; overflow: hidden;
+  background: repeating-conic-gradient(#30353d 0 25%, #3c434d 0 50%) 0 0 / 16px 16px;
+}
+.decklight-mic .rec-face-zoom { width: 5em; }
+.decklight-mic .rec-screen-why:not(:empty) { display: block; margin: 4px 12px; }
 .decklight-mic .rec-cam-row .rec-cam-says { padding: 0 12px; }
 .decklight-mic .rec-strip .rec-cam-mini { flex: none; width: 64px; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000; }
 .decklight-mic .rec-cam-view { display: block; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
@@ -3174,6 +3183,18 @@
 .decklight-mic .rec-progress span.done { background: color-mix(in srgb, var(--accent, #6af) 55%, transparent); }
 .decklight-mic .rec-progress span.now { background: var(--accent, #6af); }
 .decklight-mic .rec-title { padding: 0 12px 2px; font-size: 12px; opacity: .55; }
+.decklight-mic.rec-eye-line { align-items: flex-start; }
+.decklight-mic.rec-eye-line .narr-card {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(560px, 96vw);
+  padding-top: max(4px, env(safe-area-inset-top));
+}
+.decklight-mic.rec-eye-line .rec-script { order: -1; max-height: 33vh; text-align: center; overflow-y: auto; }
+.decklight-mic.rec-eye-line .rec-read { max-width: 32ch; margin-inline: auto; font-size: clamp(22px, 3vw, 30px); line-height: 1.3; }
+.decklight-mic.rec-eye-line :is(.rec-past, .rec-past + .rec-cut) { display: none; }
+.decklight-mic.rec-eye-line .rec-strip { flex-wrap: wrap; justify-content: center; }
 .decklight-mic .rec-script { max-height: 56vh; overflow-y: auto; }
 .decklight-mic .rec-script .rec-read, .decklight-mic .rec-script .rec-ahead { max-height: none; overflow: visible; }
 .decklight-mic .rec-read,
@@ -3686,7 +3707,21 @@
   width: min(calc(var(--character-solo-size, min(74vh, 74vw)) * var(--face-zoom, 1)), 96vh, 96vw);
   height: min(calc(var(--character-solo-size, min(74vh, 74vw)) * var(--face-zoom, 1)), 96vh, 96vw);
 }
+.decklight-character.mode-video:not(.face-full):has(video[data-filmed]) { border-radius: 50%; overflow: hidden; }
+.decklight-character.mode-video video[data-filmed] {
+  border-radius: 0;
+  transform: scale(var(--face-zoom, 1));
+  transform-origin: 50% 40%;
+}
+.decklight .decklight-character.mode-video.face-small { background: transparent; }
+.decklight .decklight-character.mode-video.face-small video { transform-origin: center bottom; }
+.decklight-character.mode-video.face-small .still { display: none; }
 .decklight-character.face-full.mode-video .still { display: none; }
+.decklight .decklight-character.face-full:has(video.face-keyed) { background: transparent; }
+.decklight.decklight-face-full:fullscreen:has(video.face-keyed, .face-small video) { background: var(--bg, #111); }
+.decklight.decklight-face-full:fullscreen:has(video.face-keyed, .face-small video)::before { content: ''; }
+.decklight-character.mode-camera .still,
+.decklight-character.mode-video:has(video.face-keyed) .still { display: none; }
 .decklight-character.face-full.mode-video video {
   border-radius: 0;
   transform: scale(var(--face-zoom, 1));
@@ -3728,6 +3763,7 @@
   z-index: -1;
 }
 /* Exact video photographs this transparent layer above a filmed face. */
+.decklight.decklight-face-background > * { display: none !important; }
 html.decklight-face-layer, .decklight-face-layer body, .decklight-face-layer .decklight { background: transparent !important; }
 .decklight-face-layer .decklight::before,
 .decklight-face-layer .decklight > :not(.decklight-stage) { display: none !important; }
@@ -3763,6 +3799,13 @@ html.decklight-face-layer, .decklight-face-layer body, .decklight-face-layer .de
   padding: 3px 8px;
   border-radius: 4px;
   white-space: nowrap;
+}
+.decklight .decklight-character-preview.preview-playing {
+  opacity: 1;
+  outline: none;
+}
+.decklight .decklight-character-preview.preview-playing.face-full:not(.face-small):has(video:not(.face-keyed)) {
+  background: #000;
 }
 .decklight-character-preview.face-full::after { top: 6px; transform: translateX(-50%); }
 .decklight:fullscreen > .decklight-character-preview,

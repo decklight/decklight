@@ -245,6 +245,7 @@ try {
       const u = String(url);
       asked.push(u);
       if (/voices\/filmed\/slide-02(-0\d)?\.mp4$/.test(u)) return new Response('mp4', { status: 200 });
+      if (u.endsWith('voices/filmed/slide-01.mp4')) return new Response('rendered mp4', { status: 200 });
       if (/\.mp4$/.test(u)) return new Response('nope', { status: 404 });
       if (u.endsWith('/ping')) return new Response(JSON.stringify({ ok: true, engines: { viseme: false, video: ['wav2lip'] } }), { status: 200 });
       return realFetch(url, init);
@@ -254,6 +255,7 @@ try {
     const rec = createCharacter({
       root: faceRoot, config: { narration: { character: { bridgeUrl: 'http://bridge.test' } } }, debugLog: () => {}, toast: () => {},
       faceOf: (sl) => (sl === 2 ? 'hide 2:full 1.5 3:corner' : null),
+      filmedSettingsFor: async (_track, slide) => slide === 2 ? { faceKey: 'green' } : null,
     });
     rec.setMode('video', { engine: 'wav2lip', portrait: 'default' });
     rec.attachAudio({ paused: true, ended: false, currentTime: 0, playbackRate: 1, addEventListener() {} });
@@ -274,9 +276,13 @@ try {
     rec.beginSlide({ dir: 'voices/filmed' }, 2, 2, 'voices/filmed/slide-02-02.wav');
     await until(() => /slide-02-02\.mp4$/.test(v()?.getAttribute('src') ?? ''));
     results.faceBeat2 = at();
+    results.faceKeyed = v().classList.contains('face-keyed') && !!document.querySelector('filter feColorMatrix');
     rec.beginSlide({ dir: 'voices/filmed' }, 2, 3, 'voices/filmed/slide-02-03.wav');
     await until(() => /slide-02-03\.mp4$/.test(v()?.getAttribute('src') ?? ''));
     results.faceBeat3 = at();
+    rec.beginSlide({ dir: 'voices/filmed' }, 1);
+    await until(() => /slide-01\.mp4$/.test(v()?.getAttribute('src') ?? ''));
+    results.renderedUnkeyed = !v().classList.contains('face-keyed') && !v().style.filter;
     rec.beginSlide({ dir: 'voices/filmed' }, 2, 2, 'voices/filmed/slide-02-02.wav');
     await until(() => /slide-02-02\.mp4$/.test(v()?.getAttribute('src') ?? ''));
     rec.stop();
@@ -285,6 +291,7 @@ try {
     rec.beginSlide({ dir: 'voices/filmed' }, 2, 2, 'voices/filmed/slide-02-02.wav');
     await until(() => el().classList.contains('face-full'));
     rec.beginSentence('live|1', null, 'Hi.');
+    results.liveUnkeyed = !v().classList.contains('face-keyed') && !v().style.filter;
     results.faceLiveIsCorner = !el().classList.contains('face-full') && !faceRoot.classList.contains('decklight-face-full');
     rec.stop();
     faceRoot.remove();
@@ -468,6 +475,7 @@ try {
     && results.faceBeatClip && results.faceFilmedNoBridge
     && results.faceBeat1 === 'hide false 1' && results.faceBeat2 === 'full true 1.5' && results.faceBeat3 === 'corner false 1'
     && results.faceStopClears && results.faceLiveIsCorner && results.faceHoldsLastFrame
+    && results.faceKeyed && results.renderedUnkeyed && results.liveUnkeyed
     && results.twoSlide1 === 'corner false br' && results.twoSlide2 === 'full true br' && results.twoFullSize
     && results.twoFullMouth === 'D' && results.twoFullArt && results.kept && results.keptBuild
     && results.removedKeep && results.optedOut && results.bodyReturns
