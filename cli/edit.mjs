@@ -80,6 +80,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, appendFileSync, wa
 // that is interrupted leaves a prefix of a talk where the talk was.
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { sampleTrackScreen, updateTrackFace } from '../tools/face-clip.mjs';
+import { placeFaceAtBeat } from '../tools/face-layout.mjs';
 import { LINE_DASHES, SHAPES, SHAPE_LABELS, shapeGeometry, shapeBox } from '../tools/diagram-shapes.mjs';
 import { resolve, relative, dirname, sep, basename } from 'node:path';
 import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_FACE, VIDEO_RENDER_MODES, valuesOf } from '../tools/video-options.mjs';
@@ -471,12 +472,18 @@ export function setSlideHidden(html, slide, hidden) {
  * section, written from the V panel's Where…. An empty value is the
  * default corner, which is no attribute at all.
  */
-export function setSlideFace(html, slide, face) {
+export function setSlideFace(html, slide, face, atBeat = null) {
   const { parts, idx } = locateSlide(html, slide);
   const seg = parts[idx];
   const gt = seg.indexOf('>');
   if (gt < 0) throw new Error(`slide ${slide}: malformed <section> tag`);
-  let head = seg.slice(0, gt).replace(/\s+data-face(?:=("[^"]*"|'[^']*'|[^\s>]*))?(?=[\s>\/]|$)/, '');
+  const attr = /\s+data-face(?:=("[^"]*"|'[^']*'|[^\s>]*))?(?=[\s>\/]|$)/;
+  const opening = seg.slice(0, gt);
+  if (atBeat != null) {
+    const old = attr.exec(opening)?.[1]?.replace(/^["']|["']$/g, '') ?? '';
+    face = placeFaceAtBeat(old, atBeat, face);
+  }
+  let head = opening.replace(attr, '');
   if (face) head += ` data-face="${face}"`;
   parts[idx] = head + seg.slice(gt);
   return parts.join('');
@@ -5195,7 +5202,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     const slide = Number(url.searchParams.get('slide'));
     const kind = url.searchParams.get('kind');
     if (!Number.isInteger(slide) || slide < 1 || slide > 9999) return json(400, { ok: false, error: 'bad slide' });
-    if (!['wav', 'visemes', 'manifest', 'voice', 'face', 'face-join'].includes(kind)) return json(400, { ok: false, error: 'bad kind' });
+    if (!['wav', 'visemes', 'manifest', 'voice', 'face', 'face-join', 'synth-beat'].includes(kind)) return json(400, { ok: false, error: 'bad kind' });
     // `seg` is the per-⟨CLICK⟩ file number — the audio that lets a recording
     // step the builds (slide-NN-KK.wav) and the viseme timeline cut to
     // match it (slide-NN-KK.visemes.json). Absent means the whole slide.
@@ -5258,6 +5265,13 @@ export async function editMain(args, { onListen = null, client } = {}) {
     // the notes each hash covers are read from the deck file here, the way
     // voiceover and video read them, so the three can never disagree on the
     // text. Written after every slide, so an aborted take is a valid partial.
+    if (kind === 'synth-beat') {
+      try {
+        const { replaceNarrationBeat } = await import('../tools/replace-narration-beat.mjs');
+        const result = replaceNarrationBeat(dir, readDeck(), slide, seg, JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        return json(200, { ok: true, ...result });
+      } catch (e) { return json(400, { ok: false, error: oneline(e) }); }
+    }
     if (kind === 'manifest' || kind === 'voice') {
       if (size > 1e6) return json(413, { ok: false, error: 'manifest too large' });
       let req2;
@@ -5315,6 +5329,13 @@ export async function editMain(args, { onListen = null, client } = {}) {
         prev: Array.isArray(prev?.slides) ? prev : null, header, texts: slideTexts(deckNow), range: { from, to }, recorded,
         ...(mine ? { recorder: 'mic', beats: slideBeats(deckNow) } : {}),
       });
+      if (!mine) {
+        const beats = slideBeats(deckNow);
+        for (const n of Object.keys(recorded)) {
+          const entry = manifest.slides[n - 1];
+          if (entry?.segments?.length > 1 && entry.segments.length === beats[n - 1]?.length) entry.synthBeats = beats[n - 1];
+        }
+      }
       // A slide recorded again without the camera (or whose beats could not
       // all be filmed): its clips show a face saying what was said before.
       // A beat's clip is only ever filmed, so it goes; the slide's goes when

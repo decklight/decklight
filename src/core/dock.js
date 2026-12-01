@@ -219,6 +219,7 @@ export function createDock({
   // `tab: false` keeps a panel out of the tabs (the HTML editor opens on an
   // element, so there is nothing for a tab to open it on).
   name = null, open = null, close = null, available = () => true, tab = true,
+  narrowBottom = false,
 }) {
   // ONE placement per deck for every panel, and one default before anyone
   // has chosen: docked right, beside the slide (PRESENTING_EDITING). Each
@@ -238,7 +239,7 @@ export function createDock({
     if (s?.mode) {
       dock.mode = s.mode; dock.x = s.x ?? null; dock.y = s.y ?? null;
       dock.w = size(s.w); dock.h = size(s.h);
-    }
+    } else if (narrowBottom) dock.mode = DEFAULT_MODE;
   };
   load();
   const persist = () => writeJson(key, dock);
@@ -387,6 +388,7 @@ export function createDock({
       reflow?.();
       return;
     }
+    if (narrowBottom && root.clientWidth < 640 && ['left', 'right'].includes(dock.mode)) dock.mode = 'bottom';
     el.dataset.dock = dock.mode;
     resizer(el);
     const g = gutter();

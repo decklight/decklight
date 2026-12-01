@@ -144,13 +144,14 @@ let slowest = 0;
 // without ever being watched fail.
 const only = process.argv.slice(2).filter((a) => !a.startsWith('-'));
 const MODES = ['healthy', 'pause', 'sentpause', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'reccount', 'pausedefaults', 'pausenav', 'flaky', 'dead', 'keys', 'modules', 'recorded', 'roster', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'voicelangs', 'endoftalk', 'filmrow',
-  'writeface', 'writeface&filmed', 'writeface&off', 'writeface&nosrv', 'writeface&empty', 'writeface&print', 'writeface&capture',
+  'writeface', 'writeface&filmed', 'writeface&filmed&workspace', 'writeface&off', 'writeface&nosrv', 'writeface&empty', 'writeface&print', 'writeface&capture',
   'elevenlabsv3', 'engineback', 'enginegone', 'scroll', 'sayshelves', 'filter', 'segoverflow', 'switch', 'hint', 'hint&print', 'hint&capture', 'hint&midtalk', 'captions', 'captions&embedded', 'captions&dead', 'edited', 'manifest', 'expired',
   'segments', 'segfold', 'segmiss', 'segnav', 'beatpause', 'plainrec', 'plainpause', 'segpause', 'segpause&live', 'segmanifest', 'segsigned', 'bundledaudio', 'off',
-  'trackvoice&case=named', 'trackvoice&case=renamed', 'trackvoice&case=legacy', 'trackvoice&case=set', 'trackvoice&case=removed',
+  'trackvoice&case=named', 'trackvoice&case=beat', 'trackvoice&case=renamed', 'trackvoice&case=legacy', 'trackvoice&case=set', 'trackvoice&case=removed',
   'record', 'record&flakethree', 'record&dead', 'record&default', 'record&dir', 'record&nosrv', 'recordseg', 'recordseg&badconfig', 'recordseg&pause', 'micwarn&record', 'micoffstep&record', 'realsay'];
 for (const mode of (only.length ? MODES.filter((m) => only.includes(m) || only.includes(m.split('&')[0])) : MODES)) {
-  const [m, extra] = mode.split('&');
+  const [m, ...flags] = mode.split('&');
+  const extra = flags.join('&');
   let bridge = null;
   if (m === 'realsay') {
     bridge = await bootSayBridge();

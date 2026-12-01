@@ -1319,9 +1319,9 @@ export function init(userConfig = {}) {
       // the panel row carries V, since V opens the panel, not those views.
       { label: `${narration.status().paused ? 'Resume' : narration.status().narrating ? 'Pause' : 'Play'} the voice`, cat: 'Voice',
         hint: '⎵', alias: 'play pause resume voice narration speak start stop', run: () => narration.playPause() },
-      { label: 'Voice and narration…', cat: 'Voice', hint: 'V', alias: 'narration voice audio track picker panel', run: () => openNarrPicker('tracks') },
+      { label: 'Voice and narration…', cat: 'Voice', hint: 'V', alias: 'narration voice audio track picker panel', run: () => openNarrPicker('workspace') },
       { label: 'AI voice…', cat: 'Voice', alias: 'live voice tts synthesize tone gemini elevenlabs engine', run: () => openNarrPicker('voices') },
-      { label: 'On screen…', cat: 'Voice', alias: 'character avatar lipsync face camera cartoon talking head visemes narrator', run: () => openNarrPicker('screen') },
+      { label: 'On screen…', cat: 'Voice', alias: 'character avatar lipsync face camera cartoon talking head visemes narrator', run: () => openNarrPicker('workspace-presenter') },
       // ── Language (TRANSLATION_SWITCH, TRANSLATE_PANEL) ───────────────────
       // the same deck in another language, at the same slide and step: a link
       // to a sibling file, in every mode
@@ -3293,7 +3293,7 @@ export function init(userConfig = {}) {
       // other shift-variant here makes (the your-voice recorder records, the synthesized recorder the record dialog).
       case 'm': case 'M': if (e.shiftKey) review.compose(); else review.open(); break;
       case 'f': case 'F': if (e.shiftKey) setFsChrome(!fsChromeHidden()); else toggleFullscreen(); break;
-      case 'v': case 'V': narration.openPicker(); break;   // everything about the voice
+      case 'v': case 'V': narration.openPicker('workspace'); break;
       case 'i': case 'I': inspector?.open(); break;        // (I)nspector: all about this slide, or the selection
       // S — this slide's speaker notes, in the notes editor, in write mode.
       // Anywhere else S is the speaker view: notes on the projected screen are
@@ -3391,6 +3391,13 @@ export function init(userConfig = {}) {
     // a thumbnail of the slide (#490). A var, not a second copy of this maths.
     // The FIT scale, not the zoomed one: the chrome never zooms.
     root.style.setProperty('--stage-scale', String(s));
+    if (root.classList.contains('editing-narration')) {
+      const w = parseFloat(stage.style.width) * s, h = parseFloat(stage.style.height) * s;
+      root.style.setProperty('--nw-left', (dl + (availW - w) / 2) + 'px');
+      root.style.setProperty('--nw-top', ((availH - h) / 2) + 'px');
+      root.style.setProperty('--nw-width', w + 'px');
+      root.style.setProperty('--nw-height', h + 'px');
+    }
     // The zoom (pinch, below) multiplies the fit and pans the stage; the
     // chrome lives on the root, outside this transform, and keeps its size.
     stage.style.transform =
@@ -3946,7 +3953,7 @@ export function init(userConfig = {}) {
     const NARRATOR = 'Narrator';
     // Change… is a round trip: the panel knows where it was opened from, and
     // answering it (or Esc) comes back here with the range still chosen
-    const toPanel = (state) => openNarrPicker('tracks', {
+    const toPanel = (state) => openNarrPicker('workspace-voice', {
       back: { said: `Back to the export · ${rangeLabel(state.slides)}`, run: () => openVideoExport(state) },
     });
     rangePicker.open({

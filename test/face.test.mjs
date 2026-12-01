@@ -12,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { have } from './helpers.mjs';
-import { parseFaceLayout, faceLayout, faceValue, FACE_CORNER } from '../tools/face-layout.mjs';
+import { parseFaceLayout, faceLayout, faceValue, placeFaceAtBeat, FACE_CORNER } from '../tools/face-layout.mjs';
 import { wavSeconds, faceClipArgs, faceJoinArgs, writeFaceClip, joinFaceClips } from '../tools/face-clip.mjs';
 import { extractFaces, faceFor, segmentArgs, FACE_CORNER_PX } from '../tools/video.mjs';
 import { recorderManifest } from '../tools/narration-manifest.mjs';
@@ -70,6 +70,14 @@ test('faceValue writes back what faceLayout reads, the default as no attribute',
   for (const v of ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'full 2.5', 'hide']) {
     assert.equal(faceValue(faceLayout(v)), v, `${v} round-trips`);
   }
+});
+
+test('saving one placement preserves the other beats and their zoom inheritance', () => {
+  const prior = 'corner 1 3:overlay 0.75 5:top-right';
+  assert.equal(placeFaceAtBeat(prior, 3, 'hide'), 'corner 1 3:hide 5:top-right');
+  assert.equal(placeFaceAtBeat(prior, 2, ''), 'corner 1 2:corner 3:overlay 0.75 5:top-right');
+  assert.equal(placeFaceAtBeat(prior, 1, ''), '3:overlay 0.75 5:top-right');
+  assert.throws(() => placeFaceAtBeat('unknown', 1, 'full'), /unrecognised/);
 });
 
 // ── the clips ───────────────────────────────────────────────────────────────

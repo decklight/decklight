@@ -170,7 +170,7 @@
     const writeFace = mode === 'writeface';
     const filmedFace = writeFace && params.has('filmed');
     const savedFace = { faceZoom: 1.5, faceKey: '#a0b05e' };
-    const footageWrites = [];
+    const footageWrites = [], scriptWrites = [];
     const authored = (recording || writeFace || trackVoice) && !params.has('nosrv');
     if (writeFace && authored) window.EventSource = class extends EventTarget {};
     const ttsSeen = new Set();   // sentences the mock bridge has synthesized once
@@ -209,6 +209,7 @@
             voice: legacyVoice ? null : trackCase === 'renamed' ? 'Before rename' : 'Capucine',
             voiceId: trackCase === 'renamed' || trackCase === 'removed' ? 'track-id' : null,
             drift: [{ slide: 1, why: 'text' }], slides: [1], files: 1, style: 'recorded style',
+            ...(trackCase === 'beat' ? { ext: 'wav', segments: true } : {}),
           }] : params.has('dir') || defaultVoice ? [] : [
             { dir: 'voices/alnilam', files: 6, segments: false, ext: 'm4a', engine: 'mock', voice: 'Alnilam' },
           ] }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -217,9 +218,15 @@
           if (!opts?.body) return Response.json({ ok: true, key: '#4e823c' });
           const changes = JSON.parse(opts.body);
           footageWrites.push(changes);
+          if ('crop' in changes) savedFace.faceCrop = changes.crop;
+          if ('spill' in changes) savedFace.faceSpill = changes.spill;
           if ('zoom' in changes) savedFace.faceZoom = changes.zoom;
           if ('key' in changes) savedFace.faceKey = changes.key === 'off' ? null : changes.key;
           return Response.json({ ok: true, ...savedFace });
+        }
+        if (writeFace && u.endsWith('/deck/edit/slide/notes')) {
+          scriptWrites.push(JSON.parse(opts.body));
+          return Response.json({ ok: true, changed: true });
         }
         if (writeFace && u.endsWith('/deck/edit/slide/face')) {
           return Response.json({ ok: true });
@@ -526,7 +533,12 @@
     // one rather than seeding a second. The persisted LIVE voice still wins as
     // the source, which is what ⇧V needs to run at all.
     if (recording && params.has('dir')) cfg.narration.files = 'voices';
-    if (trackVoice) cfg.narration.files = [{ dir: 'voices/track', label: 'Recorded take' }];
+    if (trackCase === 'beat') {
+      const first = document.querySelector('.decklight > section');
+      first.querySelector('aside.notes').textContent = 'Keep this audio. [click] Say this again.';
+      first.insertAdjacentHTML('beforeend', '<p data-build>Second</p>');
+    }
+    if (trackVoice) cfg.narration.files = [{ dir: 'voices/track', label: 'Recorded take', ...(trackCase === 'beat' ? { ext: 'wav', segments: true } : {}) }];
     // `recordseg&pause` lip-syncs the take too: the sidecars must be silent
     // exactly where the WAVs are, or the mouth drifts off the baked hold
     if (recording && params.has('pause')) cfg.narration.character = { mode: 'viseme', bridgeUrl: `${BRIDGE}/lip` };
@@ -1272,6 +1284,24 @@
           return;
         }
 
+        if (trackCase === 'beat') {
+          deck.narration.openPicker('workspace-voice');
+          const btn = (label) => [...document.querySelectorAll('.decklight-narr button')].find((b) => b.textContent === label);
+          const sel = document.querySelector('.nw-body select');
+          sel.value = '0'; sel.dispatchEvent(new Event('change'));
+          btn('Use this voice').click();
+          btn('Script').click();
+          const action = await until(() => [...document.querySelectorAll('.nw-body button')].filter((b) => b.textContent === 'Regenerate beat…')[1]);
+          action.click();
+          const go = [...document.querySelectorAll('.narr-row')].find((el) => el.textContent.startsWith('Regenerate beat 2 on slide 1'));
+          go.click();
+          await until(() => window.__recorded.some((rec) => rec.json?.wav));
+          r.passage = bodies.map((b) => b.text);
+          r.kept = window.__recorded.every((rec) => rec.seg === '2' && rec.kind === 'synth-beat');
+          r.PASS = r.passage.length === 1 && r.passage[0] === 'Say this again.' && r.kept && window.__recorded.length === 2;
+          sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
+          return;
+        }
         if (trackVoice) {
           const panel = () => document.querySelector('.decklight-narr:not(.decklight-record)');
           const find = (sel, text) => [...(panel()?.querySelectorAll(sel) ?? [])].find((e) => e.textContent.includes(text));
@@ -1665,6 +1695,41 @@
                 && getComputedStyle(page.querySelector('.unkept')).opacity === '0';
               r.PASS &&= r.printed;
             }
+          } else if (filmedFace && params.has('workspace')) {
+            deck.narration.openPicker('workspace-presenter');
+            const panel = document.querySelector('.decklight-narr-workspace');
+            const btn = (label) => [...panel.querySelectorAll('button')].find((b) => b.textContent === label);
+            await until(() => panel.querySelector('.face-crop-controls input'));
+            const crop = panel.querySelector('.face-crop-controls input');
+            crop.value = '15'; crop.dispatchEvent(new Event('input'));
+            const layout = [...panel.querySelectorAll('select')].find((s) => s.querySelector('option[value="overlay"]'));
+            layout.value = 'overlay'; layout.dispatchEvent(new Event('change'));
+            r.stage = preview()?.classList.contains('face-overlay') && !!preview()?.querySelector('video');
+            btn('Save footage settings').click();
+            await until(() => footageWrites.length);
+            r.crop = footageWrites[0]?.crop?.top === 15;
+            await until(() => !btn('Save placement')?.disabled);
+            btn('Save placement').click();
+            await until(() => deck._sections[0].getAttribute('data-face') === 'overlay');
+            r.placement = deck._sections[0].getAttribute('data-face') === 'overlay';
+            panel.querySelector('[aria-label="Next slide"]').click();
+            r.follows = panel.querySelector('.nw-location').textContent.includes('Slide 2');
+            const aside = document.createElement('aside');
+            aside.className = 'notes'; aside.textContent = 'Opening words. [click] Keep this beat.';
+            deck._sections[1].querySelector('aside.notes')?.remove();
+            deck._sections[1].append(aside);
+            btn('Script').click();
+            const fields = panel.querySelectorAll('textarea');
+            fields[0].value = 'Revised opening.'; fields[0].dispatchEvent(new Event('input'));
+            fields[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }));
+            btn('Save words').click();
+            await until(() => scriptWrites.length);
+            r.words = fields.length === 2 && scriptWrites[0]?.slide === 2 && scriptWrites[0].text.includes('Revised opening.')
+              && scriptWrites[0].text.includes('[click]') && scriptWrites[0].text.includes('Keep this beat.');
+            btn('Presenter').click();
+            r.trackCrop = panel.querySelector('.face-crop-controls input')?.value === '15';
+            panel.querySelector('.dk-close')?.click();
+            r.PASS = r.crop && r.stage && r.placement && r.follows && r.words && r.trackCrop;
           } else if (filmedFace) {
             const overlay = await until(preview);
             r.placeholder = overlay?.classList.contains('mode-video') && overlay.dataset.previewLabel === 'Filmed face';
@@ -2207,10 +2272,12 @@
           // the picker's own commit path: V → the recorded track's row
           press('v', document.body);
           await new Promise((ok) => setTimeout(ok, 400));
-          const rows = [...document.querySelectorAll('.narr-row')];
-          const trackRow = rows.find((el) => /Test/.test(el.textContent));
-          r.pickerListedTrack = !!trackRow;
-          trackRow?.click();
+          const source = document.querySelector('.nw-body select');
+          const recorded = [...source.options].find((o) => /Test/.test(o.textContent));
+          r.pickerListedTrack = !!recorded;
+          source.value = recorded.value;
+          source.dispatchEvent(new Event('change'));
+          [...document.querySelectorAll('.nw-body button')].find((b) => b.textContent === 'Use this voice').click();
           // THE SWITCH is the instant the question starts being asked, so the
           // slide is read HERE and not before the picker was opened. The guard
           // is about an advance that survives the switch; an advance the live

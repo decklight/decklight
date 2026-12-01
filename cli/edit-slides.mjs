@@ -281,10 +281,12 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   // read back through the one reader the deck and the video share, so the
   // file never holds a placement that reader would not understand.
   function faceRoute({ body, json }) {
-    const { slides, face } = JSON.parse(body);
+    const { slides, face, atBeat } = JSON.parse(body);
+    if (atBeat != null && (!Number.isSafeInteger(atBeat) || atBeat < 1 || typeof face !== 'string'
+      || face.includes(':'))) throw new Error('bad beat placement');
     if (!Array.isArray(slides) || !slides.length || !slides.every((n) => Number.isInteger(n) && n >= 1)
       || typeof face !== 'string' || (face && parseFaceLayout(face).bad.length)) throw new Error('bad payload');
-    const changed = applyEdit((html) => slides.reduce((h, n) => setSlideFace(h, n, face), html));
+    const changed = applyEdit((html) => slides.reduce((h, n) => setSlideFace(h, n, face, atBeat), html));
     if (changed) console.log(`  face ${face || 'corner'} on slide${slides.length === 1 ? '' : 's'} ${slides.join(', ')}`);
     return json(200, { ok: true, changed, ...history.counts() });
   }

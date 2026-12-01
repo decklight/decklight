@@ -19,7 +19,9 @@ import { createFilmRecorder, cameraUnavailable, refusal as cameraRefusal } from 
 import { createFaceCam, hasCamera } from './facecam.js';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
 import { CROP_EDGES, NO_CROP, validFaceCrop, sampleFaceKey, SAMPLE_WIDTH, SAMPLE_HEIGHT, NO_SCREEN } from '../../tools/face-key.mjs';
-import { faceLayout, faceValue, parseFaceLayout, validFaceZoom, FACE_CORNERS, FACE_ZOOM_MIN, FACE_ZOOM_MAX } from '../../tools/face-layout.mjs';
+import { faceLayout, faceValue, parseFaceLayout, placeFaceAtBeat, validFaceZoom, FACE_CORNERS, FACE_ZOOM_MIN, FACE_ZOOM_MAX } from '../../tools/face-layout.mjs';
+import { createDock } from './dock.js';
+import { workspaceButton, workspaceGroup, workspaceHeader, workspaceSelect } from './narration-workspace.js';
 import { splitSentences, speechRuns, stripPauses, spoken, canonMarks, writtenMarks, stripAudioTags, hasWords, voicedPauses, CLICK_MARK, PAUSE_MARK } from '../../tools/sentences.mjs';
 import { rangeLabel } from './ranges.js';
 import { withTimeout, retrying, failureReason, notSavedLine, slidesPhrase, TTS_TIMEOUT_MS } from './take-retry.js';
@@ -943,7 +945,7 @@ export function createNarration({
     // where a filmed face shows, slide by slide and beat by beat (FACE_LAYOUT)
     faceOf: (sl) => instance._sections?.[sl - 1]?.getAttribute('data-face') ?? null,
   });
-  // Make my portrait (V → who is on screen): a few seconds from the camera become the
+  // Make my portrait (V → Presenter): a few seconds from the camera become the
   // talking head's portrait, prepared and kept by the lip-sync bridge.
   const film = createFilmRecorder({
     root, bridge: character.bridge, debugLog,
@@ -1357,7 +1359,8 @@ export function createNarration({
       if (mine) {
         stopNarration(`preview of slide ${sl} over · ⎵ plays on from here, V changes it`);
         // previewed from the export's round trip: back in the panel, with its way back
-        if (previewBack) openNarrPicker('tracks');
+        if (workspaceTab) renderNarr(narrView);
+        else if (previewBack) openNarrPicker('tracks');
         return;
       }
     }
@@ -1754,11 +1757,11 @@ export function createNarration({
     }
     return [...new Set(urls)];
   }
-  function slideFileUrl(n) {
-    if (narrSet.manifest) return bundledAudio(manifestSlideUrl(loaded?.data, narrSet.manifest, n));
+  function slideFileUrl(n, track = narrSet, manifest = loaded?.data) {
+    if (track.manifest) return bundledAudio(manifestSlideUrl(manifest, track.manifest, n));
     // state.slide and the files are BOTH 1-based (slide-01 = first section).
     // ext defaults to the pre-render tool's .m4a; the synthesized recorder-recorded sets are .wav.
-    return bundledAudio(`${narrSet.dir}/slide-${String(n).padStart(2, '0')}.${narrSet.ext ?? 'm4a'}`);
+    return bundledAudio(`${track.dir}/slide-${String(n).padStart(2, '0')}.${track.ext ?? 'm4a'}`);
   }
   /**
    * The router. Three shapes of track, one entry point — every caller
@@ -2250,6 +2253,17 @@ export function createNarration({
 
   // N: narration picker — tracks → live voices → tones → custom tone
   let narrEl = null, narrSel = 0, narrView = 'tracks', narrRows = [], liveDraft = null;
+  let workspaceTab = null, pendingVoice, pendingLive = null, pendingEngine = null;
+  const scriptEdits = new Map();
+  const priorScripts = new Map();
+  const placementEdits = new Map();
+  const footageEdits = new Map();
+  const workspaceViewKey = 'decklight-narration-view:' + location.pathname;
+  const workspaceDock = createDock({
+    root, getEl: () => workspaceTab ? narrEl : null, reflow: () => instance._reflow?.(),
+    name: 'Narration', narrowBottom: true, open: () => openNarrPicker('workspace'), close: () => closeNarrPicker(), tab: false,
+  });
+  const resizeWorkspace = () => workspaceDock.reserveGutter();
   // the row a route opens the home view on (openNarrPicker), until a key or the pointer chooses another
   let narrLand = null;
   // Where the panel was opened FROM (the export card's Change…): { said, run }.
@@ -2264,7 +2278,8 @@ export function createNarration({
   }
   /** An answer given: with somewhere to go back to, the panel stays open for the next one; else it closes. */
   function answered() {
-    if (narrReturn && narrEl) renderNarr('tracks');
+    if (workspaceTab && narrEl) switchWorkspace(workspaceTab);
+    else if (narrReturn && narrEl) renderNarr('tracks');
     else closeNarrPicker();
   }
   // A preview started from a round trip leaves the panel to play the slide;
@@ -2294,6 +2309,13 @@ export function createNarration({
     refreshWritePreview();
   }
   function applyLive(toneLabel, styleText) {
+    if (workspaceTab) {
+      pendingVoice = LIVE_TRACK;
+      pendingEngine = null;
+      pendingLive = { voice: liveDraft ?? liveCfg.voice, tone: toneLabel, style: styleText };
+      switchWorkspace('Voice');
+      return;
+    }
     liveCfg = { voice: liveDraft ?? liveCfg.voice, tone: toneLabel, style: styleText };
     narrSet = LIVE_TRACK;
     syncCamera();
@@ -2327,6 +2349,10 @@ export function createNarration({
   }
   function commitNarrRow() { narrRows[narrSel]?.commit(); }
   function narrBack() {
+    if (workspaceTab && ['tracks', 'card', 'voices', 'charvideo'].includes(narrView) && !narrConfirm) {
+      switchWorkspace(workspaceTab);
+      return;
+    }
     if (narrView === 'custom') renderNarr('tones');
     else if (narrView === 'tones') renderNarr('voices');
     else if (narrView === 'engines' || narrView === 'langs' || narrView === 'library') renderNarr('voices');
@@ -2374,12 +2400,12 @@ export function createNarration({
   // fill the screen: the narrator centre stage, the slide out of the way (SPEC PRESENTING)
   function applySolo(v) {
     if (character.mode === 'off') {
-      toast('nobody is on screen yet · V → who is on screen');
+      toast('nobody is on screen yet · V → Presenter');
       return;
     }
     character.setSolo(v);
     closeNarrPicker();
-    toast(v ? '🎭 the narrator fills the screen on every slide · V → Where… brings the slides back'
+    toast(v ? '🎭 the narrator fills the screen on every slide · V → Presenter brings the slides back'
       : 'the slides are back');
   }
   /** Where the narrator shows on the slide in front of you, in words: the Where… row's line. */
@@ -2454,8 +2480,8 @@ export function createNarration({
   // you, from its first beat to its last and no further (advanceFrom stops it).
   let previewOf = null;
   async function previewSlide() {
-    if (narrReturn) previewBack = narrReturn;
-    closeNarrPicker();
+    if (!workspaceTab && narrReturn) previewBack = narrReturn;
+    if (!workspaceTab) closeNarrPicker();
     if (!narrSet) { toast('choose who speaks first · V', 3200); return; }
     if (narrating) stopNarration('preview · from the top of the slide');
     const sl = instance.state.slide;
@@ -2503,16 +2529,16 @@ export function createNarration({
     }
     return previewCustomCache;
   }
-  const previewKey = (voice, style) => `${voice}|${style || ''}`;
-  function ensurePreviewIn(cache, voice, text, style = '') {
-    const key = previewKey(voice, style);
+  const previewKey = (voice, style, engine = liveEngine) => `${engine}|${voice}|${style || ''}`;
+  function ensurePreviewIn(cache, voice, text, style = '', engine = liveEngine) {
+    const key = previewKey(voice, style, engine);
     if (!cache.has(key)) {
       const p = (async () => {
         const t0 = Date.now();
         const res = await fetch(LIVE_URL, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text, voice, style, ...(liveEngine ? { engine: liveEngine } : {}) }),
+          body: JSON.stringify({ text, voice, style, ...(engine ? { engine } : {}) }),
         });
         if (!res.ok) throw new Error(String(res.status));
         const blob = await res.blob();
@@ -2551,10 +2577,10 @@ export function createNarration({
   // spec: { voice, style, prefetch } — voice rows preview neutral delivery
   // and warm the whole roster; tone rows preview the drafted voice in that
   // delivery style and warm the other tones for the same voice.
-  function previewClip({ voice, style = '', prefetch }, btn) {
+  function previewClip({ voice, style = '', prefetch, engine = liveEngine }, btn) {
     const text = previewText.trim();
     if (!text) return;
-    if (onBrowser()) {
+    if (engine === BROWSER_ENGINE) {
       // nothing to fetch or warm: the browser speaks the audition itself
       browserSynth()?.cancel();
       speakSentence(browserSynth(), SpeechSynthesisUtterance, { text, voice })
@@ -2564,7 +2590,7 @@ export function createNarration({
     }
     const cache = previewCacheFor(text);
     if (btn) btn.textContent = '…';
-    ensurePreviewIn(cache, voice, text, style).then((url) => {
+    ensurePreviewIn(cache, voice, text, style, engine).then((url) => {
       if (btn?.isConnected) btn.textContent = '▶';
       previewAudio ??= new Audio();
       previewAudio.src = url;
@@ -2938,10 +2964,10 @@ export function createNarration({
     }
   }
 
-  function armRevoice(t, slides) {
-    if (missingTrackVoice(knownOf(t))) return chooseTrackVoice(t, { slides });
+  function armRevoice(t, slides, beat = null) {
+    if (missingTrackVoice(knownOf(t))) return chooseTrackVoice(t, beat ? { onSaved: () => armRevoice(t, slides, beat) } : { slides });
     narrCardOf = t;
-    narrConfirm = { t, slides };
+    narrConfirm = { t, slides, beat };
     narrSel = 0;   // the yes, first
     renderNarr('card');
   }
@@ -2959,8 +2985,13 @@ export function createNarration({
       const resolved = await bridgeVoice(k);
       if (!narrEl || narrConfirm !== confirm) return;
       if (!resolved.voice && !resolved.voiceId) throw new Error('the voice bridge returned no voice');
-      closeNarrPicker();
-      await revoiceTrack(t, slides, k, resolved);
+      if (confirm.beat) {
+        await regenerateWorkspaceBeat(confirm, { ...resolved, style: k.style ?? '' });
+        if (narrConfirm === confirm) { narrConfirm = null; switchWorkspace('Script'); }
+      } else {
+        closeNarrPicker();
+        await revoiceTrack(t, slides, k, resolved);
+      }
     } catch (e) {
       confirm.error = e.message;
     } finally {
@@ -2980,7 +3011,7 @@ export function createNarration({
   const canPreviewFace = () => writing && (character.mode === 'viseme' || !!currentFaceTrack()?.faces?.length);
 
   function refreshWritePreview() {
-    if (writing && narrFace?.track) {
+    if ((writing || workspaceTab === 'Presenter') && narrFace?.track) {
       const slides = filmedOf(narrFace.track);
       const slide = slides.includes(narrFace.slide) ? narrFace.slide : slides[0];
       if (showMyFace && slide) {
@@ -2989,7 +3020,7 @@ export function createNarration({
       } else character.showWritePreview(null);
       return;
     }
-    if (!writePreviewOn || !canPreviewFace()) {
+    if ((!writePreviewOn || !canPreviewFace()) && !(workspaceTab === 'Presenter' && narrFace)) {
       character.showWritePreview(null);
       return;
     }
@@ -3060,12 +3091,17 @@ export function createNarration({
     const placement = faceLayout(attr, beat, knownOf(track)?.faceZoom);
     const rule = parseFaceLayout(attr).rules.filter((r) => r.from <= beat).at(-1);
     narrFace = {
-      ...placement, from, scope, slide, track,
+      ...placement, from, scope, slide, track, beat,
       faceKey: knownOf(track)?.faceKey ?? null, cornerZoom: knownOf(track)?.faceZoom ?? 1,
       faceCrop: knownOf(track)?.faceCrop ?? NO_CROP, faceSpill: knownOf(track)?.faceSpill !== false,
       explicitZoom: rule?.zoom != null, at: placement.at ?? deckCorner(),
       byBeat: parseFaceLayout(attr).rules.some((r) => r.from > 1),
     };
+    if (workspaceTab) {
+      narrFace.editKey = [slide, beat, track?.dir ?? '', attr ?? ''].join('/');
+      Object.assign(narrFace, placementEdits.get(narrFace.editKey), footageEdits.get(track?.dir));
+      if (narrFace.kind === 'corner' && !narrFace.explicitZoom) narrFace.zoom = narrFace.cornerZoom;
+    }
     renderNarr('face');
   }
   async function saveFootage(dir, changes) {
@@ -3082,17 +3118,19 @@ export function createNarration({
     manifests.delete(dir + '/manifest.json');
     refreshWritePreview();
   }
-  async function saveFace(slides, face, placement) {
+  async function saveFace(slides, face, placement, atBeat = null) {
     const draft = narrFace;
     const base = editBase();
     if (base == null || draft.saving || draft.sampling) return;
     draft.saving = true;
+    const editingWorkspace = !!workspaceTab;
+    if (editingWorkspace) renderNarr('face');
     const isDefault = draft.scope === 'deck';
     const path = isDefault ? '/deck/edit/config' : '/deck/edit/slide/face';
     const corner = draft.at;
-    const payload = isDefault ? { set: { 'narration.character.position': corner } } : { slides, face };
+    const payload = isDefault ? { set: { 'narration.character.position': corner } } : { slides, face, ...(atBeat ? { atBeat } : {}) };
     try {
-      if (draft.track) {
+      if (draft.track && (!editingWorkspace || !placement)) {
         const k = knownOf(draft.track);
         const changes = {};
         if (draft.faceKey !== (k.faceKey ?? null)) changes.key = draft.faceKey ?? 'off';
@@ -3101,7 +3139,8 @@ export function createNarration({
         if (draft.cornerZoom !== (k.faceZoom ?? 1)) changes.zoom = draft.cornerZoom;
         if (Object.keys(changes).length) await saveFootage(draft.track.dir, changes);
         if (!placement) {
-          if (narrFace === draft && narrEl) renderNarr(draft.from);
+          if (workspaceTab) toast('Footage settings saved for all filmed slides', 2200);
+          if (!workspaceTab && narrFace === draft && narrEl) renderNarr(draft.from);
           return;
         }
       }
@@ -3114,6 +3153,7 @@ export function createNarration({
       return;
     } finally {
       draft.saving = false;
+      if (workspaceTab && narrFace === draft && narrEl) renderNarr('face');
     }
     if (isDefault) {
       config.narration ??= {};
@@ -3122,12 +3162,13 @@ export function createNarration({
     } else {
       for (const n of slides) {
         const sec = instance._sections?.[n - 1];
-        if (face) sec?.setAttribute('data-face', face); else sec?.removeAttribute('data-face');
+        const value = atBeat == null ? face : placeFaceAtBeat(sec?.getAttribute('data-face'), atBeat, face);
+        if (value) sec?.setAttribute('data-face', value); else sec?.removeAttribute('data-face');
       }
     }
     refreshWritePreview();
     toast(`placement saved · ${UNDO_CHORD} undoes it`, 3200);
-    if (narrEl && narrFace === draft) renderNarr(draft.from);
+    if (narrEl && narrFace === draft) renderNarr(workspaceTab ? 'face' : draft.from);
   }
   /** The live voice into a folder: the synthesized recorder, offered where a voice is added or kept. */
   function saveLiveRow() {
@@ -3158,6 +3199,325 @@ export function createNarration({
       });
     }
   }
+  const workspaceTrack = () => narrSet ?? narrSets.find((t) => filmedOf(t).includes(instance.state.slide))
+    ?? narrSets.find(isMine) ?? narrSets[0] ?? null;
+
+  function workspaceCamera() {
+    if (filmedOf(narrSet).length) return narrSet;
+    return narrSets.find((t) => filmedOf(t).includes(instance.state.slide)) ?? narrSets.find((t) => filmedOf(t).length);
+  }
+
+  function switchWorkspace(tab) {
+    narrConfirm = null;
+    workspaceTab = tab;
+    writePref(workspaceViewKey, tab);
+    if (tab === 'Presenter') {
+      const camera = workspaceCamera();
+      openFacePlacement('studio', 'slide', showMyFace && (!narrSet || narrSet === camera) ? camera : null);
+    } else renderNarr('studio');
+  }
+
+  async function workspaceRecord(beat, voice = workspaceTrack()) {
+    const sl = instance.state.slide;
+    const back = workspaceTab, panel = narrEl;
+    await editReady();
+    rememberTracks(await knownTracks());
+    if (panel !== narrEl || workspaceTab !== back || sl !== instance.state.slide) return;
+    const t = isMine(voice) ? voice : narrSets.find(isMine);
+    closeNarrPicker();
+    priorWorkspaceRange = recRange;
+    recRange = String(sl);
+    micRedo = beat == null ? null : { sl, i: beat };
+    openMicRecorder({ dir: t?.dir, label: t?.label, only: [sl], workspace: back });
+  }
+
+  function workspaceScript(body, slide) {
+    const t = workspaceTrack();
+    const raw = notesDraftOf(slide);
+    const parts = raw.split(CLICK_MARK);
+    const plan = recordPlan(notesSegs(slide), buildSteps(slide));
+    const why = editBase() == null ? 'Open the deck in write mode to edit the script.' : '';
+    const recorded = knownOf(t);
+    const canRetake = plan.length > 1 && recorded?.slides?.includes(slide) && (recorded.segments || t?.segments);
+    const rules = parseFaceLayout(instance._sections[slide - 1].getAttribute('data-face')).rules;
+    parts.forEach((part, i) => {
+      const group = workspaceGroup(body, 'Beat ' + (i + 1));
+      const key = slide + '/' + i;
+      let original = writtenMarks(part.trim());
+      const field = document.createElement('textarea');
+      field.value = scriptEdits.get(key) ?? original;
+      field.setAttribute('aria-label', 'Script for beat ' + (i + 1));
+      field.readOnly = !!why;
+      field.rows = 3;
+      const save = workspaceButton('Save words', async () => {
+        const latest = notesDraftOf(slide);
+        if (writtenMarks((latest.split(CLICK_MARK)[i] ?? '').trim()) !== original) return toast('This beat changed. Reopen Script to review it.', 4000);
+        const next = notesWithBeat(latest, i, field.value);
+        if (next.why) return toast(next.why, 4000);
+        if (!priorScripts.has(slide)) priorScripts.set(slide, notesSegs(slide).slice());
+        save.disabled = true;
+        field.readOnly = true;
+        try {
+          const r = await fetch(editBase() + '/deck/edit/slide/notes', { method: 'POST',
+            headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slide, text: next.text }) });
+          if (!r.ok) throw new Error(await r.text());
+          original = writtenMarks(canonMarks(field.value.trim()));
+          scriptEdits.delete(key);
+          save.title = 'Words are saved';
+          toast('Saved beat ' + (i + 1), 2000);
+        } catch (e) { save.disabled = false; toast(e.message, 4000); }
+        finally { field.readOnly = false; }
+      }, why || (field.value === original && 'Words are saved'));
+      field.addEventListener('input', () => { scriptEdits.set(key, field.value); save.disabled = field.value === original; });
+      group.append(field, save);
+      const take = plan.findIndex((b) => b.seg === i);
+      if (canRetake && take >= 0 && !isMine(t) && recorded?.engine && (t.ext ?? recorded.ext) === 'wav' && notesSegs(slide).every(hasWords)) {
+        group.append(workspaceButton('Regenerate beat…', () => armRevoice(t, [slide], { file: plan[take].file, seg: i }), revoiceWhy(t)));
+      }
+      if (canRetake && take >= 0 && isMine(t)) group.append(workspaceButton('Retake beat', () => workspaceRecord(take), micUnavailable()));
+      const rule = rules.find((r) => r.from === i + 1);
+      if (rule) group.append(Object.assign(document.createElement('small'), { textContent: 'Presenter · ' + (faceValue(rule) || 'corner') }));
+    });
+    if (!canRetake && (!t || isMine(t))) body.append(workspaceButton('Record slide', () => workspaceRecord(),
+      micUnavailable() || (!plan.length && 'Save words for this slide first')));
+    if (t && !isMine(t) && !t.live) body.append(workspaceButton('Regenerate slide…', () => armRevoice(t, [slide]), revoiceWhy(t)));
+    if (openWriting()) body.append(workspaceButton('Writing tools…', () => { closeNarrPicker(); openWriting()?.(); }));
+  }
+
+  async function regenerateWorkspaceBeat(confirm, request) {
+    const { t, slides: [slide], beat } = confirm;
+    const words = notesSegs(slide)[beat.seg];
+    const args = { words, before: priorScripts.get(slide) ?? notesSegs(slide) };
+    const query = new URLSearchParams({ slide, seg: beat.file, kind: 'synth-beat', dir: dirKey(t.dir) });
+    const post = async (payload) => {
+      const r = await fetch(editBase() + '/deck/edit/narration/record?' + query, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      const reply = await r.json();
+      if (!r.ok || !reply.ok) throw new Error(reply.error ?? 'Could not save this beat.');
+      return reply;
+    };
+    const { hash } = await post(args);
+    if (!narrEl || narrConfirm !== confirm) return;
+    const take = await stitchSlideWav(slide, recRun, request, beat.file);
+    if (!narrEl || narrConfirm !== confirm) return;
+    const wav = take?.segments.find((seg) => seg.file === beat.file)?.wav;
+    if (!wav) throw new Error('The voice returned no audio for this beat.');
+    const encoded = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(wav);
+    });
+    if (!narrEl || narrConfirm !== confirm) return;
+    await post({ ...args, hash, wav: encoded });
+    priorScripts.delete(slide);
+    rememberTracks(await knownTracks());
+    toast('Regenerated beat ' + (beat.seg + 1) + ' on slide ' + slide, 2400);
+  }
+
+  function workspaceVoice(body, slide) {
+    const t = pendingVoice === undefined ? workspaceTrack() : pendingVoice;
+    const group = workspaceGroup(body, 'Voice', 'Deck');
+    group.append(Object.assign(document.createElement('p'), { textContent: nowSaid() }));
+    const choices = [['off', 'No narration'], ...narrSets.map((v, i) => [String(i), voiceName(v)]),
+      ['live', pendingLive?.voice ?? liveCfg.voice ?? 'AI voice']];
+    group.append(workspaceSelect('Narrator', choices, t?.live ? 'live' : t ? String(narrSets.indexOf(t)) : 'off', (id) => {
+      pendingVoice = id === 'off' ? null : id === 'live' ? LIVE_TRACK : narrSets[Number(id)];
+      renderNarr('studio');
+    }));
+    if (t?.live && pendingEngine && pendingLive) {
+      group.append(workspaceSelect(engineName(pendingEngine.engine), pendingEngine.voices.map(([v]) => [v, v]), pendingLive.voice,
+        (voice) => { pendingLive = { ...pendingLive, voice }; renderNarr('studio'); }));
+      group.append(workspaceButton('Audition voice', () => previewClip({ ...pendingLive, engine: pendingEngine.engine })));
+    }
+    group.append(workspaceButton('Use this voice', () => {
+      if (t?.live && pendingLive) {
+        liveCfg = pendingLive; pendingLive = null;
+        if (pendingEngine) {
+          livePing = Promise.resolve(adoptBridge(pendingEngine)); liveMenu = null; pendingEngine = null;
+        }
+      }
+      if (t) useVoice(t);
+      else { stopNarration(); narrSet = null; syncCamera(); persistNarr(); renderNarr('studio'); }
+    }, t === narrSet && !pendingLive && 'Already selected'));
+    group.append(workspaceButton('Choose a voice…', () => renderNarr('voices')));
+    const take = workspaceGroup(body, 'Recording', 'Slide ' + slide);
+    if (t && !t.live) {
+      const known = knownOf(t);
+      const exists = !known?.slides || known.slides.includes(slide);
+      take.append(Object.assign(document.createElement('p'), { textContent: exists
+        ? (filmedOf(t).includes(slide) ? 'Voice and camera' : 'Voice recording') : 'No take on this slide' }));
+      if (exists && (t.dir || t.manifest)) {
+        const audio = document.createElement('audio');
+        audio.controls = true; audio.preload = 'none';
+        audio.setAttribute('aria-label', 'Listen to the saved take');
+        if (t.manifest) loadManifest(t.manifest).then((manifest) => {
+          const url = slideFileUrl(slide, t, manifest);
+          if (url) audio.src = url; else audio.remove();
+        }).catch(() => audio.remove());
+        else audio.src = slideFileUrl(slide, t);
+        take.append(audio);
+      }
+      const drift = driftOf(t);
+      if (drift.length) {
+        take.append(Object.assign(document.createElement('p'), { className: 'nw-drift', textContent: slidesSaid(drift.map((d) => d.slide)) + ' out of date · ' + driftWhy(t, drift) }));
+        const fix = fixAct(t);
+        take.append(workspaceButton(fix.text, fix.run));
+      }
+      take.append(workspaceButton('Manage recording…', () => openVoiceCard(t)));
+    }
+    take.append(workspaceButton('Record myself…', () => workspaceRecord(null, t), micUnavailable() || (!notesText(slide) && 'Add words in Script first')));
+    if (t?.live && !pendingLive && !saveLiveRow().blocked) take.append(workspaceButton('Save voice with deck…', saveLiveRow().commit));
+  }
+
+  function workspacePresenter(body, slide) {
+    const t = workspaceCamera();
+    const camera = !!t;
+    const draft = narrFace;
+    const source = draft?.track ? 'camera' : onScreen();
+    const bridge = character.bridgeInfo;
+    const engines = bridge?.engines?.video ?? [];
+    body.append(workspaceSelect('Presenter', [['camera', 'Camera', !camera], ['cartoon', '2D character'],
+      ['head', 'Talking head', !engines.length], ['nobody', 'None']], source, (value) => {
+      if (camera) {
+        showMyFace = value === 'camera'; writePref(showFaceKey, showMyFace ? null : 'off');
+        if (value === 'camera' && narrSet !== t) useVoice(t);
+        syncCamera();
+      }
+      if (value === 'head') {
+        if (engines.length * Math.max(1, bridge.portraits?.length ?? 0) > 1) return renderNarr('charvideo');
+        character.setMode('video', { engine: engines[0], portrait: bridge.portraits?.[0] ?? 'default' });
+      } else if (value !== 'camera') character.setMode(value === 'cartoon' ? 'viseme' : 'off');
+      switchWorkspace('Presenter');
+    }));
+    if (camera && source === 'camera') body.append(Object.assign(document.createElement('p'), { textContent: 'Footage from ' + voiceName(t) }));
+    if (character.solo && (source === 'cartoon' || source === 'head')) {
+      body.append(workspaceButton('Use slide placement instead of full-screen solo', () => { character.setSolo(false); renderNarr('face'); }));
+    }
+    if (source === 'cartoon') {
+      const art = workspaceGroup(body, 'Character artwork', 'Deck');
+      const cfg = config.narration?.character ?? {};
+      if (cfg.sprites) art.append('Deck sprite set');
+      else {
+        const choices = [['', 'Decklight character']];
+        for (const svg of document.querySelectorAll('svg[id]')) {
+          if (!/^[A-Za-z_][\w-]{0,127}$/.test(svg.id) || !svg.querySelector('[data-mouth]') || svg.closest('.decklight-character')) continue;
+          choices.push(['#' + svg.id, svg.querySelector('title')?.textContent || svg.id]);
+        }
+        const custom = !!cfg.svg && !choices.some(([ref]) => ref === cfg.svg);
+        if (custom) choices.push(['current', 'Configured deck artwork']);
+        art.append(workspaceSelect('Artwork', choices, custom ? 'current' : cfg.svg ?? '', async (ref) => {
+          if (ref === 'current') return;
+          try {
+            const r = await fetch(editBase() + '/deck/edit/config', { method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ set: { 'narration.character.svg': ref } }) });
+            if (!r.ok) throw new Error('Could not save character artwork.');
+            config.narration ??= {}; config.narration.character ??= {};
+            config.narration.character.svg = ref;
+            character.setArtwork(ref);
+          } catch (e) { toast(e.message, 3500); }
+          if (workspaceTab === 'Presenter' && narrView === 'face') renderNarr('face');
+        }));
+        art.querySelector('select').disabled = editBase() == null || choices.length === 1;
+      }
+    }
+    if (source === 'head') body.append(workspaceButton('Choose portrait…', () => renderNarr('charvideo')));
+    if (bridge?.film) body.append(workspaceButton('Make my portrait…', filmRow(bridge).commit));
+    if (source === 'nobody' || !draft) { character.previewFace(null); refreshWritePreview(); return; }
+    const disabled = editBase() == null ? 'Open the deck in write mode to save changes.' : draft.saving ? 'Saving changes' : draft.sampling ? 'Sampling the screen' : '';
+    const group = workspaceGroup(body, 'Placement', draft.byBeat ? 'Slide ' + slide + ' · from beat ' + draft.beat : 'Slide ' + slide);
+    const update = () => {
+      const { kind, zoom, explicitZoom, at, byBeat, faceKey, faceCrop, faceSpill, cornerZoom } = draft;
+      placementEdits.set(draft.editKey, { kind, zoom, explicitZoom, at, byBeat });
+      if (draft.track) footageEdits.set(draft.track.dir, { faceKey, faceCrop, faceSpill, cornerZoom });
+      character.previewFace(draft);
+      refreshWritePreview();
+    };
+    const steps = buildSteps(slide);
+    if (steps) group.append(workspaceSelect('Apply from', Array.from({ length: steps + 1 }, (_, step) =>
+      [String(step), step ? 'Beat ' + (step + 1) : 'Start of slide']), String(draft.byBeat ? draft.beat - 1 : 0), (value) => {
+      const step = Number(value);
+      instance.goto(slide, step);
+      openFacePlacement('studio', 'slide', draft.track);
+      narrFace.byBeat = step > 0;
+      renderNarr('face');
+    }));
+    const placements = [['corner', 'In a corner'], ['overlay', 'Over the slide'], ['full', 'Presenter only'], ['hide', 'Hidden']];
+    group.append(workspaceSelect('Layout', placements, draft.kind, (kind) => {
+      draft.kind = kind;
+      if (!draft.explicitZoom) draft.zoom = kind === 'corner' ? draft.cornerZoom : 1;
+      renderNarr('face');
+    }));
+    if (draft.kind === 'corner') group.append(workspaceSelect('Corner', CORNER_ORDER.map((id) => [id, cornerSaid(id)]), draft.at,
+      (at) => { draft.at = at; update(); }));
+    if (draft.kind !== 'hide') {
+      const label = document.createElement('label');
+      const zoom = Object.assign(document.createElement('input'), { type: 'number', min: FACE_ZOOM_MIN, max: FACE_ZOOM_MAX, step: '0.05', value: draft.zoom });
+      zoom.addEventListener('input', () => {
+        if (validFaceZoom(zoom.valueAsNumber)) { draft.zoom = zoom.valueAsNumber; draft.explicitZoom = true; update(); }
+      });
+      zoom.addEventListener('change', () => { zoom.value = draft.zoom; });
+      const slider = Object.assign(document.createElement('input'), { type: 'range', min: FACE_ZOOM_MIN, max: FACE_ZOOM_MAX, step: 0.05, value: draft.zoom });
+      slider.setAttribute('aria-label', 'Presenter zoom');
+      slider.addEventListener('input', () => { zoom.value = slider.value; zoom.dispatchEvent(new Event('input')); });
+      zoom.addEventListener('input', () => { slider.value = draft.zoom; });
+      label.append('Zoom (×)', zoom); group.append(label, slider);
+    }
+    const save = (slides, beat) => saveFace(slides, faceValue(draft.kind === 'corner' && !draft.explicitZoom ? { ...draft, zoom: 1 } : draft), true, beat);
+    group.append(workspaceButton('Save placement', () => save([slide], draft.byBeat ? draft.beat : 1), disabled));
+    if (rangePicker) group.append(workspaceButton('Use on other slides…', () => rangePicker.open({
+      title: 'apply placement to which slides?', total: instance.state.totalSlides, slide, chapters: chapters(), current: String(slide),
+      onPick: (range) => {
+        if (draft !== narrFace) return;
+        const [first, last] = range ? range.split('-').map(Number) : [1, instance.state.totalSlides];
+        const list = Array.from({ length: (last ?? first) - first + 1 }, (_, i) => first + i);
+        save(list, 1);
+      },
+    }), disabled));
+    if (!draft.track) return;
+    const footage = workspaceGroup(body, 'Camera footage', 'All filmed slides');
+    if (!filmedOf(t).includes(slide)) footage.append(Object.assign(document.createElement('p'), { textContent: 'Previewing footage from slide ' + filmedOf(t)[0] }));
+    const check = (text, on, change) => {
+      const label = document.createElement('label');
+      const input = Object.assign(document.createElement('input'), { type: 'checkbox', checked: on });
+      input.addEventListener('change', () => change(input.checked));
+      label.append(input, text); footage.append(label);
+      return input;
+    };
+    const size = document.createElement('label');
+    const cornerSize = Object.assign(document.createElement('input'), { type: 'number', min: FACE_ZOOM_MIN, max: FACE_ZOOM_MAX, step: 0.05, value: draft.cornerZoom });
+    cornerSize.addEventListener('change', () => {
+      if (validFaceZoom(cornerSize.valueAsNumber)) {
+        draft.cornerZoom = cornerSize.valueAsNumber;
+        if (draft.kind === 'corner' && !draft.explicitZoom) draft.zoom = draft.cornerZoom;
+        renderNarr('face');
+      } else cornerSize.value = draft.cornerZoom;
+    });
+    size.append('Default corner zoom (×)', cornerSize); footage.append(size);
+    const key = check('Remove green or blue screen', !!draft.faceKey, async (enabled) => {
+      if (!enabled) draft.faceKey = null;
+      else {
+        key.disabled = true;
+        draft.sampling = true;
+        try {
+          const query = new URLSearchParams({ dir: draft.track.dir, crop: JSON.stringify(draft.faceCrop) });
+          const r = await fetch(editBase() + '/deck/edit/narration/face-key?' + query);
+          const result = await r.json();
+          if (!r.ok || !result.key) throw new Error(result.error || 'Could not sample the screen.');
+          draft.faceKey = result.key;
+        } catch (e) { toast(e.message, 5000); }
+        finally { draft.sampling = false; }
+      }
+      if (draft === narrFace) renderNarr('face');
+    });
+    key.disabled = !!disabled || !!draft.sampling;
+    if (draft.faceKey) check('Suppress colour spill', draft.faceSpill, (v) => { draft.faceSpill = v; update(); });
+    cropControls(footage, draft.faceCrop, (v) => { draft.faceCrop = v; update(); });
+    footage.append(workspaceButton('Save footage settings', () => saveFace([], '', false), disabled || (draft.sampling && 'Sampling the screen')));
+    update();
+  }
+
   function renderNarr(view) {
     const cameFrom = narrView;
     const customTone = liveCfg.tone === 'Custom' ? liveCfg.style : '';
@@ -3180,6 +3540,43 @@ export function createNarration({
     const card = narrEl.querySelector('.narr-card');
     stopBusyRows();   // a row that was waiting is about to be replaced
     card.innerHTML = '';
+    if (workspaceTab) {
+      const { slide, totalSlides: total } = instance.state;
+      const section = instance._sections[slide - 1];
+      const slideName = section ? slideTitle(section, slide - 1, slideBody(section)) : '';
+      const header = workspaceHeader(card, { slide, total, slideName, tab: workspaceTab, choose: switchWorkspace,
+        goto: (n) => instance.goto(n, 0), controls: workspaceDock.controls(donePanel) });
+      workspaceDock.wireHeader(header);
+      if (view === 'studio' || view === 'face') {
+        narrRows = [];
+        const body = document.createElement('div');
+        body.className = 'nw-body';
+        card.append(body);
+        if (workspaceTab === 'Script') workspaceScript(body, slide);
+        else if (workspaceTab === 'Presenter') workspacePresenter(body, slide);
+        else workspaceVoice(body, slide);
+        const player = workspaceGroup(card, 'Playback');
+        player.className = 'nw-player';
+        player.append(workspaceButton(previewOf === slide ? 'Stop preview' : 'Play this slide', async () => {
+          if (previewOf != null) stopNarration('Preview stopped');
+          else await previewSlide();
+          if (workspaceTab) renderNarr(narrView);
+        }, !narrSet && 'Choose a voice first'));
+        const exportIt = exportVideo();
+        if (narrReturn) player.append(workspaceButton('‹ ' + narrReturn.said, donePanel));
+        else if (exportIt) player.append(workspaceButton('Export video…', () => { closeNarrPicker(); exportIt(); }));
+        player.append(workspaceSelect('Captions', [['off', 'Off'], ...CAPTION_SIZES.map(([name], i) => [String(i), name])],
+          captionsOn ? String(captionSize) : 'off', (v) => {
+            if (captionsOn !== (v !== 'off')) toggleCaptions();
+            if (v !== 'off') changeCaptionSize(Number(v) - captionSize);
+            renderNarr(narrView);
+          }));
+        player.append(workspaceSelect('Speed', [...new Set([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, narrRate])].sort((a,b) => a-b).map((v) => [String(v), v + '×']),
+          String(narrRate), (v) => { changeNarrRate(Number(v) - narrRate); renderNarr(narrView); }));
+        return;
+      }
+      card.append(workspaceButton('‹ Back to ' + workspaceTab, () => switchWorkspace(workspaceTab)));
+    }
     const head = document.createElement('div');
     head.className = 'narr-head';
     card.appendChild(head);
@@ -3396,12 +3793,13 @@ export function createNarration({
       const confirm = narrConfirm;
       const { t, slides } = confirm;
       const k = knownOf(t);
-      head.textContent = `regenerate ${slidesSaid(slides)} as ${k?.voice ?? voiceName(t)}?`;
+      const scope = confirm.beat ? 'beat ' + (confirm.beat.seg + 1) + ' on slide ' + slides[0] : slidesSaid(slides);
+      head.textContent = `regenerate ${scope} as ${k?.voice ?? voiceName(t)}?`;
       cardTags(card, ['ai', 'recorded']);
       if (confirm.error) cardFacts(card, [['could not regenerate', confirm.error, true]]);
       narrRows.push({
-        text: `Regenerate ${slidesSaid(slides)}`,
-        flavor: `about ${voiceChars(slides).toLocaleString()} characters on ${k?.engine ? engineName(k.engine) : 'its engine'} · only ${slides.length === 1 ? 'that slide is' : 'those slides are'} replaced`,
+        text: `Regenerate ${scope}`,
+        flavor: confirm.beat ? 'Only this passage is sent to the voice service. The other beat recordings are kept.' : `about ${voiceChars(slides).toLocaleString()} characters on ${k?.engine ? engineName(k.engine) : 'its engine'} · only ${slides.length === 1 ? 'that slide is' : 'those slides are'} replaced`,
         blocked: confirm.pending,
         commit: () => confirmRevoice(confirm),
       });
@@ -4292,9 +4690,19 @@ export function createNarration({
     try {
       // THIS tab's engine — asked for by name, switching nothing for any other
       // tab on the same bridge (askBridge says why)
+      const panel = narrEl;
       const r = await fetch(forEngine(PING_URL, e.name));
       const j = await r.json();
       if (!j.ok) return toast(`${e.name}: ${j.why ?? j.error}${j.fix ? ` — ${j.fix}` : ''}`, 5000);
+      if (!panel || panel !== narrEl) return;
+      if (workspaceTab) {
+        if (!j.voices?.length) return toast('This engine has no voices available.', 3000);
+        pendingEngine = j;
+        pendingLive = { voice: j.voices[0][0], tone: TONES[0][0], style: '' };
+        pendingVoice = LIVE_TRACK;
+        switchWorkspace('Voice');
+        return;
+      }
       // The roster just changed under us, so the cached /ping must not be
       // replayed — and adoptBridge re-picks the voice if the one we held is
       // not on the new engine.
@@ -4313,7 +4721,9 @@ export function createNarration({
     if (v) applyLive('Custom', v);
   }
   function openNarrPicker(view, { back = null } = {}) {
-    if (narrEl && view === undefined) return donePanel(); // V toggles
+    const workspace = view === 'workspace' || view === 'workspace-presenter' || view === 'workspace-voice';
+    if (narrEl && (view === undefined || (view === 'workspace' && workspaceTab))) return donePanel(); // V toggles
+    if (narrEl && workspace !== !!workspaceTab) closeNarrPicker();
     narrReturn = back ?? previewBack;
     previewBack = null;
     if (!narrEl) {
@@ -4322,6 +4732,34 @@ export function createNarration({
       narrEl.innerHTML = '<div class="narr-card" role="listbox" aria-label="Narration"></div>';
       closeOnBackdrop(narrEl, donePanel);
       root.appendChild(narrEl);
+    }
+    if (workspace) {
+      const last = readPref(workspaceViewKey);
+      workspaceTab = view === 'workspace-presenter' ? 'Presenter' : view === 'workspace-voice' ? 'Voice' : ['Presenter', 'Script'].includes(last) ? last : 'Voice';
+      root.classList.add('editing-narration');
+      narrEl.classList.add('decklight-dockable', 'decklight-narr-workspace');
+      narrEl.querySelector('.narr-card').setAttribute('role', 'region');
+      narrEl.addEventListener('click', (e) => e.stopPropagation());
+      narrEl.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !e.target.closest('input, textarea, select')) return;
+        if (narrView !== 'studio' && narrView !== 'face') return;
+        e.preventDefault(); e.stopPropagation(); donePanel();
+      });
+      workspaceDock.reserveGutter();
+      window.addEventListener('resize', resizeWorkspace);
+      switchWorkspace(workspaceTab);
+      const owner = narrEl;
+      editReady().then(knownTracks).then(async (tracks) => {
+        rememberTracks(tracks);
+        await Promise.all(narrSets.map(readFaceTrack));
+        if (narrEl !== owner) return;
+        if (narrView === 'studio' && workspaceTab === 'Voice' && pendingVoice === undefined) renderNarr('studio');
+        if (narrView === 'studio' && workspaceTab === 'Script') renderNarr('studio');
+        if (workspaceTab === 'Presenter' && narrView === 'face') switchWorkspace('Presenter');
+      });
+      character.probe().then(() => { if (narrEl === owner && workspaceTab === 'Presenter' && narrView === 'face') renderNarr('face'); });
+      probeLive();
+      return;
     }
     // Always the home view, even with no tracks configured. It used to skip
     // straight to the voice roster when the list was empty, which made sense
@@ -4364,6 +4802,13 @@ export function createNarration({
     });
   }
   function closeNarrPicker() {
+    if (workspaceTab) {
+      root.classList.remove('editing-narration');
+      workspaceDock.release();
+      window.removeEventListener('resize', resizeWorkspace);
+      workspaceTab = null; pendingVoice = undefined; pendingLive = null; pendingEngine = null;
+      scriptEdits.clear(); placementEdits.clear(); footageEdits.clear();
+    }
     if (narrFace) {
       narrFace = null;
       character.previewFace(null);
@@ -4383,6 +4828,15 @@ export function createNarration({
     narrConfirm = null; // nothing is spent behind a closed panel
     narrVoiceChoice = null;
   }
+
+  function followWorkspace() {
+    if (!workspaceTab || !['face', 'studio'].includes(narrView)) return;
+    switchWorkspace(workspaceTab);
+  }
+  instance.on('slide', followWorkspace);
+  instance.on('build', () => {
+    if (workspaceTab === 'Presenter' && narrView === 'face' && narrFace?.beat !== instance.state.step + 1) followWorkspace();
+  });
 
   // the synthesized recorder: batch-record the whole deck offline with the current live voice/tone.
   // Reuses fetchLive/liveCache (so the recorded slides also warm live
@@ -4506,7 +4960,7 @@ export function createNarration({
    * than after it — and no trailing `data-narration-pause`, which `advanceFrom`
    * honours itself and would otherwise be held twice.
    */
-  async function stitchSlideWav(sl, run, request) {
+  async function stitchSlideWav(sl, run, request, onlyFile = null) {
     const max = buildSteps(sl);
     const index = segmentFileIndex(notesSegs(sl));
     const hold = markerPause(sl);
@@ -4522,6 +4976,9 @@ export function createNarration({
       // the whole-slide take still holds it, as the live voice does
       if (bare) chunks.push(bare * hold);
       for (let i = 0; i < sentences.length; i++) {
+        const run_ = segRuns.find((r) => i >= r.from && i < r.from + r.count);
+        const file = run_ && index ? index[step + run_.seg] : null;
+        if (onlyFile !== null && file !== onlyFile) continue;
         // cache-first; a failure evicts itself from liveCache, so each retry
         // is a real request — one transient error costs seconds, not the slide
         const clip = await retrying(() => fetchLiveSentence(sl, step, i, sentences[i], request), {
@@ -4540,8 +4997,6 @@ export function createNarration({
         // no seam to hold it at — so it is silence in both shapes of the take
         chunks.push(before[i] * hold, pcm, after[i] * hold);
         // …and the same audio again, into the beat it belongs to
-        const run_ = segRuns.find((r) => i >= r.from && i < r.from + r.count);
-        const file = run_ && index ? index[step + run_.seg] : null;
         if (file == null) continue;
         let list = beats.get(file);
         if (!list) beats.set(file, list = []);
@@ -5068,7 +5523,7 @@ export function createNarration({
     }
   }
   function openRecordDialog() {
-    if (!narrSet?.live && !liveEngine) { toast('choose an AI voice first · V → An AI voice → Choose…'); return; }
+    if (!narrSet?.live && !liveEngine) { toast('choose an AI voice first · V → Voice → Choose a voice…'); return; }
     if (recEl) return;
     recEl = document.createElement('div');
     recEl.className = 'decklight-narr decklight-record';
@@ -6208,7 +6663,7 @@ export function createNarration({
           Where the notes say <span class="rec-click">[click]</span>, press <kbd>→</kbd>: the next build appears and the
           audio is cut there, so afterwards the deck turns its own pages in time with your voice.</p>
         <div class="rec-sect">What to record</div>
-        ${scopeChips()}
+        ${micWorkspace ? '' : scopeChips()}
         <div class="rec-line rec-estimate">${beats === 0
     ? `Nothing to record${range ? ` in ${rangeLabel(range)}` : ''} — no slide there has notes to read.`
     : micEstimate() + (range ? ` <strong>(${escapeHtml(rangeLabel(range))} only — everything else is left alone)</strong>` : '')}</div>
@@ -6270,7 +6725,7 @@ export function createNarration({
         : '';
       const segs = [...Array(slides)].map((_, k) => `<span class="${k < nth - 1 ? 'done' : k === nth - 1 ? 'now' : ''}"></span>`).join('');
       const keysRec = [
-        `<span><kbd>→</kbd> ${ahead.length ? (bySlide ? 'next build' : 'next beat') : (bySlide ? 'end the slide' : 'end the beat')}</span>`,
+        `<span><kbd>→</kbd> ${ahead.length ? (bySlide ? 'next build' : 'next beat') : (micWorkspace ? 'review take' : bySlide ? 'end the slide' : 'end the beat')}</span>`,
         `<span><kbd>⌫</kbd> ${bySlide ? 'redo this slide' : 'redo this beat'}</span>`,
         bySlide && (ahead.length || past.length) ? '<span><kbd>⇧</kbd><kbd>⌫</kbd> redo this beat</span>' : '',
         `<span><kbd>←</kbd> ${!bySlide && i > first ? `back to beat ${first + 1}` : nth > 1 ? 'previous slide' : 'start over'}</span>`,
@@ -6297,6 +6752,8 @@ export function createNarration({
         ${note ? `<div class="rec-line rec-note">${note}</div>` : ''}
         <div class="rec-keys rec-keys-rec">${keysRec}</div>
         <div class="rec-keys rec-keys-count">${keysCount}</div>`;
+      if (micWorkspace) card.querySelector('.rec-keys-rec').prepend(
+        workspaceButton(ahead.length ? 'Next beat' : 'Review take', () => endBeat('next')));
       card.dataset.phase = micPhase ?? '';
       mountCamView(card);
       card.querySelector('.rec-read')?.scrollIntoView?.({ block: 'nearest' });
@@ -6360,7 +6817,7 @@ export function createNarration({
     const offer = useTrackRow(dir, 'Use my voice in this deck');
     card.innerHTML = `${recTop(stopped ? 'recording stopped' : 'your recording is saved', 'mine', 2)}
       <div class="rec-line rec-done-sum">${slides} slide${slides === 1 ? '' : 's'} · ${files} file${files === 1 ? '' : 's'}${secs ? ` · ${durationText(secs)}` : ''} · ${where}</div>
-      ${faces ? `<div class="rec-line rec-done-face">📹 your camera filmed ${faces} slide${faces === 1 ? '' : 's'}: you are on screen with your voice whenever it plays · V → Myself → My face… chooses where, slide by slide</div>` : ''}
+      ${faces ? `<div class="rec-line rec-done-face">📹 your camera filmed ${faces} slide${faces === 1 ? '' : 's'}: you are on screen with your voice whenever it plays · V → Presenter lets you crop the footage and choose its placement</div>` : ''}
       ${faceWhy ? `<div class="rec-line rec-warn">${escapeHtml(faceWhy)}</div>` : ''}
       ${left ? `<div class="rec-line rec-done-left">stopped early: ${left} slide${left === 1 ? '' : 's'} not reached, left as ${left === 1 ? 'it was' : 'they were'}</div>` : ''}
       ${takeRows ? `<div class="rec-takes">${takeRows}</div>` : ''}
@@ -6686,8 +7143,13 @@ export function createNarration({
           // capture it is part of.
           pending.set(i, micTake);
           pendingFace.set(i, micTakeFace);
-          if (bySlide && i < last) continue;
+          if ((bySlide || micWorkspace) && i < last) continue;
           const rate = micCtx?.sampleRate ?? keep.rate;
+          if (!await reviewWorkspaceTake(sl, [...pending.values()].flat(), rate)) {
+            if (run !== micRun) return;
+            continue slides;
+          }
+          if (run !== micRun) return;
           for (const [k, pcm] of pending) {
             keep.pcm.set(k, pcm);
             await saveRecording(sl, 'wav', stitchWav(pcm, rate), dir, plan[k].file);
@@ -6717,7 +7179,6 @@ export function createNarration({
       // --beats ends with its last beat: nothing after it is recorded
       const endsHere = s === from.s && lastI != null;
       if (partial || !takes.length) { if (endsHere) break; s++; continue; }
-      renderMicCard('saving', { sl, files: takes.length + 1 });
       const rate = micCtx?.sampleRate ?? MIC_RATE;
       const done = { files: 0, segmented: false, toDisk: false };
       // The whole-slide file, for every reader that predates segments:
@@ -6731,6 +7192,12 @@ export function createNarration({
       // …and no trailing slide pause either: advanceFrom holds it at play
       // time, and a take that carried it as well held every slide twice.
       const chunks = takes.flatMap((t) => t.pcm);
+      if (!await reviewWorkspaceTake(sl, chunks, rate)) {
+        if (run !== micRun) return;
+        continue;
+      }
+      if (run !== micRun) return;
+      renderMicCard('saving', { sl, files: takes.length + 1 });
       if (await saveRecording(sl, 'wav', stitchWav(chunks, rate), dir)) done.toDisk = true;
       done.files++;
       done.secs = secsOf(chunks, rate);
@@ -6771,6 +7238,13 @@ export function createNarration({
     const left = stopped ? list.slice(s).filter((x) => !saved.has(x)).length : 0;
     closeMic();
     if (run !== micRun) return;
+    if (micWorkspace && slidesDone && toDisk && !faceWhy && !stopped) {
+      rememberTracks(await knownTracks());
+      if (run !== micRun) return;
+      closeMicRecorder({ recordedDir: dir.name });
+      toast('Take saved for slide ' + list[from.s], 2800);
+      return;
+    }
     renderMicCard('done', {
       slides: slidesDone, files, dir: toDisk ? dir.name : null, segmented, stopped, label: target.label,
       rows, secs: rows.reduce((n, r) => n + r.secs, 0), left, faces, faceWhy,
@@ -6782,8 +7256,31 @@ export function createNarration({
    * rather than the one targetFor would propose. `only`: the slides to walk
    * — a card's "re-record" opens on exactly the slides that drifted.
    */
-  function openMicRecorder({ dir = null, label = null, only = null, decide = null } = {}) {
+  let micWorkspace = null, priorWorkspaceRange = null, finishReview = null;
+  async function reviewWorkspaceTake(slide, pcm, rate) {
+    if (!micWorkspace) return true;
+    micView = 'review';
+    const card = micEl.querySelector('.narr-card');
+    micEl.classList.remove('rec-eye-line');
+    card.replaceChildren();
+    const group = workspaceGroup(card, 'Review take', 'Slide ' + slide);
+    group.className = 'nw-review';
+    const audio = document.createElement('audio');
+    const url = URL.createObjectURL(stitchWav(pcm, rate));
+    audio.controls = true; audio.src = url;
+    try {
+      return await new Promise((resolve) => {
+        finishReview = resolve;
+        group.append(audio, workspaceButton('Keep take', () => resolve(true)), workspaceButton('Try again', () => resolve(false)));
+        group.querySelector('button').focus();
+      });
+    } finally {
+      finishReview = null; audio.pause(); URL.revokeObjectURL(url);
+    }
+  }
+  function openMicRecorder({ dir = null, label = null, only = null, decide = null, workspace = null } = {}) {
     if (micEl) return;
+    micWorkspace = workspace;
     micHead = only ? 're-record myself' : 'record myself';
     micEl = document.createElement('div');
     micEl.className = 'decklight-narr decklight-record decklight-mic';
@@ -6830,7 +7327,11 @@ export function createNarration({
         repaintIntro();
       });
   }
-  function closeMicRecorder() {
+  function closeMicRecorder({ recordedDir = null } = {}) {
+    const back = micWorkspace;
+    if (back) recRange = priorWorkspaceRange;
+    micWorkspace = null;
+    finishReview?.(false);
     micRun++;                  // invalidate any loop in flight
     endBeat('stop');           // …and unblock it, so its finally runs
     micEdit?.(null);           // …or the edit box it is waiting on
@@ -6841,11 +7342,22 @@ export function createNarration({
     micEl?.remove();
     micEl = null;
     micChanged();              // the phone stops saying it is recording
+    if (back) queueMicrotask(() => {
+      if (!micEl && !narrEl) {
+        openNarrPicker('workspace-voice');
+        if (recordedDir) pendingVoice = narrSets.find((t) => dirKey(t.dir) === dirKey(recordedDir));
+        switchWorkspace(back);
+      }
+    });
   }
   overlays.register({
     isOpen: () => !!micEl,
     close: closeMicRecorder,
     keydown(e) {
+      if (micView === 'review') {
+        if (e.key === 'Escape') { closeMicRecorder(); return true; }
+        return false;
+      }
       if (e.target?.closest?.('.face-crop-controls') && e.key !== 'Escape') return false;
       if (micView === 'capture') {
         // → / Enter / ⎵ all end the beat. Space is the universal advance key
@@ -6905,6 +7417,16 @@ export function createNarration({
     isOpen: () => !!narrEl,
     close: closeNarrPicker,
     keydown(e) {
+      if (workspaceTab && (narrView === 'studio' || narrView === 'face')) {
+        if (e.key === 'Escape') { donePanel(); return true; }
+        if (e.target?.closest?.('input, textarea, select, audio')) return false;
+        if (e.key.toLowerCase() === 'v') { donePanel(); return true; }
+        if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.target?.closest?.('input,textarea,select')) {
+          if (e.key === 'ArrowLeft') instance.prev(); else instance.next();
+          return true;
+        }
+        return false;
+      }
       if (e.target?.closest?.('.face-crop-controls') && e.key !== 'Escape') return false;
       if (narrView === 'custom') {
         // everything else types into the input

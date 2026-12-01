@@ -2986,12 +2986,18 @@
         const notes = () => [...document.querySelectorAll('.decklight-range .range-link-note')].map((n) => n.textContent);
         // the narration panel (the range card borrows its class)
         const PANEL = '.decklight-narr:not(.decklight-range)';
-        const panelRow = (re) => [...document.querySelectorAll(`${PANEL} .narr-row`)].find((n) => re.test(n.textContent));
+        const panelRow = (re) => [...document.querySelectorAll(PANEL + ' button')].find((n) => re.test(n.textContent));
+        const selectVoice = (re) => {
+          const field = document.querySelector(PANEL + ' .nw-body select');
+          field.value = [...field.options].find((o) => re.test(o.text)).value;
+          field.dispatchEvent(new Event('change'));
+          panelRow(/^Use this voice/).click();
+        };
         // Change… on the card, a voice in the panel: a round trip, back on the card
         const speakWith = async (re) => {
           link('narrator').click();
           await settle();
-          panelRow(re).click();
+          selectVoice(re);
           await settle();
           // an answer leaves the panel open for the other question; ‹ Back returns
           panelRow(/^‹ Back to the export/)?.click();
@@ -3072,11 +3078,13 @@
         // panel open between them, and only ‹ Back goes back to the export.
         link('narrator').click();
         await settle();
-        panelRow(/^en_US-ryan-high/).click();
+        selectVoice(/^en_US-ryan-high/);
         await settle();
         r.answerKeepsThePanel = !!document.querySelector(PANEL) && !!panelRow(/^‹ Back to the export/);
-        const cartoon = document.querySelector(`${PANEL} [data-screen="cartoon"]`);
-        if (cartoon && !cartoon.classList.contains('narr-blocked')) cartoon.click(); else deck.character.setMode('viseme');
+        panelRow(/^Presenter$/).click();
+        const presenter = document.querySelector(PANEL + ' .nw-body select');
+        presenter.value = 'cartoon';
+        presenter.dispatchEvent(new Event('change'));
         await settle();
         r.secondAnswerToo = !!document.querySelector(PANEL) && deck.character.mode === 'viseme';
         panelRow(/^‹ Back to the export/).click();
@@ -10352,6 +10360,18 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         await settle();
         press('v');
         await settle();
+        const ws = document.querySelector('.decklight-narr-workspace');
+        const tab = (name) => [...ws.querySelectorAll('nav button')].find((button) => button.textContent === name);
+        r.workspace = !!ws && ['Script', 'Voice', 'Presenter'].every(tab);
+        tab('Script').click();
+        r.scriptEditor = !!ws.querySelector('textarea');
+        tab('Presenter').click();
+        r.presenterChoice = !!ws.querySelector('.nw-body select');
+        press('v');
+        await settle();
+        // Direct track-management links still use the compact picker.
+        deck.narration.openPicker('tracks');
+        await settle();
         const card = document.querySelector('.decklight-narr .narr-card');
         r.vOpensPanel = !!card;
         const rowText = () => [...document.querySelectorAll('.decklight-narr .narr-row')]
@@ -10451,7 +10471,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         screens().find((el) => el.dataset.screen === 'cartoon').click();
         await settle();
         r.cartoonChosen = !document.querySelector('.decklight-narr') && deck.character.mode === 'viseme';
-        press('v');
+        deck.narration.openPicker('tracks');
         await settle();
         r.cartoonCurrent = screens().find((el) => el.dataset.screen === 'cartoon').classList.contains('narr-cur') && !screens()[0].classList.contains('narr-cur');
         // …and now that somebody is on screen, Where… is one control for them:
@@ -10485,7 +10505,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         press('n');
         await settle();
         r.nDoesNothing = !document.querySelector('.decklight-narr');
-        r.PASS = r.vOpensPanel && r.panelOffersRecording && r.panelOffersCaptions
+        r.PASS = r.workspace && r.scriptEditor && r.presenterChoice && r.vOpensPanel && r.panelOffersRecording && r.panelOffersCaptions
           && r.panelOffersSpeed && r.silentFirst && r.liveHasManage
           && r.liveSectionSaysHow && r.liveTaggedAi && r.nowSaysWho && r.speedSteps && r.captionsIsSwitch && r.noSizeWhileOff && r.captionSizeSteps && r.arrowOpensCard && r.arrowComesBack
           && r.twoQuestions && r.otherNarrators && r.noOldDoors && r.previewNeedsAVoice
@@ -11094,7 +11114,8 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         // the V panel: ✍ Writing tools… opens the same picker
         press('v');
         await settle();
-        const vRow = [...document.querySelectorAll('.decklight-narr .narr-row')].find((n) => /^Writing tools…/.test(n.textContent));
+        [...document.querySelectorAll('.decklight-narr-workspace nav button')].find((b) => b.textContent === 'Script')?.click();
+        const vRow = [...document.querySelectorAll('.decklight-narr-workspace button')].find((n) => /^Writing tools…/.test(n.textContent));
         vRow?.click();
         await settle();
         r.vPanelOpensIt = !!vRow && !!document.querySelector(W) && wHead() === 'writing tools';
