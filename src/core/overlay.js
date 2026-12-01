@@ -141,8 +141,19 @@ export function createOverlays() {
     // one drawn over every other (the fix review, #907) owns the keyboard
     // while a docked panel registered earlier stays open beneath it
     register(entry) { if (entry.first) entries.unshift(entry); else entries.push(entry); return entry; },
-    /** The overlay that currently owns the keyboard, if any. */
-    active: () => entries.find((o) => o.isOpen()),
+    /**
+     * The overlay that currently owns the keyboard, if any. A panel standing
+     * open beside the slide and letting the deck's keys through (`panel` and
+     * `modal` false: the docked notes, Find & Replace, Narration) gives way
+     * to any other overlay that is up: a key that opened the commit window
+     * or the history over it was a key the deck let through, and the window
+     * it opened is the one being looked at, whatever the registration order.
+     */
+    active() {
+      const open = entries.filter((o) => o.isOpen());
+      const aside = (o) => o.panel && (typeof o.modal === 'function' ? o.modal() : o.modal) === false;
+      return open.find((o) => !aside(o)) ?? open[0];
+    },
     /** An overlay is opening: take every open picker (but `keep`) off the stage. */
     opening(keep = null) {
       for (const o of entries) if (o !== keep && o.transient && o.isOpen()) o.close();
