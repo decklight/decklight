@@ -5990,7 +5990,10 @@ export function createNarration({
   let micRolling = false;    // → cuts the beat and the take runs on into the next (per slide)
   let micTake = null;        // the beat just finished
   let micPeak = 0, micMeter = null;
-  let micEnd = null;         // resolves the beat: 'next' | 'retake' | 'beat-again' | 'back' | 'stop'
+  let micEnd = null;         // resolves the beat: 'next' | 'retake' | 'beat-again' | 'beat-back' | 'back' | 'stop'
+  // ⌫ twice in quick succession goes one beat back: when the last bare ⌫ was
+  let micLastBack = 0;
+  const MIC_DOUBLE_BACK_MS = 600;
   let micPhase = null;       // 'countdown' before a take, 'rec' during one, null otherwise
   let micCount = null;       // the countdown's interval
   let micEdit = null;        // the edit box's answer: its text, or null for unchanged
@@ -6165,7 +6168,7 @@ export function createNarration({
       }, 1000);
     });
   }
-  /** Ends the take, or the countdown before it: 'next' | 'retake' | 'beat-again' | 'back' | 'stop'. */
+  /** Ends the take, or the countdown before it: 'next' | 'retake' | 'beat-again' | 'beat-back' | 'back' | 'stop'. */
   function endBeat(how) {
     if (!micEnd) return;
     clearInterval(micCount);
@@ -6239,7 +6242,7 @@ export function createNarration({
       if (micEl && micView === 'edit') return true;
       if (!micEl || micView !== 'capture') return false;
       if (key === 'next') endTake('next');
-      else if (key === 'retake') endTake('retake');
+      else if (key === 'retake') endTake('beat-again');
       return true;
     },
     onChange: null,
@@ -6726,8 +6729,8 @@ export function createNarration({
   /** What a take is, per slide or per beat, and what the keys do during one. */
   function takesSays(takes) {
     return takes === 'beat'
-      ? 'Each beat is its own take, counted in and retaken on its own: <kbd>→</kbd> ends it and reveals the next build. <kbd>⌫</kbd> retakes the beat, <kbd>←</kbd> goes back.'
-      : 'Read the slide straight through: <kbd>→</kbd> at each [click] reveals the next build and cuts the file there while the recording runs on. <kbd>⌫</kbd> retakes the slide, <kbd>⇧</kbd><kbd>⌫</kbd> only the beat you are reading, <kbd>←</kbd> goes back a slide.';
+      ? 'Each beat is its own take, counted in and retaken on its own: <kbd>→</kbd> ends it and reveals the next build. <kbd>⌫</kbd> retakes the beat, twice quickly the one before it, <kbd>⇧</kbd><kbd>⌫</kbd> the whole slide, <kbd>←</kbd> goes back.'
+      : 'Read the slide straight through: <kbd>→</kbd> at each [click] reveals the next build and cuts the file there while the recording runs on. <kbd>⌫</kbd> retakes only the beat you are reading, twice quickly the one before it, <kbd>⇧</kbd><kbd>⌫</kbd> the whole slide, <kbd>←</kbd> goes back a slide.';
   }
   /** What the count-in does: `Every take starts after a 3, 2, 1, and …`. */
   function countSays(n) {
@@ -7097,8 +7100,8 @@ export function createNarration({
       const segs = [...Array(slides)].map((_, k) => `<span class="${k < nth - 1 ? 'done' : k === nth - 1 ? 'now' : ''}"></span>`).join('');
       const keysRec = [
         `<span><kbd>→</kbd> ${ahead.length ? (bySlide ? 'next build' : 'next beat') : (micWorkspace ? 'review take' : bySlide ? 'end the slide' : 'end the beat')}</span>`,
-        `<span><kbd>⌫</kbd> ${bySlide ? 'redo this slide' : 'redo this beat'}</span>`,
-        bySlide && (ahead.length || past.length) ? '<span><kbd>⇧</kbd><kbd>⌫</kbd> redo this beat</span>' : '',
+        `<span><kbd>⌫</kbd> redo this beat${i > first ? ' · twice: the one before' : ''}</span>`,
+        ahead.length || past.length ? '<span><kbd>⇧</kbd><kbd>⌫</kbd> redo the whole slide</span>' : '',
         `<span><kbd>←</kbd> ${!bySlide && i > first ? `back to beat ${first + 1}` : nth > 1 ? 'previous slide' : 'start over'}</span>`,
         micCanEdit ? '<span><kbd>E</kbd> edit the words</span>' : '',
         '<span><kbd>Esc</kbd> finish · slides already done are kept</span>',
@@ -7128,7 +7131,8 @@ export function createNarration({
         acts.className = 'nw-review rec-acts';
         const next = workspaceButton(ahead.length ? 'Next beat' : 'Review take', () => endTake('next'));
         next.className = 'nw-primary';
-        acts.append(next, workspaceButton(bySlide ? 'Redo slide' : 'Redo beat', () => endTake('retake')),
+        acts.append(next, workspaceButton('Redo beat', () => endTake('beat-again')),
+          ...(ahead.length || past.length ? [workspaceButton('Redo slide', () => endBeat('retake'))] : []),
           Object.assign(document.createElement('span'), { className: 'nw-gap' }), workspaceButton('Stop', () => closeMicRecorder()));
         card.append(acts);
       }
@@ -7493,21 +7497,35 @@ export function createNarration({
           continue;
         }
         if (how === 'retake') {
-          // per slide, the whole take again from its first beat; per beat, the same beat
-          if (bySlide) { takes.length = 0; cuts.length = 0; pending.clear(); pendingFace.clear(); i = first - 1; } else i--;
+          // ⇧⌫: the whole slide again, from the take's first beat on it
+          takes.length = 0; cuts.length = 0; pending.clear(); pendingFace.clear(); i = first - 1;
           continue;   // the for's i++ lands where it should
         }
         if (how === 'beat-again') {
-          // ⇧⌫: only the beat being read. Its audio starts at the → that cut
+          // ⌫: only the beat being read. Its audio starts at the → that cut
           // the one before, so dropping it loses nothing kept; the beats
           // before stay in the take, and this one is counted in again and
-          // the take runs on from it. Per beat, it is ⌫.
+          // the take runs on from it.
           delete cuts[i];
           pending.delete(i);
           pendingFace.delete(i);
           countAgain = true;
           i--;
           continue;
+        }
+        if (how === 'beat-back') {
+          // ⌫ ⌫: one beat back. The beat before is dropped too, and the take
+          // is counted in again on it. On the take's first beat of a slide
+          // there is no beat before in this take: that is ←, the slide before.
+          if (i > first) {
+            for (const k of [i - 1, i]) { delete cuts[k]; pending.delete(k); pendingFace.delete(k); }
+            if (takes.at(-1)?.file === plan[i - 1].file) takes.pop();
+            countAgain = true;
+            i -= 2;
+            continue;
+          }
+          back = true;
+          break;
         }
         if (how === 'back') {
           // Mid-slide, per beat, back to this slide's first beat: its takes
@@ -7835,9 +7853,17 @@ export function createNarration({
         // 3-2-1 before one; → and ⌫ wait for the take to start, and are
         // swallowed until then so the deck never moves under the recorder.
         if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ' || e.key === 'PageDown') endTake('next');
-        // ⇧⌫ is the beat alone: per slide the take stops, the beats before
-        // it are kept, and this one is counted in again
-        else if (e.key === 'Backspace') endTake(e.shiftKey ? 'beat-again' : 'retake');
+        // ⌫ is the beat alone: the take stops, the beats before it are kept,
+        // and this one is counted in again. ⌫ twice in quick succession goes
+        // one beat back, and the second one lands during the count-in the
+        // first started, so it does not wait for a take. ⇧⌫ is the whole
+        // slide again, from its first beat, during the take or its count-in.
+        else if (e.key === 'Backspace' && e.shiftKey) { micLastBack = 0; endBeat('retake'); }
+        else if (e.key === 'Backspace') {
+          const now = Date.now();
+          if (now - micLastBack < MIC_DOUBLE_BACK_MS) { micLastBack = 0; endBeat('beat-back'); }
+          else { micLastBack = micPhase === 'rec' ? now : 0; endTake('beat-again'); }
+        }
         // E edits the words: during the take or the count-in before it, the
         // take is dropped either way (needs the server, which writes the notes)
         else if ((e.key === 'e' || e.key === 'E') && micCanEdit) endBeat('edit');
