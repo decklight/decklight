@@ -231,6 +231,11 @@
         if (writeFace && u.endsWith('/deck/edit/slide/face')) {
           return Response.json({ ok: true });
         }
+        if (u.endsWith('/deck/edit/narration/delete')) {
+          const ask = JSON.parse(opts.body);
+          (window.__deleted ??= []).push(ask);
+          return Response.json({ ok: true, dir: ask.dir, files: 3, bytes: 2400000, ...(ask.dry ? {} : { changed: true }) });
+        }
         if (u.endsWith('/deck/edit/narration')) {
           const cfg = JSON.parse(opts.body);
           // ?badconfig — a deck that builds its config elsewhere, which the
@@ -1284,6 +1289,41 @@
           return;
         }
 
+        if (trackCase === 'delete') {
+          // a recorded voice deleted from its card: what goes is said first,
+          // Cancel is the row a stray Enter lands on, and only the yes deletes
+          deck.narration.openPicker('workspace-voice');
+          const btn = (label) => [...document.querySelectorAll('.decklight-narr button')].find((b) => b.textContent === label);
+          // the card offers Delete only once the edit server has answered
+          let ask = null;
+          for (let i = 0; i < 20 && !ask; i++) {
+            const m = [...document.querySelectorAll('.nw-choice')].find((row) => row.textContent.includes('Recorded take'));
+            const b = m && [...m.querySelectorAll('button')].find((x) => x.textContent === 'Manage…');
+            if (b) b.click();
+            await new Promise((ok) => setTimeout(ok, 150));
+            ask = [...document.querySelectorAll('.narr-row')].find((el) => el.textContent.startsWith('Delete this voice…'));
+            if (!ask && document.querySelector('.narr-row')) deck.narration.openPicker('workspace-voice');
+          }
+          r.offered = !!ask;
+          if (!ask) r.rows = [...document.querySelectorAll('.narr-row')].map((el) => el.textContent.slice(0, 40));
+          ask.click();
+          const yes = await until(() => [...document.querySelectorAll('.narr-row')].find((el) => el.textContent.startsWith('Delete 3 files')));
+          r.saysWhatGoes = /3 files \(2\.4 MB\)/.test(document.querySelector('.decklight-narr')?.textContent ?? '');
+          r.cancelSelected = /^Cancel/.test(document.querySelector('.narr-row.narr-sel')?.textContent ?? '');
+          r.dryFirst = window.__deleted?.length === 1 && window.__deleted[0].dry === true && window.__deleted[0].dir === 'voices/track';
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          await new Promise((ok) => setTimeout(ok, 200));
+          r.enterCancels = window.__deleted.length === 1 && ![...document.querySelectorAll('.narr-row')].some((el) => el.textContent.startsWith('Delete 3 files'));
+          (await until(() => [...document.querySelectorAll('.narr-row')].find((el) => el.textContent.startsWith('Delete this voice…')))).click();
+          (await until(() => [...document.querySelectorAll('.narr-row')].find((el) => el.textContent.startsWith('Delete 3 files')))).click();
+          await until(() => window.__deleted.length === 3);
+          r.deleted = window.__deleted[2].dir === 'voices/track' && !window.__deleted[2].dry;
+          r.goneFromList = await until(() => document.querySelector('.decklight-narr-workspace')
+            && ![...document.querySelectorAll('.nw-choice')].some((el) => el.textContent.includes('Recorded take')));
+          r.PASS = r.offered && r.saysWhatGoes && r.cancelSelected && r.dryFirst && r.enterCancels && r.deleted && !!r.goneFromList && !!yes;
+          sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
+          return;
+        }
         if (trackCase === 'beat') {
           deck.narration.openPicker('workspace-voice');
           const btn = (label) => [...document.querySelectorAll('.decklight-narr button')].find((b) => b.textContent === label);

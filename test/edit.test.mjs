@@ -3506,6 +3506,92 @@ test('a slide pasted in while no server ran is offered a realign, which Z takes 
   assert.equal((await post(base, '/deck/edit/narration/realign', { dir: 'voices/nope' })).status, 404);
 });
 
+// ── deleting a recorded voice ───────────────────────────────────────────────
+test('a recorded voice is deleted from the disk and the deck stops listing it', async (t) => {
+  const dir = tmp(t);
+  const me = path.join(dir, 'voices', 'me');
+  const ai = path.join(dir, 'voices', 'ai');
+  mkdirSync(path.join(me, 'faces'), { recursive: true });
+  mkdirSync(ai, { recursive: true });
+  writeFileSync(path.join(me, 'slide-01.wav'), 'take 1');
+  writeFileSync(path.join(me, 'slide-01-01.wav'), 'beat 1');
+  writeFileSync(path.join(me, 'slide-01.mp4'), 'footage');
+  writeFileSync(path.join(me, 'faces', 'x.json'), '{}');
+  writeFileSync(path.join(me, 'manifest.json'), JSON.stringify({ recorder: 'mic', slides: [{ file: 'slide-01.wav' }] }));
+  writeFileSync(path.join(ai, 'slide-01.wav'), 'ai take');
+  const config = "Decklight.init({ narration: { files: [{ label: 'me', dir: 'voices/me' }, { label: 'ai', dir: 'voices/ai' }] } });";
+  writeFileSync(path.join(dir, 'deck.html'), DECK.replace('</body>', `<script>${config}</script>\n</body>`));
+  const { base } = await startEdit(t, dir, { env: { PATH: dir } });
+  const dry = await (await post(base, '/deck/edit/narration/delete', { dir: 'voices/me', dry: true })).json();
+  assert.equal(dry.ok, true);
+  assert.equal(dry.files, 5, 'every file in the folder is counted, sub-folders too');
+  assert.equal(existsSync(me), true, 'a dry run touches nothing');
+  const r = await (await post(base, '/deck/edit/narration/delete', { dir: './voices/me/' })).json();
+  assert.equal(r.ok, true);
+  assert.equal(r.changed, true);
+  assert.equal(existsSync(me), false, 'the folder is gone with everything in it');
+  assert.equal(readFileSync(path.join(ai, 'slide-01.wav'), 'utf8'), 'ai take', 'the other voice is untouched');
+  const html = readFileSync(path.join(dir, 'deck.html'), 'utf8');
+  assert.doesNotMatch(html, /voices\/me/);
+  assert.match(html, /dir: 'voices\/ai'/);
+  const tracks = (await (await fetch(base + '/deck/edit/narration/tracks')).json()).tracks.map((x) => x.dir);
+  assert.deepEqual(tracks, ['voices/ai']);
+  assert.equal((await post(base, '/deck/edit/narration/delete', { dir: 'voices/me' })).status, 404, 'a voice deleted is not there to delete again');
+  assert.equal((await post(base, '/deck/edit/narration/delete', { dir: '../x' })).status, 400);
+  assert.equal((await post(base, '/deck/edit/narration/delete', { dir: '.' })).status, 404, 'never the deck\'s own folder');
+  assert.equal(existsSync(path.join(dir, 'deck.html')), true);
+});
+
+test('a folder that holds more than one voice, or a page, is never deleted whole', async (t) => {
+  const dir = tmp(t);
+  for (const d of ['voices', 'voices/ai', 'talk']) mkdirSync(path.join(dir, d), { recursive: true });
+  writeFileSync(path.join(dir, 'voices', 'slide-01.wav'), 'parent take');
+  writeFileSync(path.join(dir, 'voices', 'ai', 'slide-01.wav'), 'ai take');
+  writeFileSync(path.join(dir, 'talk', 'slide-01.wav'), 'talk take');
+  writeFileSync(path.join(dir, 'talk', 'other.html'), '<!doctype html>');
+  const config = "Decklight.init({ narration: { files: ['voices', { dir: 'voices/ai' }, 'talk'] } });";
+  writeFileSync(path.join(dir, 'deck.html'), DECK.replace('</body>', `<script>${config}</script>\n</body>`));
+  const { base } = await startEdit(t, dir, { env: { PATH: dir } });
+  const parent = await post(base, '/deck/edit/narration/delete', { dir: 'voices' });
+  assert.equal(parent.status, 409);
+  assert.match((await parent.json()).error, /holds another voice, voices\/ai/);
+  const page = await post(base, '/deck/edit/narration/delete', { dir: 'talk' });
+  assert.equal(page.status, 409);
+  assert.match((await page.json()).error, /talk\/other\.html/);
+  assert.equal(readFileSync(path.join(dir, 'voices', 'ai', 'slide-01.wav'), 'utf8'), 'ai take');
+  assert.equal(existsSync(path.join(dir, 'talk', 'other.html')), true);
+  // the inner voice itself can go, and the list stays a list
+  assert.equal((await (await post(base, '/deck/edit/narration/delete', { dir: 'voices/ai' })).json()).ok, true);
+  assert.match(readFileSync(path.join(dir, 'deck.html'), 'utf8'), /files: \['voices', 'talk'\]/);
+});
+
+test('without trust the delete route is refused and nothing goes', async (t) => {
+  const dir = tmp(t);
+  mkdirSync(path.join(dir, 'voices', 'me'), { recursive: true });
+  writeFileSync(path.join(dir, 'voices', 'me', 'slide-01.wav'), 'take');
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const { base } = await startEdit(t, dir, { extraArgs: ['--no-trust'], env: { PATH: dir } });
+  assert.equal((await post(base, '/deck/edit/narration/delete', { dir: 'voices/me' })).status, 403);
+  assert.equal(existsSync(path.join(dir, 'voices', 'me', 'slide-01.wav')), true);
+});
+
+test('removeNarrationTrack takes one folder out of every shape of narration.files', async () => {
+  const { removeNarrationTrack: rm } = await import('../cli/edit.mjs');
+  const lit = (files) => `<script>Decklight.init({ narration: { files: ${files} } })</script>`;
+  const files = (html) => /files: ([\s\S]*?) \} \}\)/.exec(html)[1];
+  assert.equal(files(rm(lit("[{ dir: 'voices/me' }, 'voices/b']"), 'voices/me')), "['voices/b']");
+  assert.equal(files(rm(lit("['voices/b', { dir: 'voices/me' }]"), 'voices/me')), "['voices/b']");
+  assert.equal(files(rm(lit("['a', './voices/me/', 'b']"), 'voices/me')), "['a', 'b']");
+  assert.equal(files(rm(lit("[{ label: 'me', dir: 'voices/me', segments: true }]"), './voices/me/')), '[]');
+  assert.equal(files(rm(lit("'voices/me'"), 'voices/me')), '[]', 'the one-string form');
+  assert.equal(rm(lit("['x']"), 'voices/me'), lit("['x']"), 'a folder the deck does not list leaves it as it was');
+  assert.equal(files(rm(lit("[{ manifest: 'https://x/m.json', dir: 'voices/me' }]"), 'voices/me')), "[{ manifest: 'https://x/m.json', dir: 'voices/me' }]", 'a hosted track is not a folder');
+  const block = '<script type="application/json" data-decklight-config>\n{"narration":{"files":[{"dir":"voices/me"},"voices/b"],"engine":"say"}}\n</script>';
+  const after = JSON.parse(/>([\s\S]*)<\/script>/.exec(rm(block, 'voices/me/'))[1]);
+  assert.deepEqual(after.narration, { files: ['voices/b'], engine: 'say' });
+  assert.equal(rm('<script>Decklight.init(makeConfig())</script>', 'voices/me'), '<script>Decklight.init(makeConfig())</script>');
+});
+
 // ── an edit from outside the server renumbers them too (#954) ───────────────
 test('a slide put in or taken out of the file by hand moves the recordings with their slides, and Z moves them back', async (t) => {
   const dir = tmp(t);

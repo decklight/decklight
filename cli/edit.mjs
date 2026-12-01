@@ -74,7 +74,7 @@
 // `decklight <deck>` asks interactively before passing --git down.
 
 import { createServer, request as httpRequest } from 'node:http';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, appendFileSync, watch, existsSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, appendFileSync, watch, existsSync, rmSync, statSync } from 'node:fs';
 // Every write of the DECK goes through this rather than writeFileSync: the
 // edit server rewrites the whole file on every small edit, and a truncate
 // that is interrupted leaves a prefix of a talk where the talk was.
@@ -2676,6 +2676,86 @@ export function upsertNarrationTrack(html, track) {
   return splice(nvalAt, nvalAt + nval.length, body);
 }
 
+/**
+ * The deck with the track whose folder is `dir` taken out of
+ * `narration.files`, every other entry and key left as it was. The deck
+ * itself when it does not list that folder; null when its config cannot be
+ * edited here (built outside the call, or a block that is not JSON).
+ */
+export function removeNarrationTrack(html, dir) {
+  const norm = (d) => String(d ?? '').trim().replace(/^\.\//, '').replace(/\/+$/, '');
+  const want = norm(dir);
+  const block = configBlock(html);
+  if (block) {
+    if (!block.config) return null;
+    const narr = block.config.narration;
+    if (!narr || typeof narr !== 'object' || Array.isArray(narr)) return html;
+    if (typeof narr.files === 'string') {
+      if (norm(narr.files) !== want) return html;
+      delete narr.files; delete narr.ext; delete narr.segments;
+    } else if (Array.isArray(narr.files)) {
+      const kept = narr.files.filter((e) => norm(typeof e === 'string' ? e : e?.manifest ? null : e?.dir) !== want);
+      if (kept.length === narr.files.length) return html;
+      narr.files = kept;
+    } else return html;
+    const indent = /(?:^|\n)([ \t]*)[^\n]*$/.exec(html.slice(0, block.start))?.[1] ?? '';
+    const json = JSON.stringify(block.config, null, 2).split('\n').map((l) => indent + l).join('\n');
+    return `${html.slice(0, block.innerStart)}\n${json}\n${indent}${html.slice(block.innerEnd)}`;
+  }
+  const arg = initArgument(html);
+  if (!arg) return html;
+  const raw = html.slice(arg.start, arg.end);
+  const open = raw.indexOf('{');
+  if (open === -1 || raw.slice(0, open).trim()) return configuredTrackDirs(html).map(norm).includes(want) ? null : html;
+  const obj = raw.slice(open, raw.lastIndexOf('}') + 1);
+  const at = arg.start + open;
+  const narr = objectKey(obj, 'narration');
+  if (!narr) return html;
+  const nraw = obj.slice(narr.valueFrom, narr.to);
+  const nval = nraw.trim();
+  if (!nval.startsWith('{')) return null;
+  const nvalAt = at + narr.valueFrom + (nraw.length - nraw.trimStart().length);
+  const files = objectKey(nval, 'files');
+  if (!files) return html;
+  const fraw = nval.slice(files.valueFrom, files.to);
+  const fval = fraw.trim();
+  const fvalStart = nvalAt + files.valueFrom + (fraw.length - fraw.trimStart().length);
+  const splice = (from, to, text) => html.slice(0, from) + text + html.slice(to);
+  if (fval.startsWith('[')) {
+    // every top-level entry, bare strings too (arrayEntries splits objects only)
+    const entries = [];
+    let depth = 0, from = -1;
+    for (let i = 0; i < fval.length; i++) {
+      const c = fval[i];
+      if (depth === 1 && from === -1 && !/[\s,\]]/.test(c)) from = i;
+      if (c === '"' || c === "'" || c === '`') { i = skipString(fval, i); continue; }
+      if (c === '/') { const j = skipComment(fval, i); if (j !== i) { i = j; continue; } }
+      if (c === '{' || c === '[' || c === '(') { depth++; continue; }
+      if (c === '}' || c === ']' || c === ')') {
+        depth--;
+        if (depth === 0 && from !== -1) { entries.push({ from, to: fval.slice(0, i).trimEnd().length }); from = -1; }
+        continue;
+      }
+      if (depth === 1 && c === ',' && from !== -1) { entries.push({ from, to: fval.slice(0, i).trimEnd().length }); from = -1; }
+    }
+    const i = entries.findIndex((e) => {
+      const entry = fval.slice(e.from, e.to).trim();
+      const str = /^(['"`])([^'"`]*)\1$/.exec(entry);
+      if (str) return norm(str[2]) === want;
+      const m = /\bdir\s*:\s*(['"`])([^'"`]*)\1/.exec(entry);
+      return !!m && !/\bmanifest\s*:/.test(entry) && norm(m[2]) === want;
+    });
+    if (i === -1) return html;
+    // the entry and the comma that tied it to its neighbour: the one after it, or the last one's before it
+    const cut = [i > 0 && i === entries.length - 1 ? entries[i - 1].to : entries[i].from,
+      i < entries.length - 1 ? entries[i + 1].from : entries[i].to];
+    return splice(fvalStart + cut[0], fvalStart + cut[1], '');
+  }
+  const m = /^(['"`])([^'"`]*)\1$/.exec(fval);
+  if (!m || norm(m[2]) !== want) return html;
+  return splice(fvalStart, fvalStart + fval.length, '[]');
+}
+
 export const BUILD_EFFECTS = ['fade', 'fade-up', 'fade-down', 'zoom', 'pop', 'draw', 'highlight', 'none'];
 
 /**
@@ -3199,6 +3279,7 @@ const WRITE_LABELS = {
   '/deck/edit/slide': 'slides rearranged',
   '/deck/edit/narration': 'narration track saved',
   '/deck/edit/narration/record': 'narration recorded',
+  '/deck/edit/narration/delete': 'narration voice deleted',
   '/deck/edit/element/remove': 'element removed',
   '/deck/edit/element/content': 'element content saved',
   '/deck/edit/element/effect': 'build effect set',
@@ -5595,6 +5676,61 @@ export async function editMain(args, { onListen = null, client } = {}) {
     return json(200, { ok: true, moved: moves.filter(([, t]) => t !== null).length, said, ...history.counts() });
   }
 
+  /**
+   * `POST /deck/edit/narration/delete` — `{ dir, dry }`: delete a recorded
+   * voice. The deck stops listing its folder (one edit, which Z takes back,
+   * though only the listing comes back) and the folder goes from the disk
+   * with everything in it: the takes, their beats, the footage, the
+   * manifest, the lip-sync files. Only one of this deck's own voice folders
+   * can go, never the deck's folder or one holding another deck. `dry`
+   * answers what would go, `{ files, bytes }`, and touches nothing.
+   */
+  function deleteVoiceRoute({ body, json }) {
+    const { dir: want, dry } = JSON.parse(body || '{}');
+    if (typeof want !== 'string' || !want.trim() || want.length > 200 || /^[/\\]/.test(want)
+        || /^[a-zA-Z]:/.test(want) || want.split(/[/\\]/).includes('..')) {
+      return json(400, { ok: false, error: 'bad narration folder' });
+    }
+    const deckDir = dirname(deckPath);
+    const rel = want.trim().replace(/^\.\//, '').replace(/\/+$/, '');
+    const before = readDeck();
+    if (!rel || rel === '.' || !voiceFolders(deckPath, configuredTrackDirs(before)).includes(rel)) {
+      return json(404, { ok: false, error: `${rel}/ is not one of this deck's voice folders` });
+    }
+    const abs = resolve(deckDir, rel);
+    if (!abs.startsWith(deckDir + sep)) return json(400, { ok: false, error: 'bad narration folder' });
+    if (lipsyncJobs.get(rel)?.running) return json(409, { ok: false, error: `lip-sync is being made in ${rel}/: wait for it to finish` });
+    // A folder that holds more than this voice is never deleted whole: a deck
+    // listing `voices` itself, with another voice's folder inside it, or a
+    // folder some other deck lives in
+    const inner = voiceFolders(deckPath, configuredTrackDirs(before)).find((d) => d.startsWith(rel + '/'));
+    if (inner) return json(409, { ok: false, error: `${rel}/ holds another voice, ${inner}/: nothing was deleted` });
+    let files = 0, bytes = 0, deck = null;
+    const walk = (at) => {
+      for (const e of readdirSync(at, { withFileTypes: true })) {
+        const p = resolve(at, e.name);
+        if (e.isDirectory()) { walk(p); continue; }
+        if (/\.html?$/i.test(e.name)) deck ??= relative(deckDir, p).split(sep).join('/');
+        try { const st = statSync(p); if (st.isFile()) { files++; bytes += st.size; } } catch { /* gone meanwhile */ }
+      }
+    };
+    try { walk(abs); } catch (e) { return json(409, { ok: false, error: `${rel}/ could not be read: ${oneline(e)}` }); }
+    if (deck) return json(409, { ok: false, error: `${rel}/ holds a page, ${deck}, that is not a recording: nothing was deleted` });
+    if (dry) return json(200, { ok: true, dir: rel, files, bytes });
+    const next = removeNarrationTrack(before, rel);
+    if (next === null) {
+      return json(409, { ok: false,
+        error: 'this deck builds its config outside the Decklight.init(…) call, so it cannot stop listing the folder: nothing was deleted' });
+    }
+    const changed = applyEdit(next, before);
+    try { rmSync(abs, { recursive: true, force: true }); } catch (e) {
+      return json(500, { ok: false, error: `${rel}/ could not be deleted: ${oneline(e)}`, changed, ...history.counts() });
+    }
+    lipsyncJobs.delete(rel);
+    console.log(`  narration: ${rel}/ deleted (${files} file${files === 1 ? '' : 's'})${changed ? ' and no longer listed in the deck' : ''}`);
+    return json(200, { ok: true, dir: rel, files, bytes, changed, ...history.counts() });
+  }
+
   // ── AI agents — the one-shot editing task behind A ───────────────────────
 
   // Remember which agent A should reach for (#125, SPEC AGENT_UNITS). A
@@ -6162,6 +6298,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     'GET /deck/edit/narration/tracks': tracksRoute,
     'POST /deck/edit/narration/lipsync': lipsyncRoute,
     'POST /deck/edit/narration/realign': realignRoute,
+    'POST /deck/edit/narration/delete': deleteVoiceRoute,
 
     'POST /deck/edit/agent': agentRoute,
     'POST /deck/edit/design-system/migrate': designSystemMigrateRoute,
