@@ -131,6 +131,25 @@ test('an overlay registered first: true outranks every one registered before it'
   assert.equal(overlays.active(), review);
 });
 
+test('a panel that lets the deck keys through gives way to any other overlay that is up', () => {
+  // Narration beside the slide lets K and H through to the deck; the commit
+  // window or history they open, registered later, must own the keyboard
+  const overlays = createOverlays();
+  let aside = true;
+  const panel = overlays.register(overlay({ panel: true, modal: () => !aside }));
+  const dialog = overlays.register(overlay());
+  panel.open = true;
+  assert.equal(overlays.active(), panel, 'alone, the panel is the active overlay');
+  dialog.open = true;
+  assert.equal(overlays.active(), dialog, 'the dialog over it takes the keys');
+  aside = false;
+  assert.equal(overlays.active(), panel, 'a panel that holds the keyboard keeps registration order');
+  aside = true;
+  const other = overlays.register(overlay({ panel: true, modal: false }));
+  dialog.open = false; other.open = true;
+  assert.equal(overlays.active(), panel, 'between two panels aside, registration order still decides');
+});
+
 test('opening() clears the pickers and leaves every other overlay alone', () => {
   // A picker has no business under whatever opens next; a typing surface has
   // every business staying — ⌘K reaches the commit window from inside the notes

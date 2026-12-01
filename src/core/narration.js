@@ -7785,18 +7785,23 @@ export function createNarration({
       return true;
     },
   });
+  // Open beside the slide, Narration is a panel like Find & Replace: the
+  // deck's own keys pass through it (⎵ resumes or pauses the voice, ←/→ and
+  // ⇧ move the deck, C captions, O the overview…), so the panel can stay up
+  // while the slide is presented. Only V and Esc are its own: they close it.
+  // Every other view of this card (the voice list, the custom tone) is a
+  // dialog and keeps the keyboard.
+  const inWorkspace = () => !!narrEl && !!workspaceTab && (narrView === 'studio' || narrView === 'face');
   overlays.register({
     isOpen: () => !!narrEl,
     close: closeNarrPicker,
+    get panel() { return inWorkspace(); },
+    modal: () => !inWorkspace(),
     keydown(e) {
-      if (workspaceTab && (narrView === 'studio' || narrView === 'face')) {
+      if (inWorkspace()) {
         if (e.key === 'Escape') { donePanel(); return true; }
         if (e.target?.closest?.('input, textarea, select, audio')) return false;
         if (e.key.toLowerCase() === 'v') { donePanel(); return true; }
-        if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.target?.closest?.('input,textarea,select')) {
-          if (e.key === 'ArrowLeft') instance.prev(); else instance.next();
-          return true;
-        }
         return false;
       }
       if (e.target?.closest?.('.face-crop-controls') && e.key !== 'Escape') return false;
