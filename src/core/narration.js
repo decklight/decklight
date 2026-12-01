@@ -2350,7 +2350,7 @@ export function createNarration({
   }
   function commitNarrRow() { narrRows[narrSel]?.commit(); }
   function narrBack() {
-    if (workspaceTab && ['tracks', 'card', 'voices', 'charvideo'].includes(narrView) && !narrConfirm) {
+    if (workspaceTab && ['tracks', 'card', 'voices', 'charvideo'].includes(narrView) && !narrConfirm && !narrDelete) {
       switchWorkspace(workspaceTab);
       return;
     }
@@ -2359,7 +2359,7 @@ export function createNarration({
     else if (narrView === 'engines' || narrView === 'langs' || narrView === 'library') renderNarr('voices');
     else if (narrView === 'charvideo') renderNarr('tracks');
     else if (narrView === 'trackvoice') { narrVoiceChoice = null; renderNarr('card'); }
-    else if (narrView === 'card' && narrConfirm) { narrConfirm = null; narrSel = 0; renderNarr('card'); }
+    else if (narrView === 'card' && (narrConfirm || narrDelete)) { narrConfirm = null; narrDelete = null; narrSel = 0; renderNarr('card'); }
     else if (narrView === 'face') renderNarr(narrFace?.from ?? 'tracks');
     else if (narrView === 'card' || narrView === 'voices') renderNarr('tracks');
     else donePanel();
@@ -2821,6 +2821,7 @@ export function createNarration({
   }
   let narrCardOf = null;     // the voice whose card is open: a track, or LIVE_TRACK
   let narrConfirm = null;    // a re-voice waiting for its yes
+  let narrDelete = null;     // a voice waiting for its yes to be deleted: { t, files, bytes, pending, error }
   let narrVoiceChoice = null;
   /** Make `t` the voice that plays — the row's ⏎ — and, asked to, start it. */
   function useVoice(t, { play = false } = {}) {
@@ -2839,6 +2840,7 @@ export function createNarration({
   function openVoiceCard(t) {
     narrCardOf = t;
     narrConfirm = null;
+    narrDelete = null;
     renderNarr('card');
   }
   /** Why `t` cannot be re-voiced here, or null: it has to say who voiced it, and a bridge has to speak. */
@@ -3200,6 +3202,64 @@ export function createNarration({
       });
     }
   }
+  /**
+   * Deleting a recorded voice: what would go is asked of the server first, so
+   * the card can say it (how many files, how much) before anything is
+   * touched. The yes deletes the folder and the deck's listing of it; the
+   * deck reloads without it.
+   */
+  async function armDeleteVoice(t) {
+    const base = editBase();
+    if (base == null) return toast('needs write mode: deleting a voice removes its files', 5000);
+    const del = narrDelete = { t, files: null, bytes: null, pending: true, error: null };
+    // Cancel is the row selected: a stray ⏎ must not be the one that deletes
+    narrSel = 1;
+    renderNarr('card');
+    try {
+      const r = await fetch(`${base}/deck/edit/narration/delete`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ dir: dirKey(t.dir), dry: true }),
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error ?? 'the server did not say what it holds');
+      Object.assign(del, { files: j.files, bytes: j.bytes });
+    } catch (e) { del.error = String(e.message || e); }
+    del.pending = false;
+    if (narrEl && narrDelete === del) renderNarr('card');
+  }
+  async function confirmDeleteVoice(del) {
+    if (del.pending || del.error || del.files == null) return;
+    del.pending = true;
+    renderNarr('card');
+    const { t } = del;
+    const name = voiceName(t);
+    try {
+      // the voice stops before its files go; it is un-chosen only once they have
+      if (t === narrSet && (narrating || narrPaused)) stopNarration();
+      const r = await fetch(`${editBase()}/deck/edit/narration/delete`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ dir: dirKey(t.dir) }),
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error ?? 'the voice was not deleted');
+      if (t === narrSet) { narrSet = null; syncCamera(); persistNarr(); }
+      if (narrFace?.track === t) { narrFace = null; character.showWritePreview(null); }
+      if (narrSets.includes(t)) narrSets.splice(narrSets.indexOf(t), 1);
+      narrKnown.delete(dirKey(t.dir));
+      narrDelete = null;
+      toast(`🗑 ${name} deleted: ${j.files} file${j.files === 1 ? '' : 's'} removed from ${j.dir}/`, 4000);
+      if (!narrEl) return;
+      if (workspaceTab) switchWorkspace('Voice');
+      else renderNarr('tracks');
+    } catch (e) {
+      del.pending = false;
+      del.error = String(e.message || e);
+      if (narrEl && narrDelete === del) renderNarr('card');
+    }
+  }
+  const sizeSaid = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB`
+    : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
+
   const workspaceTrack = () => narrSet ?? narrSets.find((t) => filmedOf(t).includes(instance.state.slide))
     ?? narrSets.find(isMine) ?? narrSets[0] ?? null;
 
@@ -4086,6 +4146,31 @@ export function createNarration({
         flavor: 'Esc',
         commit: () => { narrConfirm = null; narrSel = 0; renderNarr('card'); },
       });
+    } else if (view === 'card' && narrDelete) {
+      // Deleting cannot be taken back, so it asks once, inside the card, with
+      // what goes: Esc or Cancel leaves the files where they are.
+      const del = narrDelete;
+      const where = `${dirKey(del.t.dir)}/`;
+      head.textContent = `delete ${voiceName(del.t)}?`;
+      cardTags(card, [isMine(del.t) ? 'mine' : 'ai', 'recorded']);
+      cardFacts(card, [
+        ['folder', where],
+        del.files != null ? ['deletes', `${del.files} file${del.files === 1 ? '' : 's'} (${sizeSaid(del.bytes)}): every take, beat, footage and lip-sync file in it`] : null,
+        ['deck', 'stops listing this voice'],
+        ['undo', 'none for the files: they are deleted from the disk, not moved to the trash', true],
+        del.error ? ['could not delete', del.error, true] : null,
+      ].filter(Boolean));
+      narrRows.push({
+        text: del.files != null ? `Delete ${del.files} file${del.files === 1 ? '' : 's'}` : 'Delete',
+        flavor: del.error ? '' : `removes ${where} from the disk`,
+        blocked: del.pending ? 'working…' : null,
+        commit: () => confirmDeleteVoice(del),
+      });
+      narrRows.push({
+        text: 'Cancel',
+        flavor: 'Esc',
+        commit: () => { narrDelete = null; narrSel = 0; renderNarr('card'); },
+      });
     } else if (view === 'card' && narrCardOf === LIVE_TRACK) {
       head.textContent = liveEngine || onBrowser() ? liveCfg.voice : 'live voice';
       cardTags(card, ['ai', 'live']);
@@ -4200,6 +4285,15 @@ export function createNarration({
         });
       }
       voiceTail(t);
+      // the last row, and never the first one selected: it asks before it deletes
+      // only where it can be done: a deck opened without its edit server has no files to delete
+      if (!t.manifest && editBase() != null) {
+        narrRows.push({
+          text: 'Delete this voice…',
+          flavor: `removes ${dirKey(t.dir)}/ from the disk`,
+          commit: () => armDeleteVoice(t),
+        });
+      }
     } else if (view === 'face' && narrFace) {
       // Where… (FACE_LAYOUT): where whoever is on screen shows. A slide's own
       // place is written to its data-face; the default corner, for every slide
@@ -5098,6 +5192,7 @@ export function createNarration({
     narrLand = null;
     narrReturn = null;
     narrConfirm = null; // nothing is spent behind a closed panel
+    narrDelete = null;
     narrVoiceChoice = null;
   }
 
