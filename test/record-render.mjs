@@ -381,8 +381,10 @@ const DECK = `<!doctype html>
             break;
           }
           if ((KEYS[i] ?? 'R') === 'L') press('ArrowLeft');
-          else if ((KEYS[i] ?? 'R') === 'B') press('Backspace');
-          else if ((KEYS[i] ?? 'R') === 'S') press('Backspace', { shiftKey: true });
+          // B: the whole slide again (⇧⌫); S: the beat being read (⌫); D: ⌫ ⌫, one beat back
+          else if ((KEYS[i] ?? 'R') === 'B') press('Backspace', { shiftKey: true });
+          else if ((KEYS[i] ?? 'R') === 'S') press('Backspace');
+          else if ((KEYS[i] ?? 'R') === 'D') { press('Backspace'); await wait(150); press('Backspace'); }
           else if (VIA === 'phone') await tap('next');
           else press('ArrowRight');
           const moved = await until(() => status() !== el || done(), 15000);
@@ -793,8 +795,8 @@ check('to beat', /slide 1 · beat 2 of 3/.test(ranged.fromLine ?? '') && /beat 2
   && pcmLen('slide-01.wav') === pcmLen('slide-01-01.wav') + pcmLen('slide-01-02.wav') + pcmLen('slide-01-03.wav'),
 `picked "${ranged.fromLine}" · listed "${ranged.beatsLine}" · read ${ranged.steps.join(' ')} · beats 1 and 3 untouched, 2 redone`);
 
-// ── per slide: ⌫ retakes the whole slide, ← goes back a slide ──────────────
-// ⌫ on slide 1's beat two starts the slide over, counted in again; ← on
+// ── per slide: ⇧⌫ retakes the whole slide, ← goes back a slide ─────────────
+// ⇧⌫ on slide 1's beat two starts the slide over, counted in again; ← on
 // slide 2 goes back to slide 1, which is read again over its own files
 const rolled = await run('tone', 'slide', 'keys', '&keys=R,B,R,R,R,L&countdown=1');
 const rolledFiles = wavs(path.join(tmp, 'slide'));
@@ -806,8 +808,8 @@ check('per slide', JSON.stringify(rolled.steps) === JSON.stringify(
 `read ${rolled.steps.join(' ')} · counted ${rolled.counted.map((c) => c ?? '·').join('')}`
   + ` · wrote ${rolledFiles.join(' ') || '(nothing)'}`);
 
-// ── per slide: ⇧⌫ redoes the beat being read, and only it ─────────────────
-// ⇧⌫ on slide 1's beat two counts that beat in again and the take runs on
+// ── per slide: ⌫ redoes the beat being read, and only it ──────────────────
+// ⌫ on slide 1's beat two counts that beat in again and the take runs on
 // from it; beat one is never read twice, and the slide's files are the same
 // five, its whole file still the sum of its beats
 const beatAgain = await run('tone', 'again', 'keys', '&keys=R,S,R,R&countdown=1');
@@ -818,6 +820,19 @@ check('beat again', JSON.stringify(beatAgain.steps) === JSON.stringify(['1.0', '
   && beatAgain.finished === true && JSON.stringify(wavs(againDir)) === JSON.stringify(files)
   && againLen('slide-01.wav') === againLen('slide-01-01.wav') + againLen('slide-01-02.wav') + againLen('slide-01-03.wav'),
 `read ${beatAgain.steps.join(' ')} · counted ${(beatAgain.counted ?? []).map((c) => c ?? '·').join('')} · wrote ${wavs(againDir).join(' ') || '(nothing)'}`);
+
+// ── per slide: ⌫ ⌫ goes one beat back ───────────────────────────────────
+// ⌫ twice quickly on slide 1's beat three drops it and beat two, and the
+// take is counted in again on beat two; beat one is never read twice, and
+// the slide's files are the same five, its whole file the sum of its beats
+const beatBack = await run('tone', 'twice', 'keys', '&keys=R,R,D,R,R,R&countdown=1');
+const twiceDir = path.join(tmp, 'twice');
+const backLen = (f) => readFileSync(path.join(twiceDir, f)).length - 44;
+check('beat back', JSON.stringify(beatBack.steps) === JSON.stringify(['1.0', '1.1', '1.2', '1.1', '1.2', '2.0'])
+  && JSON.stringify(beatBack.counted) === JSON.stringify(['1', null, null, '1', null, '1'])
+  && beatBack.finished === true && JSON.stringify(wavs(twiceDir)) === JSON.stringify(files)
+  && backLen('slide-01.wav') === backLen('slide-01-01.wav') + backLen('slide-01-02.wav') + backLen('slide-01-03.wav'),
+`read ${beatBack.steps.join(' ')} · counted ${(beatBack.counted ?? []).map((c) => c ?? '·').join('')} · wrote ${wavs(twiceDir).join(' ') || '(nothing)'}`);
 
 // ── per slide every visit: a "per beat" an older recorder stored is ignored ──
 const fresh = await run('tone', '', 'keys', '&storedtakes=beat&introonly&nocam');
