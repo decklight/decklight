@@ -1287,18 +1287,19 @@
         if (trackCase === 'beat') {
           deck.narration.openPicker('workspace-voice');
           const btn = (label) => [...document.querySelectorAll('.decklight-narr button')].find((b) => b.textContent === label);
-          const sel = document.querySelector('.nw-body select');
-          sel.value = '0'; sel.dispatchEvent(new Event('change'));
-          btn('Use this voice').click();
-          btn('Script').click();
-          const action = await until(() => [...document.querySelectorAll('.nw-body button')].filter((b) => b.textContent === 'Regenerate beat…')[1]);
+          // who speaks: the first saved voice, used the moment it is picked
+          const saved = await until(() => [...document.querySelectorAll('.nw-choice')].find((row) => btn('Manage…') && row.contains(btn('Manage…'))));
+          saved.querySelector('[role=radio]').click();
+          r.usedAtOnce = /^Recorded take/.test(document.querySelector('.nw-choice [aria-checked=true]')?.textContent ?? '');
+          document.querySelector('.decklight-narr-workspace nav [data-view="Voice"]').click();
+          const action = await until(() => [...document.querySelectorAll('.nw-body button')].filter((b) => b.textContent === 'Regenerate…')[1]);
           action.click();
           const go = [...document.querySelectorAll('.narr-row')].find((el) => el.textContent.startsWith('Regenerate beat 2 on slide 1'));
           go.click();
           await until(() => window.__recorded.some((rec) => rec.json?.wav));
           r.passage = bodies.map((b) => b.text);
           r.kept = window.__recorded.every((rec) => rec.seg === '2' && rec.kind === 'synth-beat');
-          r.PASS = r.passage.length === 1 && r.passage[0] === 'Say this again.' && r.kept && window.__recorded.length === 2;
+          r.PASS = r.usedAtOnce && r.passage.length === 1 && r.passage[0] === 'Say this again.' && r.kept && window.__recorded.length === 2;
           sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
           return;
         }
@@ -1702,8 +1703,7 @@
             await until(() => panel.querySelector('.face-crop-controls input'));
             const crop = panel.querySelector('.face-crop-controls input');
             crop.value = '15'; crop.dispatchEvent(new Event('input'));
-            const layout = [...panel.querySelectorAll('select')].find((s) => s.querySelector('option[value="overlay"]'));
-            layout.value = 'overlay'; layout.dispatchEvent(new Event('change'));
+            btn('Over the slide').click();
             r.stage = preview()?.classList.contains('face-overlay') && !!preview()?.querySelector('video');
             btn('Save footage settings').click();
             await until(() => footageWrites.length);
@@ -1718,15 +1718,16 @@
             aside.className = 'notes'; aside.textContent = 'Opening words. [click] Keep this beat.';
             deck._sections[1].querySelector('aside.notes')?.remove();
             deck._sections[1].append(aside);
-            btn('Script').click();
+            // the answer closes onto the slide's beats; words are saved on leaving the box
+            panel.querySelector('nav [data-view="Presenter"]').click();
             const fields = panel.querySelectorAll('textarea');
             fields[0].value = 'Revised opening.'; fields[0].dispatchEvent(new Event('input'));
             fields[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }));
-            btn('Save words').click();
+            fields[0].dispatchEvent(new Event('blur'));
             await until(() => scriptWrites.length);
             r.words = fields.length === 2 && scriptWrites[0]?.slide === 2 && scriptWrites[0].text.includes('Revised opening.')
               && scriptWrites[0].text.includes('[click]') && scriptWrites[0].text.includes('Keep this beat.');
-            btn('Presenter').click();
+            panel.querySelector('nav [data-view="Presenter"]').click();
             r.trackCrop = panel.querySelector('.face-crop-controls input')?.value === '15';
             panel.querySelector('.dk-close')?.click();
             r.PASS = r.crop && r.stage && r.placement && r.follows && r.words && r.trackCrop;
@@ -2272,12 +2273,10 @@
           // the picker's own commit path: V → the recorded track's row
           press('v', document.body);
           await new Promise((ok) => setTimeout(ok, 400));
-          const source = document.querySelector('.nw-body select');
-          const recorded = [...source.options].find((o) => /Test/.test(o.textContent));
+          document.querySelector('.decklight-narr-workspace nav [data-view="Voice"]').click();
+          const recorded = [...document.querySelectorAll('.nw-choice [role=radio]')].find((o) => /Test/.test(o.textContent));
           r.pickerListedTrack = !!recorded;
-          source.value = recorded.value;
-          source.dispatchEvent(new Event('change'));
-          [...document.querySelectorAll('.nw-body button')].find((b) => b.textContent === 'Use this voice').click();
+          recorded.click();
           // THE SWITCH is the instant the question starts being asked, so the
           // slide is read HERE and not before the picker was opened. The guard
           // is about an advance that survives the switch; an advance the live

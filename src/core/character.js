@@ -261,8 +261,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     if (warned) return;
     warned = true;
     toast(FALLBACK === 'voice'
-      ? 'the lip-sync bridge is not running — the mouth is read from the voice instead, less exactly. decklight starts the bridge once rhubarb is installed or a talking head is set up (V → Presenter shows the available options)'
-      : 'the lip-sync bridge is not running — the mouth follows the voice\'s loudness instead. decklight starts it once rhubarb is installed or a talking head is set up (V → Presenter shows the available options)', 6000);
+      ? 'the lip-sync bridge is not running — the mouth is read from the voice instead, less exactly. decklight starts the bridge once rhubarb is installed or a talking head is set up (V → Who is on screen shows the available options)'
+      : 'the lip-sync bridge is not running — the mouth follows the voice\'s loudness instead. decklight starts it once rhubarb is installed or a talking head is set up (V → Who is on screen shows the available options)', 6000);
     debugLog('lipsync', `bridge unreachable — ${FALLBACK} fallback`);
   }
 

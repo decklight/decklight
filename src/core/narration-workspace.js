@@ -42,20 +42,67 @@ export function workspaceGroup(parent, title, scope) {
   return group;
 }
 
-export function workspaceHeader(card, { slide, total, slideName, tab, choose, goto, controls }) {
+/** One choice among several, shown as a row: its name, a line under it, and what you can do with it. */
+export function workspaceChoice({ name, line, checked, pick, unavailable, warn, actions = [] }) {
+  const row = document.createElement('div');
+  row.className = 'nw-choice';
+  const main = workspaceButton('', pick, unavailable);
+  main.setAttribute('role', 'radio');
+  main.setAttribute('aria-checked', String(!!checked));
+  const title = document.createElement('span');
+  title.textContent = name;
+  main.append(title);
+  if (line) {
+    const sub = document.createElement('small');
+    sub.textContent = line;
+    if (warn) sub.className = 'nw-drift';
+    main.append(sub);
+  }
+  row.append(main, ...actions);
+  return row;
+}
+
+/** A few options side by side, one of them on. */
+export function workspaceSegments(label, choices, value, change) {
+  const group = document.createElement('div');
+  group.className = 'nw-segments';
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  for (const [id, name, unavailable] of choices) {
+    const button = workspaceButton(name, () => change(id), unavailable);
+    button.setAttribute('aria-pressed', String(id === value));
+    group.append(button);
+  }
+  return group;
+}
+
+/**
+ * The top of the panel: its name, the two answers every narration has (who
+ * speaks, who is on screen), and the slide the rest of the panel is about.
+ * An answer opens its choices in the panel; pressed again, it closes them.
+ */
+export function workspaceHeader(card, { slide, total, slideName, open, speaks, onScreen, choose, goto, controls, extra }) {
   const head = document.createElement('header');
   head.className = 'nw-head';
   const title = document.createElement('strong');
   title.textContent = 'Narration';
-  head.append(title, controls);
+  head.append(title);
+  if (extra) head.append(extra);
+  head.append(controls);
   const nav = document.createElement('nav');
-  nav.setAttribute('aria-label', 'Narration views');
-  for (const name of ['Script', 'Voice', 'Presenter']) {
-    const button = workspaceButton(name, () => {
-      choose(name);
-      card.querySelector('nav [aria-pressed=true]')?.focus();
+  nav.setAttribute('aria-label', 'Who speaks and who is on screen');
+  for (const [view, label, value] of [['Voice', 'Who speaks', speaks], ['Presenter', 'Who is on screen', onScreen]]) {
+    const button = workspaceButton('', () => {
+      choose(open === view ? 'Script' : view);
+      card.querySelector(`nav [data-view="${view}"]`)?.focus();
     });
-    button.setAttribute('aria-pressed', String(tab === name));
+    button.dataset.view = view;
+    button.setAttribute('aria-expanded', String(open === view));
+    const small = document.createElement('small');
+    small.textContent = label;
+    const answer = document.createElement('span');
+    answer.textContent = value;
+    button.append(small, answer);
     nav.append(button);
   }
   const location = document.createElement('div');
@@ -65,11 +112,10 @@ export function workspaceHeader(card, { slide, total, slideName, tab, choose, go
   back.setAttribute('aria-label', 'Previous slide');
   next.setAttribute('aria-label', 'Next slide');
   const caption = document.createElement('span');
-  caption.append('Slide ' + slide + ' of ' + total);
   const name = document.createElement('strong');
   name.textContent = slideName;
-  caption.append(name);
+  caption.append(name, 'Slide ' + slide + ' of ' + total);
   location.append(back, caption, next);
-  card.append(head, location, nav);
+  card.append(head, nav, location);
   return head;
 }
