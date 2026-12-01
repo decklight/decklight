@@ -2422,6 +2422,10 @@ test('/deck/edit/slide/face places the face on several slides in one undo step, 
   assert.equal(readFileSync(deck, 'utf8'), DECK);
   assert.equal((await post(base, '/deck/edit/slide/face', { slides: [2], face: 'sideways' })).status, 400);
   assert.equal((await post(base, '/deck/edit/slide/face', { slides: [], face: 'hide' })).status, 400);
+  await post(base, '/deck/edit/slide/face', { slides: [1], face: 'corner 2:hide 4:full' });
+  assert.equal((await post(base, '/deck/edit/slide/face', { slides: [1], atBeat: 2, face: 'overlay 0.75' })).status, 200);
+  assert.match(readFileSync(deck, 'utf8'), /data-face="corner 2:overlay 0\.75 4:full"/);
+  assert.equal((await post(base, '/deck/edit/slide/face', { slides: [1], atBeat: 0, face: 'full' })).status, 400);
   assert.equal((await post(base, '/deck/edit/slide/face', { slides: [2], face: '"><script>' })).status, 400);
 });
 

@@ -94,3 +94,16 @@ export function faceValue({ kind, zoom = 1, at, explicitZoom = false } = {}) {
   const name = Object.keys(FACE_CORNERS).find((k) => FACE_CORNERS[k] === at);
   return z === 1 && !explicitZoom ? name ?? '' : `${name ?? 'corner'} ${z}`;
 }
+
+/** Change one beat's placement without flattening later authored changes. */
+export function placeFaceAtBeat(attr, beat, value) {
+  const { rules, bad } = parseFaceLayout(attr);
+  if (bad.length) throw new Error('Review the unrecognised slide placement before changing it.');
+  const other = rules.filter((r) => r.from !== beat);
+  const values = other.map((rule) => ({
+    from: rule.from, value: faceValue({ ...rule, explicitZoom: rule.zoom != null }) || 'corner',
+  }));
+  if (beat !== 1 || value) values.push({ from: beat, value: value || 'corner' });
+  return values.sort((a, b) => a.from - b.from)
+    .map((r) => (r.from === 1 ? '' : r.from + ':') + r.value).join(' ');
+}

@@ -391,6 +391,7 @@ export const DECK_SETTINGS = {
       && (v.position === undefined || LOGO_POSITIONS.includes(v.position)),
     dflt: undefined,
   },
+  'narration.character.svg': { ok: (v) => typeof v === 'string' && (v === '' || /^#[A-Za-z_][\w-]{0,127}$/.test(v)), dflt: '' },
   'narration.character.position': { ok: (v) => ['br', 'bl', 'tl', 'tr'].includes(v), dflt: 'br' },
   'narration.slidePause': { ok: pause, dflt: 1 },
   'narration.beatPause': { ok: pause, dflt: 0.5 },

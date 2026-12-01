@@ -2405,6 +2405,41 @@
 .decklight-narr .narr-back { position: sticky; top: -14px; z-index: 1; background: #16181d; box-shadow: 0 1px 0 rgba(255, 255, 255, .12); }
 .decklight-narr .narr-row.narr-back.narr-sel { background: #3a3c41; }  /* opaque: rows scroll under it */
 .decklight-narr .narr-row { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.decklight-narr-workspace .nw-head, .decklight-narr-workspace .nw-location,
+.decklight-narr-workspace nav, .decklight-narr-workspace h3 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.decklight-narr-workspace .nw-head, .decklight-narr-workspace h3 { justify-content: space-between; }
+.decklight-narr-workspace .nw-location { justify-content: center; margin: 8px 0; }
+.decklight-narr-workspace .nw-location span { flex: 1; text-align: center; min-width: 0; color: #bfc5ce; }
+.decklight-narr-workspace .nw-location strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fff; }
+.decklight-narr-workspace input[type=range] { width: 100%; accent-color: #93d6c6; }
+.decklight-narr-workspace .nw-body input[type=number] { width: 5em; margin-left: auto; }
+.decklight-narr-workspace .nw-drift { color: #f3cb8b; }
+.decklight-narr-workspace nav { border-bottom: 1px solid #444850; margin-bottom: 12px; padding-bottom: 8px; }
+.decklight-narr-workspace nav button { flex: 1; }
+.decklight-narr-workspace :is(nav,.nw-location,.nw-body,.nw-player) button,
+.decklight-mic .nw-review button {
+  font: inherit; color: inherit; background: #292c32; border: 1px solid #454951; border-radius: 6px; padding: 5px 9px; cursor: pointer;
+}
+.decklight-narr-workspace nav [aria-pressed=true] { background: #e8eaee; color: #16181d; }
+.decklight-narr-workspace button:disabled { opacity: .55; cursor: default; }
+.decklight-narr-workspace .nw-body section, .decklight-narr-workspace .nw-player {
+  padding: 9px 0; border-top: 1px solid #454951;
+}
+.decklight-narr-workspace h3 { font: 600 14px/1.5 system-ui,sans-serif; margin: 0 0 8px; }
+.decklight-narr-workspace h3 small { font-size: 12px; font-weight: 400; color: #bdc5cc; }
+.decklight-narr-workspace .nw-body label, .decklight-narr-workspace .nw-player label { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.decklight-narr-workspace :is(select,input[type=number],textarea) { font: inherit; color: inherit; background: #22252a; border: 1px solid #51565e; border-radius: 4px; padding: 4px; max-width: 100%; }
+.decklight-narr-workspace select { min-width: 0; flex: 1; }
+.decklight-narr-workspace :is(textarea,audio), .decklight-mic .nw-review audio { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; }
+.decklight-narr-workspace .nw-body button, .decklight-narr-workspace .nw-player button { margin: 3px 4px 3px 0; }
+.decklight.editing-narration > .decklight-character.face-full.mode-video {
+  inset: var(--nw-top) auto auto var(--nw-left); width: var(--nw-width); height: var(--nw-height);
+}
+.decklight.editing-narration > .decklight-character.face-full:not(.mode-video) {
+  inset: calc(var(--nw-top) + var(--nw-height) / 2) auto auto calc(var(--nw-left) + var(--nw-width) / 2);
+  margin: 0; translate: -50% -50%; width: min(calc(var(--character-solo-size, min(var(--nw-height) * .74, var(--nw-width) * .74)) * var(--face-zoom, 1)), var(--nw-height), var(--nw-width));
+  height: auto; aspect-ratio: 1;
+}
 .decklight-narr .narr-group { margin: 10px 12px 2px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .12); font-size: .68em; letter-spacing: .14em; text-transform: uppercase; opacity: .55; }
 .decklight-narr .narr-group:first-of-type { border-top: none; padding-top: 0; }
 /* the Writing picker (writing.js): the tools in their groups, then the scopes */

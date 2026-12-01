@@ -177,18 +177,44 @@ const DECK = `<!doctype html>
   }
   (async () => {
     try {
+      if (params.has('reviewtake')) {
+        deck.goto(2, 0);
+        press('v');
+        const find = (label) => [...document.querySelectorAll('.nw-body button, .nw-review button')].find((b) => b.textContent === label);
+        await until(() => find('Manage recording…'));
+        find('Record myself…').click();
+        if (!await until(() => card()?.querySelector('.rec-folder input')?.value === 'takes')) throw Error('review opened the wrong folder: ' + card()?.textContent);
+        card().querySelector('.rec-start').click();
+        const read = async (ms) => {
+          await until(() => phase() === 'rec');
+          await wait(ms);
+          press('ArrowRight');
+          return until(() => find('Keep take'));
+        };
+        const before = async () => new Uint8Array(await (await fetch('takes/slide-02.wav', { cache: 'no-store' })).arrayBuffer());
+        const original = await before();
+        await read(400);
+        r.review = !!document.querySelector('.nw-review audio[controls]');
+        find('Try again').click();
+        const keep = await read(1400);
+        const still = await before();
+        r.untouched = original.length === still.length && original.every((v, i) => v === still[i]);
+        keep.click();
+        r.returned = !!(await until(() => find('Record myself…'))) && deck.state.slide === 2;
+        throw 'introonly';
+      }
       // ?vpanel: no recording — open V and read what it says about the track
       if (params.has('vpanel')) {
         await wait(1500);   // the probe, then the track list the panel asks for
         press('v');
         // #919 and its redesign: no banner — the voice's row says it on its
         // own line, beside the named button that fixes it
-        const warn = await until(() => document.querySelector('.decklight-narr .narr-voice .narr-sub-warn'), 6000);
+        const warn = await until(() => document.querySelector('.decklight-narr .nw-drift'), 6000);
         r.vWarn = warn?.textContent ?? null;
-        r.vFix = warn?.closest('.narr-voice')?.querySelector('.narr-act')?.textContent ?? null;
+        r.vFix = warn?.nextElementSibling?.textContent ?? null;
         r.vRows = [...document.querySelectorAll('.decklight-narr .narr-row')].map((n) => n.textContent).join(' | ');
         r.vBanner = !!document.querySelector('.decklight-narr .narr-warn');
-        warn?.closest('.narr-voice')?.querySelector('.narr-manage')?.click();
+        [...document.querySelectorAll('.nw-body button')].find((b) => b.textContent === 'Manage recording…')?.click();
         await wait(50);
         r.vCard = document.querySelector('.decklight-narr .narr-card')?.textContent ?? null;
         throw 'introonly';
@@ -507,7 +533,7 @@ async function run(mic, dir, via = 'keys', extra = '') {
   report = null;
   const profile = path.join(tmp, `profile-${++runs}`);
   mkdirSync(profile, { recursive: true });
-  const url = `${deckBase}/deck.html?${extra.includes('vpanel') ? '' : 'record&'}mic=${mic}${dir ? `&dir=${dir}` : ''}&via=${via}${extra}`
+  const url = `${deckBase}/deck.html?${/vpanel|reviewtake/.test(extra) ? '' : 'record&'}mic=${mic}${dir ? `&dir=${dir}` : ''}&via=${via}${extra}`
     + `&results=${encodeURIComponent(resultsUrl)}`;
   // --autoplay-policy: the deck's own audio elements are not what is under
   // test, and a blocked one would toast over the recorder. A throwaway
@@ -827,6 +853,12 @@ check('drift', /slide 1 out of date/.test(moved.vWarn ?? '') && moved.vFix === '
   && /read those beats again/.test(moved.vCard ?? '') && !/decklight narrate/.test(moved.vCard ?? '')
   && steady.vWarn === null,
 `V says: "${moved.vWarn}" [${moved.vFix}] · card "${moved.vCard}" · put back, says nothing=${steady.vWarn === null}`);
+
+const originalTake = readFileSync(path.join(outDir, 'slide-02.wav'));
+const review = await run('tone', '', 'keys', '&cfg=takes&reviewtake&countdown=0');
+check('workspace review', review.review && review.untouched && review.returned
+  && !readFileSync(path.join(outDir, 'slide-02.wav')).equals(originalTake),
+  JSON.stringify(review));
 
 // ── the words, edited mid-take ───────────────────────────────────────────
 // E on slide 1's beat two: the box holds that beat's words, Enter writes them
