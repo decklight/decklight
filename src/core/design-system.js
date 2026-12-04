@@ -75,6 +75,7 @@ export function pageDesignSystems(doc = document) {
     }
     out.set(name, {
       name, version: info?.version ?? '', title: info?.title ?? name,
+      character: info?.character,
       palette: Array.isArray(info?.palette) ? info.palette : [],
       // a palette of scales and the themes drawn from it (SPEC BRAND_PALETTE)
       scales: info?.scales === true,
@@ -150,11 +151,15 @@ export function setupSlideTemplates(sections, { systems = pageDesignSystems(), w
   const missing = [];
   for (const sec of sections) {
     const value = sec.getAttribute('data-template');
-    if (!isTemplateRef(value)) continue;
+    if (!isTemplateRef(value)) {
+      sec.removeAttribute('data-ds-face');
+      continue;
+    }
     const ref = parseTemplateRef(value);
     const sys = ref ? systems.get(ref.system) : null;
     const tpl = sys?.templates.get(ref.template);
     if (!tpl) {
+      sec.removeAttribute('data-ds-face');
       // the content renders plainly where it was written — nothing is lost
       const reason = !ref ? `"${value}" is not a slide template (name/template)`
         : !sys ? `design system "${ref.system}" is not available on this page`
@@ -163,6 +168,8 @@ export function setupSlideTemplates(sections, { systems = pageDesignSystems(), w
       missing.push({ sec, reason });
       continue;
     }
+    if (tpl.hasAttribute('data-face')) sec.setAttribute('data-ds-face', tpl.getAttribute('data-face'));
+    else sec.removeAttribute('data-ds-face');
     const key = `${ref.template}@${sys.version}`;
     if (stillExpanded(sec, key)) continue;
     sec.removeAttribute('data-ds-missing');

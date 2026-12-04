@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { have } from './helpers.mjs';
 import { parseFaceLayout, faceLayout, faceValue, placeFaceAtBeat, FACE_CORNER } from '../tools/face-layout.mjs';
+import { characterSettings, chooseFace } from '../src/core/face-placement.js';
 import { wavSeconds, faceClipArgs, faceJoinArgs, writeFaceClip, joinFaceClips } from '../tools/face-clip.mjs';
 import { extractFaces, faceFor, segmentArgs, FACE_CORNER_PX } from '../tools/video.mjs';
 import { recorderManifest } from '../tools/narration-manifest.mjs';
@@ -78,6 +79,28 @@ test('saving one placement preserves the other beats and their zoom inheritance'
   assert.equal(placeFaceAtBeat(prior, 2, ''), 'corner 1 2:corner 3:overlay 0.75 5:top-right');
   assert.equal(placeFaceAtBeat(prior, 1, ''), '3:overlay 0.75 5:top-right');
   assert.throws(() => placeFaceAtBeat('unknown', 1, 'full'), /unrecognised/);
+});
+
+test('character defaults cascade by field and auto tries full size before shrinking or hiding', () => {
+  const settings = characterSettings([{ size: 132, corner: 'bottom-left', ringColor: 'var(--brand-ring)' },
+    { size: 180, position: 'auto', minSize: 90, margin: 20, cornerOrder: ['top-right', 'top-left'], shape: 'square' }]);
+  assert.equal(settings.ringColor, 'var(--brand-ring)');
+  assert.equal(settings.size, 180);
+  assert.equal(settings.position, 'auto');
+  assert.equal(characterSettings([]).size, 220);
+  assert.equal(characterSettings([{ position: 'auto' }, { corner: 'tl' }]).position, 'tl');
+  const box = (left, top, right, bottom) => ({ left, top, right, bottom, what: 'a diagram' });
+  assert.equal(chooseFace([], settings).at, 'tr');
+  const left = chooseFace([box(1100, 0, 1280, 200)], settings);
+  assert.equal(left.at, 'tl');
+  assert.equal(chooseFace([], settings, left).at, 'tl');
+  const narrow = chooseFace([box(140, 0, 1140, 200)], settings);
+  assert.equal(narrow.size, 120);
+  assert.equal(chooseFace([box(0, 0, 1280, 720)], settings).kind, 'hide');
+  assert.equal(faceLayout('3:full', 1, 1, 'auto').kind, 'auto');
+  assert.equal(faceLayout('auto 3:full', 3).kind, 'full');
+  assert.equal(faceValue(faceLayout('bottom-left 132px')), 'bottom-left 132px');
+  assert.equal(placeFaceAtBeat('auto 4:hide', 2, 'bottom-left 132px'), 'auto 2:bottom-left 132px 4:hide');
 });
 
 // ── the clips ───────────────────────────────────────────────────────────────

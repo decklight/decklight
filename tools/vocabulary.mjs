@@ -162,7 +162,7 @@ export const ENGINE_ATTRIBUTES = [
   'data-design-system', 'data-design-system-meta', 'data-design-system-palette', 'data-design-system-templates',
   'data-design-system-theme', 'data-design-system-version', 'data-display-fill', 'data-dl-unsaved', 'data-dl-write-glyph', 'data-dock',
   'data-draw-marker-end', 'data-draw-marker-start', 'data-draw-masked', 'data-draw-orig', 'data-ds-expanded',
-  'data-ds-injected', 'data-ds-missing', 'data-ds-required-empty', 'data-eyelid', 'data-filmed', 'data-fit-scale',
+  'data-ds-face', 'data-face-warning', 'data-ds-injected', 'data-ds-missing', 'data-ds-required-empty', 'data-eyelid', 'data-filmed', 'data-fit-scale',
   'data-font', 'data-font-meta', 'data-font-preview', 'data-font-version', 'data-generated', 'data-go', 'data-how',
   'data-href', 'data-i', 'data-idle', 'data-invisible', 'data-invisible-more', 'data-key', 'data-link', 'data-markdown', 'data-markdown-removed', 'data-mouth',
   'data-n', 'data-nest-fill', 'data-noise', 'data-off', 'data-off-fix', 'data-off-undo', 'data-overflow',

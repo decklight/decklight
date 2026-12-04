@@ -163,7 +163,7 @@ function keyVideo(video, key, settings) {
   video.style.filter = `url(#${id})`;
 }
 
-export function createCharacter({ root, config, debugLog, toast, faceOf = () => null,
+export function createCharacter({ root, config, debugLog, toast, faceOf = () => null, placement, currentBeat = () => ({}),
   filmedSettingsFor = async () => null, showFilmed = () => true, onModeChange = () => {} }) {
   const cfg = config.narration?.character ?? {};
   // Same origin by convention (#520), like the voice bridge: `open` proxies
@@ -174,7 +174,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   const FALLBACK = cfg.fallback ?? 'voice';
   const storeKey = 'decklight-character:' + location.pathname;
 
-  let mode = cfg.mode ?? 'off';           // 'off' | 'viseme' | 'video'
+  let mode = cfg.mode ?? (placement?.systemCharacter ? 'viseme' : 'off');           // 'off' | 'viseme' | 'video'
   let beforeCamera = null;
   let filmedZoom = 1;
   let engine = cfg.engine ?? 'wav2lip';   // video-mode synth engine
@@ -232,30 +232,48 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   let face = FACE_CORNER;
   let facePreview = null;
   let playbackFootage = null;
-  function placeOverlay(overlay, at) {
+  const layout = (slide, beat, zoom = 1) => placement?.resolve(slide, beat, zoom) ?? faceLayout(faceOf(slide), beat, zoom);
+  function resolvedPreview(at) {
+    if (at?.kind !== 'auto' || !placement) return at;
+    const { slide, step } = currentBeat();
+    return { ...at, ...placement.resolve(slide, step + 1, at.zoom, at) };
+  }
+  function placeOverlay(overlay, at, slide = currentBeat().slide) {
     if (!overlay) return;
     overlay.classList.toggle('face-full', at.kind === 'full' || at.kind === 'overlay');
     overlay.classList.toggle('face-overlay', at.kind === 'overlay');
     overlay.classList.toggle('face-hide', at.kind === 'hide');
     overlay.style.setProperty('--face-zoom', String(at.zoom));
     overlay.classList.toggle('face-small', at.zoom < 1);
-    const pos = at.kind === 'corner' && at.at ? at.at : (config.narration?.character?.position ?? 'br');
+    const settings = placement?.settings(slide) ?? cfg;
+    const pos = at.at ?? (settings.position === 'auto' ? settings.order?.[0] : settings.position) ?? 'br';
+    const px = (value) => Number.isFinite(value) ? value + 'px' : '';
+    overlay.style.setProperty('--character-size', px(at.size ?? settings.size));
+    overlay.style.setProperty('--character-margin', px(settings.margin));
+    overlay.style.setProperty('--character-radius', ({ square: '0px', rounded: '15%', circle: '50%' })[settings.shape] ?? '');
+    overlay.style.setProperty('--character-ring', settings.ringColor ?? '');
+    overlay.style.setProperty('--character-ring-width', px(settings.ringWidth));
+    overlay.style.setProperty('--character-background', settings.background ?? '');
+    overlay.style.setProperty('--character-shadow', settings.shadow ?? '');
+    overlay.classList.toggle('face-styled', !!(settings.shape || settings.ringColor || settings.ringWidth || settings.background || settings.shadow));
+    overlay.classList.toggle('face-auto', !!at.auto);
     for (const p of ['br', 'bl', 'tr', 'tl']) overlay.classList.toggle(`pos-${p}`, p === pos);
   }
   function applyFace() {
     const on = mode !== 'off' && !!el?.classList.contains('show') && !(solo && mode !== 'video');
-    const at = on ? (facePreview ?? face) : FACE_CORNER;
+    const at = on ? (resolvedPreview(facePreview) ?? face) : FACE_CORNER;
     placeOverlay(el, at);
     root.classList.toggle('decklight-face-full', at.kind === 'full');
   }
   function setFace(next) {
-    if (next.kind === face.kind && next.zoom === face.zoom && next.at === face.at) return;
+    const changed = next.kind !== face.kind || next.zoom !== face.zoom || next.at !== face.at || next.size !== face.size || next.auto !== face.auto;
     face = next;
+    // Two slides can use the same corner and supply different frame styles.
     applyFace();
-    debugLog('lipsync', `face ${face.kind}${face.kind === 'full' && face.zoom !== 1 ? ` ×${face.zoom}` : ''}`);
+    if (changed) debugLog('lipsync', `face ${face.kind}${face.kind === 'full' && face.zoom !== 1 ? ` ×${face.zoom}` : ''}`);
   }
   function placeAt(slide, beat) {
-    setFace(faceLayout(faceOf(slide), beat, filmedZoom));
+    setFace(layout(slide, beat, filmedZoom));
   }
   function warnOnce() {
     if (warned) return;
@@ -345,6 +363,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   let writeOverlay;
   let previewVideo = null;
   function showWritePreview(kind, at, clip = null, key = null) {
+    at = resolvedPreview(at);
     root.classList.toggle('decklight-face-preview-full', !!kind && at.kind === 'full');
     if (previewVideo && (!clip || at?.kind === 'hide')) {
       cropVideo(previewVideo, null);
@@ -401,18 +420,25 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   }
 
   // PDF and PowerPoint have one fully built picture per slide. Give each
-  // full-screen slide its own resting narrator, inside its print page.
+  // slide its own resting narrator, inside its print page.
   async function printFace(section, slide, beat, track) {
-    if (!section.hasAttribute('data-face')) return;
-    const at = faceLayout(section.getAttribute('data-face'), beat);
-    if (at.kind !== 'full' && at.kind !== 'overlay') return;
     const filmed = track?.dir ? await filmedSettingsFor(track, slide) : null;
     const camera = filmed && showFilmed();
+    // Only the content measurements depend on font metrics. A full-screen
+    // drawing is part of the print page as soon as the deck is ready.
+    const rule = faceLayout(placement?.attribute(section) ?? section.getAttribute('data-face'), beat);
+    if (placement && rule.kind !== 'full' && rule.kind !== 'overlay' && document.fonts.status === 'loading') await document.fonts.ready;
+    const at = placement ? layout(slide, beat, filmed?.faceZoom) : faceLayout(section.getAttribute('data-face'), beat);
+    if (placement && (camera || mode !== 'off') && !solo) {
+      const warning = placement.warning(slide, !!camera || mode === 'video');
+      if (warning) section.dataset.faceWarning = warning;
+    }
+    if (at.kind === 'hide') return;
     if (!camera && (mode === 'off' || (mode === 'viseme' && solo) || (filmed && mode === 'video'))) return;
     const overlay = document.createElement('div');
     overlay.className = 'decklight-character decklight-face-still show';
     overlay.setAttribute('aria-hidden', 'true');
-    placeOverlay(overlay, at);
+    placeOverlay(overlay, at, slide);
     const showStillFrame = () => {
       if (at.kind === 'full') section.classList.add('decklight-face-page');
       section.append(overlay);
@@ -673,7 +699,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     if (mode === 'off') return;
     show();
     currentKey = key;
-    setFace(at?.slide ? faceLayout(faceOf(at.slide), at.beat ?? 1) : FACE_CORNER);
+    setFace(at?.slide ? layout(at.slide, at.beat ?? 1) : FACE_CORNER);
     if (videoEl) delete videoEl.dataset.filmed;
     if (videoEl) keyVideo(videoEl, null);
     if (mode === 'viseme') {
@@ -930,7 +956,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       }
       applyFace();
     },
-    placeAt, showWritePreview, printFace, setMode, setSolo, prefetchSentence, beginSentence, beginSlide, prefetchFiles,
+    placement, placeOverlay, placeAt, showWritePreview, printFace, setMode, setSolo, prefetchSentence, beginSentence, beginSlide, prefetchFiles,
     attachAudio, stop, probe, ensureTimeline, capture, keyVideo,
   };
 }

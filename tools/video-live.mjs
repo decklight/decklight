@@ -71,17 +71,19 @@ async function playTalk(beats, fps, fault) {
         video.pause();
         deck.character.keyVideo(video, null);
       }
-      overlay?.remove();
+      if (!beat.face) { overlay?.remove(); overlay = null; }
       root.classList.remove('decklight-face-full');
       video = null;
       if (beat.face) {
-        overlay = document.createElement('div');
+        overlay ??= document.createElement('div');
         const full = beat.face.kind === 'full';
-        overlay.className = 'decklight-character show mode-video pos-' + (beat.face.at ?? 'br');
+        overlay.classList.add('decklight-character', 'show', 'mode-video');
+        if (!deck.character.placeOverlay) overlay.className = 'decklight-character show mode-video pos-' + (beat.face.at ?? 'br');
         overlay.classList.toggle('face-full', full || beat.face.kind === 'overlay');
         overlay.classList.toggle('face-overlay', beat.face.kind === 'overlay');
         overlay.classList.toggle('face-small', beat.face.zoom < 1);
         overlay.style.setProperty('--face-zoom', beat.face.zoom);
+        deck.character.placeOverlay?.(overlay, beat.face);
         root.classList.toggle('decklight-face-full', full);
         const face = video = clip;
         face.className = 'live';
@@ -91,8 +93,8 @@ async function playTalk(beats, fps, fault) {
           face.addEventListener(type, () => note('slide ' + beat.slide + ' face video: ' + type
             + (type === 'error' && face.error ? ' (' + (face.error.message || 'code ' + face.error.code) + ')' : '')));
         }
-        overlay.append(face);
-        root.append(overlay);
+        overlay.replaceChildren(face);
+        if (!overlay.isConnected) root.append(overlay);
         if (elapsed > 0) face.currentTime = elapsed;
         face.play().catch(() => {});
       }
@@ -209,7 +211,7 @@ export async function captureLive({ plan, chrome, url, settings, work, exec, sig
     const input = beat.audio ? ['-i', beat.audio, '-af', 'apad'] : ['-f', 'lavfi', '-i', 'anullsrc'];
     await exec('ffmpeg', ['-y', ...input, ...fmt, '-t', String(beat.duration), file]);
     audioFiles.push(file);
-    const face = beat.face && { kind: beat.face.kind, at: beat.face.at, zoom: beat.face.zoom, key: beat.face.key,
+    const face = beat.face && { kind: beat.face.kind, at: beat.face.at, size: beat.face.size, auto: beat.face.auto, zoom: beat.face.zoom, key: beat.face.key,
       faceCrop: beat.face.faceCrop, faceSpill: beat.face.faceSpill, url: '/decklight-live/face-' + i + '.mp4' };
     if (face) media.set(face.url, beat.face.clip);
     const poses = beat.poses.map(({ character, placement, audioOffset, force }) => ({ character, placement, audioOffset, force }));

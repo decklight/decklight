@@ -3391,6 +3391,8 @@ export function init(userConfig = {}) {
     // a thumbnail of the slide (#490). A var, not a second copy of this maths.
     // The FIT scale, not the zoomed one: the chrome never zooms.
     root.style.setProperty('--stage-scale', String(s));
+    root.style.setProperty('--face-stage-width', parseFloat(stage.style.width) * s + 'px');
+    root.style.setProperty('--face-stage-height', parseFloat(stage.style.height) * s + 'px');
     if (root.classList.contains('editing-narration')) {
       const w = parseFloat(stage.style.width) * s, h = parseFloat(stage.style.height) * s;
       root.style.setProperty('--nw-left', (dl + (availW - w) / 2) + 'px');
@@ -4344,19 +4346,13 @@ export function init(userConfig = {}) {
 
   instance.saveGeneratedTheme = (name) => saveGeneratedTheme(name); // ⌃⇧T; name skips the prompt
 
-  if (printMode || params.get('capture') === 'print') {
+  async function printFaces(page) {
     const track = narration.status().track ?? narrationTracks(config.narration)[0];
-    const page = !printMode && /^#\/(\d+)\//.exec(location.hash);
-    // A PowerPoint capture photographs one slide. A PDF prints the whole deck.
-    const printFaces = async () => {
-      for (const [i, section] of instance._sections.entries()) {
-        if (!page || Number(page[1]) === i + 1) {
-          const ready = character.printFace(section, i + 1, instance._records[i].groups.length + 1, track);
-          if (track?.dir) await ready;
-        }
-      }
-    };
-    void printFaces();
+    for (const [i, section] of instance._sections.entries()) {
+      if (page && page !== i + 1) continue;
+      const ready = character.printFace(section, i + 1, instance._records[i].groups.length + 1, track);
+      if (track?.dir) await ready;
+    }
   }
 
   if (printMode) {
@@ -4382,6 +4378,7 @@ export function init(userConfig = {}) {
     // and are left alone. After the handout wrap: moving a section restarts its
     // animations.
     finishAuthorAnimations(stage);
+    void printFaces();
     // All slides are visible in print — audit the whole deck for clipping.
     // (`decklight pdf` reads these attributes back out of this very render, so
     // this is the one that must not depend on another frame ever arriving.)
@@ -4408,6 +4405,17 @@ export function init(userConfig = {}) {
     if (i !== target.slide - 1) applyBuildState(instance._records[i], 0);
   });
   instance.goto(target.slide, target.step, { force: true });
+  if (params.get('capture') === 'print') void printFaces(target.slide);
+  if (params.has('face-frame')) {
+    // Exact draws the moving camera pixels over the browser-painted frame.
+    try {
+      const { at, size } = JSON.parse(params.get('face-frame'));
+      const frame = document.createElement('div');
+      frame.className = 'decklight-character show mode-video';
+      character.placeOverlay(frame, { kind: 'corner', zoom: 1, at, size });
+      root.append(frame);
+    } catch { /* ignore an invalid capture URL */ }
+  }
   if (params.get('capture') === 'face-background') {
     root.classList.add('decklight-face-background');
   } else if (params.get('capture') === 'face-layer') {

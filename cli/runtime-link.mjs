@@ -392,7 +392,7 @@ export const DECK_SETTINGS = {
     dflt: undefined,
   },
   'narration.character.svg': { ok: (v) => typeof v === 'string' && (v === '' || /^#[A-Za-z_][\w-]{0,127}$/.test(v)), dflt: '' },
-  'narration.character.position': { ok: (v) => ['br', 'bl', 'tl', 'tr'].includes(v), dflt: 'br' },
+  'narration.character.position': { ok: (v) => ['br', 'bl', 'tl', 'tr', 'auto'].includes(v), dflt: 'br' },
   'narration.slidePause': { ok: pause, dflt: 1 },
   'narration.beatPause': { ok: pause, dflt: 0.5 },
   'narration.sentencePause': { ok: pause, dflt: 0.25 },
@@ -412,7 +412,14 @@ export function setDeckConfig(html, set) {
     if (!rule) throw new Error(`not a deck setting this server writes: ${String(key).slice(0, 40)}`);
     if (v !== null && !rule.ok(v)) throw new Error(`not a value ${key} takes: ${JSON.stringify(v)?.slice(0, 60)}`);
   }
-  const off = (key, v) => v === null || JSON.stringify(v) === JSON.stringify(DECK_SETTINGS[key].dflt);
+  const off = (key, v) => {
+    if (v === null) return true;
+    if (key === 'narration.character.position' && v === 'br') {
+      // Removing br would reveal the system's corner again on the next load.
+      if (configBlock(html)?.config?.designSystems?.length || /<script\b[^>]*\bdata-design-system-meta=/i.test(html)) return false;
+    }
+    return JSON.stringify(v) === JSON.stringify(DECK_SETTINGS[key].dflt);
+  };
   return withDeckConfigText(html, (text) => {
     let next = text;
     for (const [key, value] of Object.entries(set)) {

@@ -19,6 +19,7 @@ import { createFilmRecorder, cameraUnavailable, refusal as cameraRefusal } from 
 import { createFaceCam, hasCamera } from './facecam.js';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
 import { CROP_EDGES, NO_CROP, validFaceCrop, sampleFaceKey, SAMPLE_WIDTH, SAMPLE_HEIGHT, NO_SCREEN } from '../../tools/face-key.mjs';
+import { createFacePlacement, faceAttribute } from './face-placement.js';
 import { faceLayout, faceValue, parseFaceLayout, placeFaceAtBeat, validFaceZoom, FACE_CORNERS, FACE_ZOOM_MIN, FACE_ZOOM_MAX } from '../../tools/face-layout.mjs';
 import { createDock } from './dock.js';
 import { workspaceButton, workspaceChoice, workspaceGroup, workspaceHeader, workspaceSegments, workspaceSelect } from './narration-workspace.js';
@@ -932,7 +933,9 @@ export function createNarration({
   // slide-NN sidecar files. Chosen in the V panel (who is on screen).
   const showFaceKey = 'decklight-show-my-face';
   let showMyFace = readPref(showFaceKey) !== 'off';
+  const placement = createFacePlacement(instance, config);
   const character = createCharacter({
+    placement, currentBeat: () => instance.state,
     showFilmed: () => showMyFace,
     root, config, debugLog, toast, onModeChange: refreshWritePreview,
     async filmedSettingsFor(track, slide) {
@@ -942,8 +945,6 @@ export function createNarration({
       const m = await loadManifest(track.dir + '/manifest.json').catch(() => null);
       return m?.slides?.[slide - 1]?.face === true ? m : null;
     },
-    // where a filmed face shows, slide by slide and beat by beat (FACE_LAYOUT)
-    faceOf: (sl) => instance._sections?.[sl - 1]?.getAttribute('data-face') ?? null,
   });
   // Make my portrait (V → Who is on screen): a few seconds from the camera become the
   // talking head's portrait, prepared and kept by the lip-sync bridge.
@@ -2413,7 +2414,7 @@ export function createNarration({
   function whereSaid() {
     if (character.solo) return 'fills the screen on every slide';
     const sl = instance.state.slide;
-    const at = faceLayout(instance._sections?.[sl - 1]?.getAttribute('data-face') ?? null, 1);
+    const at = placement.resolve(sl, instance.state.step + 1);
     return `slide ${sl}: ${at.kind === 'hide' ? 'hidden' : at.kind === 'overlay' ? 'over the slide' : at.kind === 'full' ? `full screen${at.zoom !== 1 ? ` at ${at.zoom}×` : ''}`
       : `in the ${cornerSaid(at.at ?? deckCorner())} corner`}`;
   }
@@ -3030,8 +3031,7 @@ export function createNarration({
     const { slide, step } = instance.state;
     const filmed = showMyFace && currentFaceTrack()?.faces?.includes(slide);
     const kind = filmed ? 'filmed' : character.mode === 'viseme' ? 'viseme' : null;
-    const attr = instance._sections?.[slide - 1]?.getAttribute('data-face');
-    let at = faceLayout(attr, step + 1, kind === 'filmed' ? currentFaceTrack()?.faceZoom : 1);
+    let at = placement.resolve(slide, step + 1, kind === 'filmed' ? currentFaceTrack()?.faceZoom : 1);
     if (narrFace?.slide === slide) {
       if (narrFace.scope === 'slide') at = narrFace;
       else if (at.kind === 'corner' && !at.at) at = { ...at, at: narrFace.at };
@@ -3056,8 +3056,8 @@ export function createNarration({
 
   const CORNER_ORDER = ['tl', 'tr', 'bl', 'br'];
   const deckCorner = () => {
-    const at = config.narration?.character?.position;
-    return CORNER_ORDER.includes(at) ? at : 'br';
+    const cfg = placement.settings();
+    return cfg.position === 'auto' ? cfg.order[0] : cfg.position;
   };
   const cornerSaid = (at) => Object.keys(FACE_CORNERS).find((k) => FACE_CORNERS[k] === at).replace('-', ' ');
   function cropControls(card, initial, onCrop) {
@@ -3089,15 +3089,15 @@ export function createNarration({
   }
   function openFacePlacement(from = 'tracks', scope = 'slide', track = null) {
     const slide = instance.state.slide;
-    const attr = scope === 'slide' ? instance._sections?.[slide - 1]?.getAttribute('data-face') : null;
+    const attr = scope === 'slide' ? faceAttribute(instance._sections?.[slide - 1]) : null;
     const beat = instance.state.step + 1;
-    const placement = faceLayout(attr, beat, knownOf(track)?.faceZoom);
+    const initial = faceLayout(attr, beat, knownOf(track)?.faceZoom, placement.settings().position === 'auto' ? 'auto' : 'corner');
     const rule = parseFaceLayout(attr).rules.filter((r) => r.from <= beat).at(-1);
     narrFace = {
-      ...placement, from, scope, slide, track, beat,
+      ...initial, from, scope, slide, track, beat,
       faceKey: knownOf(track)?.faceKey ?? null, cornerZoom: knownOf(track)?.faceZoom ?? 1,
       faceCrop: knownOf(track)?.faceCrop ?? NO_CROP, faceSpill: knownOf(track)?.faceSpill !== false,
-      explicitZoom: rule?.zoom != null, at: placement.at ?? deckCorner(),
+      explicitZoom: rule?.zoom != null, at: initial.at ?? deckCorner(),
       byBeat: parseFaceLayout(attr).rules.some((r) => r.from > 1),
     };
     if (workspaceTab) {
@@ -3130,7 +3130,7 @@ export function createNarration({
     if (editingWorkspace) renderNarr('face');
     const isDefault = draft.scope === 'deck';
     const path = isDefault ? '/deck/edit/config' : '/deck/edit/slide/face';
-    const corner = draft.at;
+    const corner = draft.kind === 'auto' ? 'auto' : draft.at;
     const payload = isDefault ? { set: { 'narration.character.position': corner } } : { slides, face, ...(atBeat ? { atBeat } : {}) };
     try {
       if (draft.track && (!editingWorkspace || !placement)) {
@@ -3661,6 +3661,19 @@ export function createNarration({
       setup, start);
   }
 
+  function autoChoice(container, draft) {
+    if (draft.kind !== 'auto') return;
+    const picked = placement.resolve(draft.slide, draft.beat, draft.zoom, draft);
+    const label = picked.kind === 'hide' ? 'Hidden' : cornerSaid(picked.at) + ' · ' + picked.size + 'px';
+    const note = document.createElement('p');
+    note.textContent = label + ' — ' + picked.reason;
+    container.append(note);
+    if (draft.scope === 'slide') container.append(workspaceButton('Use this placement', () =>
+      saveFace([draft.slide], faceValue(picked), true, draft.byBeat ? draft.beat : null),
+      editBase() == null ? 'Open the deck in write mode to save changes.' : ''));
+    return picked;
+  }
+
   function workspacePresenter(body, slide) {
     const t = workspaceCamera();
     const camera = !!t;
@@ -3757,19 +3770,20 @@ export function createNarration({
       narrFace.byBeat = step > 0;
       renderNarr('face');
     }));
-    const placements = [['corner', 'Corner'], ['overlay', 'Over the slide'], ['full', 'Only me'], ['hide', 'Hidden']];
+    const placements = [['auto', 'Auto'], ['corner', 'Corner'], ['overlay', 'Over the slide'], ['full', 'Only me'], ['hide', 'Hidden']];
     group.append(workspaceSegments('Layout', placements, draft.kind, (kind) => {
       draft.kind = kind;
       if (!draft.explicitZoom) draft.zoom = kind === 'corner' ? draft.cornerZoom : 1;
       renderNarr('face');
     }));
+    autoChoice(group, draft);
     if (['corner', 'overlay'].includes(draft.kind) && !disabled) {
       group.append(Object.assign(document.createElement('p'), { className: 'nw-hint',
         textContent: draft.kind === 'corner' ? 'Drag the presenter on the slide to another corner, or its handle to resize.' : 'Drag the handle on the slide to resize.' }));
     }
     if (draft.kind === 'corner') group.append(workspaceSelect('Corner', CORNER_ORDER.map((id) => [id, cornerSaid(id)]), draft.at,
       (at) => { draft.at = at; update(); }));
-    if (draft.kind !== 'hide') {
+    if (draft.kind !== 'hide' && draft.kind !== 'auto') {
       const label = document.createElement('label');
       const zoom = Object.assign(document.createElement('input'), { type: 'number', min: FACE_ZOOM_MIN, max: FACE_ZOOM_MAX, step: '0.05', value: draft.zoom });
       zoom.addEventListener('input', () => {
@@ -4330,9 +4344,10 @@ export function createNarration({
         });
         return button;
       };
+      const picked = autoChoice(card, draft);
       for (const at of CORNER_ORDER) {
         const corner = previewButton('', `narr-face-dot narr-face-at-${at}`,
-          draft.kind === 'corner' && draft.at === at, () => change({ kind: 'corner', at }));
+          (picked ?? draft).kind === 'corner' && (picked ?? draft).at === at, () => change({ kind: 'corner', at }));
         corner.setAttribute('aria-label', cornerSaid(at));
         sketch.appendChild(corner);
       }
@@ -4413,6 +4428,7 @@ export function createNarration({
       });
       const blocked = editBase() == null ? 'needs write mode — it writes the deck' : null;
       const save = (slides, face, placement = true) => () => (blocked ? toast(blocked, 4000) : saveFace(slides, face, placement));
+      narrRows.push({ text: 'Place automatically', cur: draft.kind === 'auto', commit: () => change({ kind: 'auto' }) });
       if (!isDefault) {
         const WHERE = `on slide ${slide}`;
         narrRows.push({ group: WHERE, text: 'In the corner', cur: draft.kind === 'corner', commit: () => change({ kind: 'corner' }) });
@@ -8143,6 +8159,7 @@ export function createNarration({
       rate: narrRate,
       captionsOn,
       track: narrSet,
+      filmedSlides: showMyFace ? knownOf(narrSet)?.faces ?? [] : [],
       live: !!narrSet?.live,
       voice: liveCfg.voice,
       tone: liveCfg.tone,

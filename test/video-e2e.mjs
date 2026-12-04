@@ -232,6 +232,24 @@ try {
       `${kind}: the blue sibling is hidden (${body})`);
   }
   console.log('video-e2e: OK — template title over drawn and filmed full-screen narrators');
+  // A template supplies auto. The red diagram occupies the preferred corner,
+  // so both video renderers must draw the 132px camera and its role-coloured
+  // ring at the other corner. Sample just inside and outside the footprint.
+  const dividerDeck = readFileSync(deck, 'utf8');
+  writeFileSync(deck, dividerDeck.replace('data-face="full" ', '')
+    .replace('data-template="divider">', 'data-template="divider" data-face="auto">')
+    .replace('data-design-system-meta="sample">{}</script>', 'data-design-system-meta="sample">{"character":{"size":132,"margin":28,"cornerOrder":["br","bl"],"shape":"square","ringWidth":12,"ringColor":"var(--frame-ring)"}}</script>')
+    .replace('--bg: black;', '--bg: black; --frame-ring: red;')
+    .replace('<p class="body">Body</p>', '<svg style="position:absolute;right:28px;bottom:28px;width:132px;height:132px"><rect width="132" height="132" fill="blue"/></svg>'));
+  for (const mode of ['exact', 'live']) {
+    const file = join(dir, 'auto-' + mode + '.mp4');
+    render(file, '--slides', '2', '--render', mode, '--quality', 'draft');
+    const inside = pixel(file, 32/1280, 564/720), ring = pixel(file, 160/1280, 620/720), outside = pixel(file, 180/1280, 620/720);
+    assert.ok(inside[1] > 200 && inside[0] < 40, `${mode}: square camera in bottom left (${inside})`);
+    assert.ok(ring[0] > 200 && ring[1] < 40, `${mode}: ring at the 132px boundary (${ring})`);
+    assert.ok(outside.every((v) => v < 50), `${mode}: beyond the medallion (${outside})`);
+  }
+  writeFileSync(deck, dividerDeck);
   // The same H.264 camera clip against a blue theme. The green screen
   // clears, the white presenter survives, and the animated red title stays above.
   const filmedDeck = readFileSync(deck, 'utf8').replace('--bg: black', '--bg: #1830df')

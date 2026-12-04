@@ -369,6 +369,7 @@ export function designSystemMeta(verdict) {
   const brand = verdict.summary?.brand ?? null;
   return {
     name: m.name, version: m.version, title: m.title,
+    ...(m.character ? { character: m.character } : {}),
     // a palette of scales (SPEC BRAND_PALETTE) is told as one entry per swatch, a colour's ten in a row
     palette: brand ? brand.palette : Array.isArray(m.palette) ? m.palette : [],
     ...(brand ? { scales: true, themes: brand.themes.map(({ name, title, mode, refs, roleValues }) => ({ name, title, mode, refs, ...(roleValues ? { roles: roleValues } : {}) })) } : {}),

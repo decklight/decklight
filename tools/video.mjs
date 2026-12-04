@@ -243,11 +243,11 @@ export const FACE_CORNER_PX = { size: 220, margin: 28 };
  * (slide-NN-KK.mp4 beside slide-NN-KK.wav), on a slide whose manifest entry
  * says it was filmed, placed as the slide's `data-face` says for that beat.
  */
-export function faceFor(p, { narration, faces, defaultCorner, exists = existsSync }) {
+export function faceFor(p, { narration, faces, defaultCorner, resolved, exists = existsSync }) {
   if (!p.audio || !narration?.slides?.[p.slide - 1]?.face) return null;
   const clip = join(narration.dir, p.audio.replace(/\.[^.]+$/, '.mp4'));
   if (!exists(clip)) return null;
-  const at = exportFaceLayout(p, faces, narration.faceZoom);
+  const at = exportFaceLayout(p, faces, narration.faceZoom, resolved);
   if (at.kind === 'hide') return null;
   const face = { clip, ...at };
   if (at.kind === 'corner' && !at.at && defaultCorner) face.at = defaultCorner;
@@ -257,9 +257,13 @@ export function faceFor(p, { narration, faces, defaultCorner, exists = existsSyn
   return face;
 }
 
-export function exportFaceLayout(p, faces, cornerZoom) {
-  const beat = Number(/^slide-\d+-(\d+)\./.exec(basename(p.audio ?? ''))?.[1] ?? 1);
-  return faceLayout(faces?.[p.slide - 1], beat, cornerZoom);
+export function exportFaceLayout(p, faces, cornerZoom, resolved) {
+  const segment = /^slide-\d+-(\d+)\./.exec(basename(p.audio ?? ''));
+  const beat = segment ? Number(segment[1]) : (p.step ?? 0) + 1;
+  const steps = resolved?.[p.slide - 1];
+  const choice = steps?.[Math.min(beat, steps.length) - 1];
+  const rule = faceLayout(faces?.[p.slide - 1], beat, cornerZoom);
+  return choice ? { ...choice, zoom: rule.zoom } : rule;
 }
 
 /** Per-slide hold seconds: data-video-hold="8" on the section, else the default. */
@@ -642,8 +646,8 @@ function faceSegmentArgs({ frame, frames, rest, audio, audioOffset = 0, duration
   const footageFilter = mask.length
     ? `format=gbrap,geq=r='${rgb[0]}':g='${rgb[1]}':b='${rgb[2]}':a='alpha(X,Y)*${mask.join('*')}':i=nearest,` : '';
   const full = face.kind === 'full' || face.kind === 'overlay';
-  const width = full ? w : FACE_CORNER_PX.size;
-  const height = full ? h : FACE_CORNER_PX.size;
+  const width = full ? w : face.frame?.diameter ?? FACE_CORNER_PX.size;
+  const height = full ? h : width;
   let graph = `[2:v]fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=increase,`
     + `${crop ? footageFilter : ''}crop=${width}:${height},setsar=1,${hold},${crop ? '' : footageFilter}format=yuva420p,`;
   if (face.zoom !== 1) {
@@ -663,10 +667,13 @@ function faceSegmentArgs({ frame, frames, rest, audio, audioOffset = 0, duration
   } else {
     const d = width;
     const m = FACE_CORNER_PX.margin;
-    graph += `geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lte(hypot(X-${d / 2},Y-${d / 2}),${d / 2}),alpha(X,Y),0)':i=nearest[f];`
+    const radius = face.frame?.radius ?? d / 2;
+    const dx = `max(abs(X-${d / 2})-${d / 2 - radius},0)`;
+    const dy = `max(abs(Y-${d / 2})-${d / 2 - radius},0)`;
+    graph += `geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='if(lte(hypot(${dx},${dy}),${radius}),alpha(X,Y),0)':i=nearest[f];`
       // the corner the slide names (data-face="top-left"), else the deck's bottom right
       + `[0:v]${rest > 0 ? `tpad=stop_mode=clone:stop_duration=${rest.toFixed(3)},` : ''}setsar=1[s];[s][f]overlay=`
-      + `${/l$/.test(face.at ?? '') ? m : w - d - m}:${/^t/.test(face.at ?? '') ? m : h - d - m}:eof_action=repeat,format=yuv420p[v]`;
+      + `${face.frame?.x ?? (/l$/.test(face.at ?? '') ? m : w - d - m)}:${face.frame?.y ?? (/^t/.test(face.at ?? '') ? m : h - d - m)}:eof_action=repeat,format=yuv420p[v]`;
   }
   return [
     '-y', ...(frames
@@ -1071,7 +1078,7 @@ const have = (bin) => {
  * Injected only for this one load, never for the frame captures — a probe that
  * called `goto` during a screenshot would photograph the wrong slide.
  */
-const STEP_PROBE = `<script>
+const stepProbe = (width, height) => `<script>
 (function () {
   // 0 still · 1 only its builds move · 2 it animates (SMIL, or a CSS animation
   // that loops or outlasts a build's window). The slide's own entry animation
@@ -1089,6 +1096,10 @@ const STEP_PROBE = `<script>
   }
   function report() {
     var d = window.__decklightProbe, out = [], moves = [];
+    // --dump-dom uses the browser's window size. CDP captures the requested
+    // viewport. Lay out the probe at that same viewport before reading boxes.
+    var root = document.querySelector('.decklight');
+    if (root) { root.style.width = '${width}px'; root.style.height = '${height}px'; d?._reflow?.(); }
     try {
       for (var i = 1; i <= d.state.totalSlides; i++) { d.goto(i, ${LAST_STEP}); out.push(d.state.step); }
     } catch (e) { out = ['err', String(e && e.message)]; }
@@ -1098,13 +1109,32 @@ const STEP_PROBE = `<script>
     var pre = document.createElement('pre');
     pre.textContent = 'DECKLIGHT-BUILD-STEPS ' + JSON.stringify(out) + '\\nDECKLIGHT-MOTION ' + JSON.stringify(moves);
     document.body.appendChild(pre);
+    var planner = d?.character?.placement;
+    var cfg = planner?.settings();
+    var faces = d?._sections?.map(s => planner ? planner.attribute(s) : s.getAttribute('data-face'));
+    var placements = planner && out.map((last, i) => Array.from({length: last + 1}, (_, step) => {
+      var slideCfg = planner.settings(i + 1);
+      var at = planner.resolve(i + 1, step + 1);
+      if (at.kind !== 'corner') return at;
+      var frame = document.createElement('div');
+      frame.className = 'decklight-character show mode-video';
+      d.character.placeOverlay(frame, at, i + 1);
+      frame.style.transition = 'none';
+      document.querySelector('.decklight').append(frame);
+      var box = frame.getBoundingClientRect();
+      frame.remove();
+      var diameter = Math.max(2, 2 * Math.round(box.width / 2));
+      return {...at, at: at.at ?? (cfg.position === 'auto' ? cfg.order[0] : cfg.position),
+        frame: {x: Math.round(box.x), y: Math.round(box.y), diameter,
+          radius: diameter * (slideCfg.shape === 'square' ? 0 : slideCfg.shape === 'rounded' ? 0.15 : 0.5)}};
+    }));
     var ch = document.createElement('pre');
-    ch.textContent = 'DECKLIGHT-CHARACTER ' + JSON.stringify({ mode: d?.config?.narration?.character?.mode,
+    ch.textContent = 'DECKLIGHT-CHARACTER ' + JSON.stringify({ mode: d?.character?.mode ?? d?.config?.narration?.character?.mode, position: cfg?.position ?? d?.config?.narration?.character?.position, faces, placements,
       keep: d?._sections?.map(s => !s.matches('[data-face-keep="none"]') && !!s.querySelector('[data-face-keep]')) });
     document.body.appendChild(ch);
   }
-  if (document.readyState === 'complete') setTimeout(report, 30);
-  else window.addEventListener('load', function () { setTimeout(report, 30); });
+  if (document.readyState === 'complete') document.fonts.ready.then(() => setTimeout(report, 30));
+  else window.addEventListener('load', function () { document.fonts.ready.then(() => setTimeout(report, 30)); });
 })();
 </script>`;
 
@@ -1294,6 +1324,9 @@ async function renderExact({ plan, kinds, chrome, url, settings, work, exec, sig
           const needsBackground = beat.face?.kind === 'full' && (beat.face.key || beat.face.faceCrop || beat.face.zoom < 1);
           const count = beat.poses.length ? Math.ceil(beat.duration * fps) : needsBackground && !layer ? 0 : m.count;
           const beatUrl = new URL(url);
+          if (beat.face?.kind === 'corner' && beat.face.frame) {
+            beatUrl.searchParams.set('face-frame', JSON.stringify({ at: beat.face.at, size: beat.face.size }));
+          }
           if (needsBackground) beatUrl.searchParams.set('capture', 'face-background');
           const still = async (file) => {
             if (page) {
@@ -1544,7 +1577,7 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log }
     const showDisclosure = !!disclosure && argv.includes('--disclose');
     const inject = (text, file) => {
       if (resolve(file) !== deck) return text;
-      if (probing) return injectBeforeBodyEnd(exposeInstance(text), STEP_PROBE) ?? text;
+      if (probing) return injectBeforeBodyEnd(exposeInstance(text), stepProbe(w, h)) ?? text;
       return showDisclosure ? withDisclosure(text, disclosure) : text;
     };
     const deckPath = '/' + relative(root, deck).split(sep).map(encodeURIComponent).join('/');
@@ -1580,16 +1613,16 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log }
 
       const basePlan = planTimeline(narration?.slides ?? null, durations, holds, range,
         { steps, buildHold, pauses, marks: pauseMarks(html, steps), onWarn: (w) => console.warn(`  ${w}`) });
-      const faces = extractFaces(html);
+      const faces = characterConfig.faces ?? extractFaces(html);
       const faceOn = !argv.includes('--no-face');
-      const faceContext = { narration, faces, defaultCorner: characterConfig.position };
+      const faceContext = { narration, faces, defaultCorner: characterConfig.position, resolved: characterConfig.placements };
       // the drawn character: the export card names it (a fresh browser cannot
       // see the panel's choice), else the deck's own config decides
       const { on: characterOn, force: characterForce } = characterPlan(opt('--character'), characterConfig.mode, !faceOn);
       const drafts = basePlan.map((p) => {
         const face = faceOn && !characterForce ? faceFor(p, faceContext) : null;
         if (face?.kind === 'full' && characterConfig.keep?.[p.slide - 1]) face.keep = true;
-        const placement = exportFaceLayout(p, faces);
+        const placement = exportFaceLayout(p, faces, 1, characterConfig.placements);
         const audio = p.audio ? join(narration.dir, p.audio) : null;
         const visemeFile = characterOn && audio && !face && placement.kind !== 'hide'
           ? audio.replace(/\.[^.]+$/, '.visemes.json') : null;
