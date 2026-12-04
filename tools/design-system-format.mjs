@@ -25,6 +25,7 @@
 // inert markup and nothing else, SVGs carry no script, handlers or outside
 // references, and the CSS reaches nothing outside its own package.
 
+import { FACE_CORNERS, parseFaceLayout } from './face-layout.mjs';
 import { SEMVER_RE } from './semver.mjs';
 import { migrationShapeProblems, migrationNameProblems, migrationsOf, RENAME_KINDS } from './design-system-migrations.mjs';
 import { readScales, expandThemes, paletteEntries, offPaletteTokens, offRoleColours, nearestRole, roleToken, COLOUR_TOKENS, WEIGHTS } from './brand-palette.mjs';
@@ -183,6 +184,28 @@ export function readManifest(raw) {
   }
   // roles (SPEC DESIGN_SYSTEM_ROLES): what each colour is for, set by every theme
   const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  if (m.character !== undefined) {
+    const c = m.character;
+    const validCorner = (v) => Object.hasOwn(FACE_CORNERS, v) || Object.values(FACE_CORNERS).includes(v);
+    const invalid = (message) => at('manifest-field', 'character', 'character ' + message);
+    if (!isObj(c)) invalid('must be an object');
+    else {
+      for (const key of ['size', 'minSize', 'margin', 'ringWidth']) {
+        const min = ['margin', 'ringWidth'].includes(key) ? 0 : 1;
+        if (c[key] !== undefined && !(Number.isInteger(c[key]) && c[key] >= min))
+          invalid(`${key} must be an integer of at least ${min} design pixels`);
+      }
+      for (const key of ['corner', 'position']) {
+        if (c[key] !== undefined && c[key] !== 'auto' && !validCorner(c[key])) invalid(`${key} must name a corner or auto`);
+      }
+      if (c.cornerOrder !== undefined && !(Array.isArray(c.cornerOrder) && c.cornerOrder.length && c.cornerOrder.every(validCorner)))
+        invalid('cornerOrder must be a non-empty list of corners');
+      if (c.shape !== undefined && !['circle', 'rounded', 'square'].includes(c.shape)) invalid('shape must be circle, rounded or square');
+      for (const key of ['ringColor', 'background', 'shadow']) {
+        if (c[key] !== undefined && typeof c[key] !== 'string') invalid(`${key} must be a CSS value`);
+      }
+    }
+  }
   if (m.roles !== undefined) {
     if (!isObj(m.roles) || !Object.keys(m.roles).length) at('manifest-field', 'roles', 'roles must be { "<role>": { "label": "…", "group": "…" } }, one entry per role');
     else if (!Array.isArray(m.themes) || !m.themes.length) at('manifest-field', 'roles', 'roles are set by the themes — a design system with roles has themes, and every theme gives every role a swatch');
@@ -495,6 +518,9 @@ function walkTemplates(html) {
       if (current) { push(line, 'template-forbidden-tag', '<template> inside a template — one level of templates, one per template'); depth++; continue; }
       const attrs = attrsOf(m[3]);
       const id = attrs.find((a) => a.name === 'data-template')?.value;
+      const face = attrs.find((a) => a.name === 'data-face')?.value;
+      const badFace = parseFaceLayout(face).bad;
+      if (badFace.length) push(line, 'template-face', `data-face has unrecognised values: ${badFace.join(' ')}`);
       if (id === undefined) { push(line, 'template-outside-block', '<template> without data-template — every template is a template, named by data-template'); }
       else if (!NAME_RE.test(id)) push(line, 'template-id', `data-template="${id}" — a lowercase word: letters, digits and -, starting with a letter`);
       current = { id: id ?? '', title: attrs.find((a) => a.name === 'data-title')?.value || id || '', slots: [], line, bleed: false };

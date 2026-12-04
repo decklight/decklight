@@ -25,7 +25,7 @@
 //
 // No imports and no DOM.
 
-export const FACE_KINDS = ['corner', 'hide', 'full', 'overlay'];
+export const FACE_KINDS = ['corner', 'hide', 'full', 'overlay', 'auto'];
 export const FACE_ZOOM_MAX = 4;
 export const FACE_ZOOM_MIN = 0.5;
 export const validFaceZoom = (v) => Number.isFinite(v) && v >= FACE_ZOOM_MIN && v <= FACE_ZOOM_MAX;
@@ -58,11 +58,17 @@ export function parseFaceLayout(attr) {
     const zoom = /^[x×]?(\d+(?:\.\d+)?)[x×]?$/.exec(word);
     if (zoom && !at) {
       const last = rules.find((r) => r.from === from);
-      if (last && last.kind !== 'hide') { last.zoom = clampZoom(Number(zoom[1])); continue; }
+      if (last && last.kind !== 'hide' && last.kind !== 'auto') { last.zoom = clampZoom(Number(zoom[1])); continue; }
       bad.push(raw);
       continue;
     }
-    const named = FACE_CORNERS[word];
+    const pixels = /^(\d+)px$/.exec(word);
+    const current = rules.find((r) => r.from === from);
+    if (!at && pixels && current?.kind === 'corner' && Number(pixels[1]) > 0) {
+      current.size = Number(pixels[1]);
+      continue;
+    }
+    const named = Object.hasOwn(FACE_CORNERS, word) && FACE_CORNERS[word];
     if (!named && !FACE_KINDS.includes(word)) { bad.push(raw); continue; }
     const rule = named ? { from, kind: 'corner', at: named } : { from, kind: word };
     // a later rule for the same beat replaces the earlier one
@@ -74,12 +80,12 @@ export function parseFaceLayout(attr) {
 }
 
 /** How the face shows on `beat` (1-based) of a slide whose section says `attr`. */
-export function faceLayout(attr, beat = 1, cornerZoom = 1) {
+export function faceLayout(attr, beat = 1, cornerZoom = 1, defaultKind = 'corner') {
   const { rules } = parseFaceLayout(attr);
   const rule = rules.filter((r) => r.from <= (beat ?? 1)).at(-1);
-  const kind = rule?.kind ?? 'corner';
-  const zoom = rule?.zoom ?? (kind === 'corner' && validFaceZoom(cornerZoom) ? cornerZoom : 1);
-  return { kind, zoom, ...(rule?.at ? { at: rule.at } : {}) };
+  const kind = rule?.kind ?? defaultKind;
+  const zoom = rule?.zoom ?? ((kind === 'corner' || kind === 'auto') && validFaceZoom(cornerZoom) ? cornerZoom : 1);
+  return { kind, zoom, ...(rule?.size ? { size: rule.size } : {}), ...(rule?.at ? { at: rule.at } : {}) };
 }
 
 /**
@@ -87,12 +93,13 @@ export function faceLayout(attr, beat = 1, cornerZoom = 1) {
  * placement controls): '' for the default corner, which is no attribute at all.
  * The inverse of faceLayout for a slide-wide value.
  */
-export function faceValue({ kind, zoom = 1, at, explicitZoom = false } = {}) {
-  if (kind === 'hide') return 'hide';
+export function faceValue({ kind, zoom = 1, at, size, explicitZoom = false } = {}) {
+  if (kind === 'hide' || kind === 'auto') return kind;
   const z = clampZoom(Number(zoom) || 1);
   if (kind === 'full' || kind === 'overlay') return z === 1 ? kind : `${kind} ${z}`;
   const name = Object.keys(FACE_CORNERS).find((k) => FACE_CORNERS[k] === at);
-  return z === 1 && !explicitZoom ? name ?? '' : `${name ?? 'corner'} ${z}`;
+  const value = z === 1 && !explicitZoom ? name ?? '' : `${name ?? 'corner'} ${z}`;
+  return size ? `${value || 'corner'} ${size}px` : value;
 }
 
 /** Change one beat's placement without flattening later authored changes. */

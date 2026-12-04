@@ -3391,6 +3391,8 @@ export function init(userConfig = {}) {
     // a thumbnail of the slide (#490). A var, not a second copy of this maths.
     // The FIT scale, not the zoomed one: the chrome never zooms.
     root.style.setProperty('--stage-scale', String(s));
+    root.style.setProperty('--face-stage-width', parseFloat(stage.style.width) * s + 'px');
+    root.style.setProperty('--face-stage-height', parseFloat(stage.style.height) * s + 'px');
     if (root.classList.contains('editing-narration')) {
       const w = parseFloat(stage.style.width) * s, h = parseFloat(stage.style.height) * s;
       root.style.setProperty('--nw-left', (dl + (availW - w) / 2) + 'px');
@@ -4356,7 +4358,8 @@ export function init(userConfig = {}) {
         }
       }
     };
-    void printFaces();
+    // Wait for print layout, the selected capture slide and web-font metrics.
+    document.fonts.ready.then(printFaces);
   }
 
   if (printMode) {
@@ -4408,6 +4411,16 @@ export function init(userConfig = {}) {
     if (i !== target.slide - 1) applyBuildState(instance._records[i], 0);
   });
   instance.goto(target.slide, target.step, { force: true });
+  if (params.has('face-frame')) {
+    // Exact draws the moving camera pixels over the browser-painted frame.
+    try {
+      const { at, size } = JSON.parse(params.get('face-frame'));
+      const frame = document.createElement('div');
+      frame.className = 'decklight-character show mode-video';
+      character.placeOverlay(frame, { kind: 'corner', zoom: 1, at, size });
+      root.append(frame);
+    } catch { /* ignore an invalid capture URL */ }
+  }
   if (params.get('capture') === 'face-background') {
     root.classList.add('decklight-face-background');
   } else if (params.get('capture') === 'face-layer') {

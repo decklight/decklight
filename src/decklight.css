@@ -3788,12 +3788,39 @@
   width: min(calc(var(--character-size, 220px) * var(--face-zoom, 1)), 90vw, 90vh);
   height: min(calc(var(--character-size, 220px) * var(--face-zoom, 1)), 90vw, 90vh);
 }
+.decklight:not(.decklight-solo) > .decklight-character:not(.face-full) {
+  --frame-scale: var(--stage-scale, 1);
+  --diameter: calc(var(--character-size, 220px) * var(--frame-scale));
+  --edge: calc(var(--character-margin, 28px) * var(--frame-scale));
+  --left-edge: calc((100% - var(--face-stage-width, 100%) + var(--dock-left, 0px) - var(--dock-right, 0px)) / 2);
+  --top-edge: calc((100% - var(--face-stage-height, 100%) - var(--dock-bottom, 0px)) / 2);
+  width: var(--diameter);
+  height: var(--diameter);
+  right: auto; bottom: auto;
+  left: calc(var(--left-edge) + var(--edge));
+  top: calc(var(--top-edge) + var(--edge));
+  &:not(.mode-video) { --diameter: calc(var(--character-size, 220px) * var(--frame-scale) * var(--face-zoom, 1)); }
+  &:is(.pos-br, .pos-tr) { left: calc(var(--left-edge) + var(--face-stage-width, 100%) - var(--edge) - var(--diameter)); }
+  &:is(.pos-bl, .pos-br) { top: calc(var(--top-edge) + var(--face-stage-height, 100%) - var(--edge) - var(--diameter)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .decklight-character.face-auto { transition: left .18s ease, top .18s ease, width .18s ease, height .18s ease; }
+}
+.decklight .decklight-character.face-styled:not(.face-full) {
+  border-radius: var(--character-radius, 50%);
+  overflow: hidden;
+  outline: calc(var(--character-ring-width, 0px) * var(--frame-scale, 1)) solid var(--character-ring, transparent);
+  background-color: var(--character-background, transparent);
+  box-shadow: var(--character-shadow, none);
+  filter: none;
+  &.mode-video :is(.still, video) { border-radius: 0; }
+}
 .decklight-character.show { display: block; }
 /* its corner is the slide's, so a docked panel's gutter (--dock-*) moves it in */
-.decklight-character.pos-br { right: calc(28px + var(--dock-right, 0px)); bottom: calc(28px + var(--dock-bottom, 0px)); }
-.decklight-character.pos-bl { left: calc(28px + var(--dock-left, 0px)); bottom: calc(28px + var(--dock-bottom, 0px)); }
-.decklight-character.pos-tr { right: calc(28px + var(--dock-right, 0px)); top: 28px; }
-.decklight-character.pos-tl { left: calc(28px + var(--dock-left, 0px)); top: 28px; }
+.decklight-character.pos-br { right: calc(var(--character-margin, 28px) + var(--dock-right, 0px)); bottom: calc(var(--character-margin, 28px) + var(--dock-bottom, 0px)); }
+.decklight-character.pos-bl { left: calc(var(--character-margin, 28px) + var(--dock-left, 0px)); bottom: calc(var(--character-margin, 28px) + var(--dock-bottom, 0px)); }
+.decklight-character.pos-tr { right: calc(var(--character-margin, 28px) + var(--dock-right, 0px)); top: var(--character-margin, 28px); }
+.decklight-character.pos-tl { left: calc(var(--character-margin, 28px) + var(--dock-left, 0px)); top: var(--character-margin, 28px); }
 
 /* solo — the narrator takes the stage. The slide steps aside and the
    character centers, sized to the stage: `inset: 0` pins all four offsets
@@ -3877,7 +3904,7 @@
   width: min(calc(var(--character-solo-size, min(74vh, 74vw)) * var(--face-zoom, 1)), 96vh, 96vw);
   height: min(calc(var(--character-solo-size, min(74vh, 74vw)) * var(--face-zoom, 1)), 96vh, 96vw);
 }
-.decklight-character.mode-video:not(.face-full):has(video[data-filmed]) { border-radius: 50%; overflow: hidden; }
+.decklight-character.mode-video:not(.face-full, .face-styled):has(video[data-filmed]) { border-radius: 50%; overflow: hidden; }
 .decklight-character.mode-video video[data-filmed] {
   border-radius: 0;
   transform: scale(var(--face-zoom, 1));
@@ -3928,6 +3955,7 @@
   to { transform: rotate(1.1deg) translateY(1.5px); }
 }
 .decklight.decklight-print .decklight-character { display: none !important; }
+.decklight.decklight-print section > .decklight-face-still:not(.face-full),
 .decklight.decklight-print section > .decklight-face-still.face-overlay { display: block !important; }
 .decklight section.decklight-face-page > .decklight-face-still {
   display: block !important;

@@ -57,6 +57,10 @@ test('the character corner updates one key and preserves the existing character 
   assert.equal(deckSettings(updated).values[key], 'tr');
   const bare = data(BLOCK);
   assert.equal(setDeckConfig(setDeckConfig(bare, { [key]: 'tl' }), { [key]: 'br' }), bare);
+  const branded = data('{"designSystems":["brand@local"]}');
+  for (const pos of ['br', 'auto']) {
+    assert.equal(JSON.parse(inner(setDeckConfig(branded, { [key]: pos }))).narration.character.position, pos);
+  }
   assert.throws(() => setDeckConfig(html, { [key]: 'center' }), /not a value/);
 });
 

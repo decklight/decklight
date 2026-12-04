@@ -27,6 +27,8 @@
 // static import: dynamic import() under --virtual-time-budget is flaky
 // (module fetch races the budget); static module graphs load before it starts
 import { createCharacter, cueAt } from '../src/core/character.js';
+import { createFacePlacement } from '../src/core/face-placement.js';
+import { setupSlideTemplates } from '../src/core/design-system.js';
 import { createFilmRecorder } from '../src/core/film.js';
 const results = { PASS: false };
 // two 33 ms sync-loop ticks — the controller runs on setInterval, not rAF
@@ -459,7 +461,40 @@ try {
     results.filmOverlayGone = !filmRoot.querySelector('.decklight-film');
   }
 
-  results.PASS = results.mounted && results.shown && results.mouthShapes === 9
+  {
+    const meta = document.createElement('script');
+    meta.type = 'application/json';
+    meta.dataset.designSystemMeta = 'brand';
+    meta.textContent = JSON.stringify({ character: { position: 'auto', size: 132, shape: 'square' } });
+    document.head.append(meta);
+    const holder = document.createElement('template');
+    holder.dataset.designSystemTemplates = 'brand';
+    holder.innerHTML = '<template data-template="table" data-face="hide"><div data-slot-default></div></template>';
+    document.body.append(holder);
+    const stage = document.createElement('div');
+    stage.className = 'decklight-stage';
+    stage.innerHTML = '<section><pre class="build-step" style="position:absolute;bottom:28px;right:28px;width:200px;height:80px;margin:0">code</pre></section><section data-template="brand/table">Table</section>';
+    root.append(stage);
+    const sections = [...stage.children];
+    setupSlideTemplates(sections);
+    const planner = createFacePlacement({ _sections: sections, _records: [
+      { groups: [[0]], steps: [{ el: sections[0].firstChild }] }, { groups: [], steps: [] }], on() {} }, {});
+    results.beforeCode = planner.resolve(1, 1).at;
+    const after = planner.resolve(1, 2);
+    results.afterCode = [after.at, after.size, after.reason].join('/');
+    sections[1].style.setProperty('--character-margin', '14px');
+    results.tableHidden = planner.resolve(2, 1).kind === 'hide' && planner.settings(2).margin === 14;
+    sections[1].dataset.face = '2:full';
+    results.beatInheritsTemplate = planner.resolve(2, 1).kind === 'hide' && planner.resolve(2, 2).kind === 'full';
+    sections[1].dataset.face = 'top-left 2:full';
+    results.slideWins = planner.resolve(2, 1).at === 'tl' && planner.resolve(2, 2).kind === 'full';
+    sections[0].dataset.face = 'bottom-right';
+    results.coverWarning = planner.warning(1);
+    stage.remove(); holder.remove(); meta.remove();
+  }
+  results.PASS = results.beforeCode === 'br' && results.afterCode === 'bl/132/bottom-right covers code'
+    && results.tableHidden && results.beatInheritsTemplate && results.slideWins && /covers code.*bottom-left 132px/.test(results.coverWarning)
+    && results.mounted && results.shown && results.mouthShapes === 9
     && /^[CDE]$/.test(results.voiceReadOpensOnTheVowel) && results.voiceReadRestsInSilence === 'X'
     && results.videoFromFirstTrack && results.videoFollowsTheTrack
     && results.stillUnderTheVideo && results.videoHiddenUntilPlaying && results.videoShownWhilePlaying

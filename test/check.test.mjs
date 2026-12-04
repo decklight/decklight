@@ -546,6 +546,15 @@ test('the likely cause of a [click] count that is out of step is named: an empty
   assert.deepEqual(only(staticFindings(title, everything), 'clicks-vs-builds'), []);
 });
 
+test('the render half reports a character cover-up with its slide and explicit fix', () => {
+  const found = renderFindings('<section><h2>Intro</h2></section><section data-face-warning="the narrator covers a table; try data-face=&quot;hide&quot;"><h2>Prices</h2></section>');
+  const [cover] = only(found, 'face-cover');
+  assert.equal(cover.slide, 2);
+  assert.equal(cover.title, 'Prices');
+  assert.equal(cover.level, 'warn');
+  assert.match(cover.message, /a table.*data-face="hide"/);
+});
+
 test('the render half reports the [click] count the engine stamped, providers included (#929)', () => {
   const found = renderFindings('<section><h2>Fine</h2></section>'
     + '<section data-click-mismatch="2 3 empty-build"><h2>Code</h2><pre data-lines="1|2|3"></pre></section>', { slides: 2 });

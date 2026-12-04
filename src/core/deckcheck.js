@@ -300,6 +300,7 @@ export function createDeckCheck({
   function check() {
     const inst = instance();
     const sections = inst?._sections ?? [];
+    const filmedSlides = inst?.narration?.status?.()?.filmedSlides ?? [];
     const out = [];
     sections.forEach((sec, i) => {
       const n = i + 1;
@@ -307,6 +308,11 @@ export function createDeckCheck({
       const add = (level, rule, message) => out.push(finding(level, rule, n, title, message));
       if (sec.hasAttribute('data-markdown-removed')) {
         add('error', 'markdown-slide', 'a markdown slide, which comes up empty: data-markdown was removed in 0.3.0');
+      }
+      const filmed = filmedSlides.includes(n);
+      if (inst.character && !inst.character.solo && (filmed || (!inst.character.camera && inst.character.mode !== 'off'))) {
+        const message = inst.character.placement?.warning(n, filmed || inst.character.mode === 'video');
+        if (message) add('warn', 'face-cover', message);
       }
       if (measureOverflow(sec, n)) {
         // what the guardrail named (#1183): "a diagram runs 77px past …", as `decklight check` says it

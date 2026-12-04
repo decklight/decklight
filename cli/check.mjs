@@ -58,6 +58,7 @@ import { composeRenames, migrationsOf } from '../tools/design-system-migrations.
 import { markedSources } from './theme-refs.mjs';
 import { parseColor, toOklab } from '../tools/color.mjs';
 import { ON_PALETTE_DISTANCE, offRoleColours, nearestRole, resolveTokenColours } from '../tools/brand-palette.mjs';
+import { serveForRender } from './serve.mjs';
 import { printUrl, invisibleSaid } from './pdf.mjs';
 import { invisibleMessage } from '../tools/invisible-in-print.mjs';
 import { configBlock, hasDoctype, isDeck } from './runtime-link.mjs';
@@ -1106,6 +1107,8 @@ export function renderFindings(domHtml, { slides = 0 } = {}) {
     const slide = i + 1;    // print never re-orders: position IS the slide number
     const head = slideHeading(sectionInner(bodies[i] ?? ''), i);
     const attrs = readAttrs(m[0].slice('<section'.length).replace(/>$/, ''));
+    if (attrs['data-face-warning']) out.push(finding('warn', 'face-cover', slide, head,
+      attrs['data-face-warning'].replace(/&quot;/g, '"').replace(/&amp;/g, '&')));
     if ('data-overflow' in attrs) {
       // The guardrail names what is cut and by how much (engine.js
       // `checkOverflow`: data-overflow="a diagram", data-overflow-by, #1183);
@@ -1261,7 +1264,11 @@ export async function checkOnce(src, deck, { render, wait }) {
   try { findings.push(...translationFindings(src, html, { finding })); } catch { /* a record that cannot be read says so itself */ }
   if (render) {
     try {
-      const dom = await render(printUrl(src), wait);
+      // Resolve installed design systems and recorded tracks as playback does.
+      const server = configBlock(html) ? await serveForRender(dirname(src)) : null;
+      let dom;
+      try { dom = await render(printUrl(server ? server.origin + '/' + encodeURIComponent(basename(src)) : src), wait); }
+      finally { await server?.close(); }
       // the browser counted the [click]s against the builds, providers and
       // all: its answer replaces the file's estimate rather than joining it
       const rendered = renderFindings(dom, { slides });
