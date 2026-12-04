@@ -424,6 +424,10 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   async function printFace(section, slide, beat, track) {
     const filmed = track?.dir ? await filmedSettingsFor(track, slide) : null;
     const camera = filmed && showFilmed();
+    // Only the content measurements depend on font metrics. A full-screen
+    // drawing is part of the print page as soon as the deck is ready.
+    const rule = faceLayout(placement?.attribute(section) ?? section.getAttribute('data-face'), beat);
+    if (placement && rule.kind !== 'full' && rule.kind !== 'overlay' && document.fonts.status === 'loading') await document.fonts.ready;
     const at = placement ? layout(slide, beat, filmed?.faceZoom) : faceLayout(section.getAttribute('data-face'), beat);
     if (placement && (camera || mode !== 'off') && !solo) {
       const warning = placement.warning(slide, !!camera || mode === 'video');

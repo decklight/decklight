@@ -4346,20 +4346,13 @@ export function init(userConfig = {}) {
 
   instance.saveGeneratedTheme = (name) => saveGeneratedTheme(name); // ⌃⇧T; name skips the prompt
 
-  if (printMode || params.get('capture') === 'print') {
+  async function printFaces(page) {
     const track = narration.status().track ?? narrationTracks(config.narration)[0];
-    const page = !printMode && /^#\/(\d+)\//.exec(location.hash);
-    // A PowerPoint capture photographs one slide. A PDF prints the whole deck.
-    const printFaces = async () => {
-      for (const [i, section] of instance._sections.entries()) {
-        if (!page || Number(page[1]) === i + 1) {
-          const ready = character.printFace(section, i + 1, instance._records[i].groups.length + 1, track);
-          if (track?.dir) await ready;
-        }
-      }
-    };
-    // Wait for print layout, the selected capture slide and web-font metrics.
-    document.fonts.ready.then(printFaces);
+    for (const [i, section] of instance._sections.entries()) {
+      if (page && page !== i + 1) continue;
+      const ready = character.printFace(section, i + 1, instance._records[i].groups.length + 1, track);
+      if (track?.dir) await ready;
+    }
   }
 
   if (printMode) {
@@ -4385,6 +4378,7 @@ export function init(userConfig = {}) {
     // and are left alone. After the handout wrap: moving a section restarts its
     // animations.
     finishAuthorAnimations(stage);
+    void printFaces();
     // All slides are visible in print — audit the whole deck for clipping.
     // (`decklight pdf` reads these attributes back out of this very render, so
     // this is the one that must not depend on another frame ever arriving.)
@@ -4411,6 +4405,7 @@ export function init(userConfig = {}) {
     if (i !== target.slide - 1) applyBuildState(instance._records[i], 0);
   });
   instance.goto(target.slide, target.step, { force: true });
+  if (params.get('capture') === 'print') void printFaces(target.slide);
   if (params.has('face-frame')) {
     // Exact draws the moving camera pixels over the browser-painted frame.
     try {
