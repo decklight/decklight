@@ -226,7 +226,7 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
       let out, code, reason = null, subs = null, notes = null, droppedFrames = 0;
       if (kind === 'video') {
         const { videoOut, videoProgress, voiceoverProgress, subtitlesOut, revoiceStale } = video;
-        out = videoOut(deckPath, req.slides || null, req.format || 'mp4');
+        out = videoOut(deckPath, req.slides || null, req.format || 'mp4', html);
         subs = req.subtitles === 'file' ? subtitlesOut(out, req.format || 'mp4') : null;
         const tick = (phase) => (n, of) => update({ state: 'slide', phase, n, of });
         if (!anyway && needsFix()) {
@@ -654,6 +654,10 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
   });
   routes.set('POST /deck/edit/export/stop', exportStopRoute);
   routes.set('GET /deck/edit/export/estimate', exportEstimateRoute);
+  routes.set('GET /deck/edit/export/video-name', async ({ json }) => {
+    const { videoNaming } = await import('../tools/video.mjs');
+    return json(200, videoNaming(deckPath, readDeck()));
+  });
   routes.set('GET /deck/edit/inspect', inspectRoute);
   routes.set('GET /deck/edit/check', checkRoute);
   routes.set('GET /deck/edit/publish/plan', publishPlanRoute);

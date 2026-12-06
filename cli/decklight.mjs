@@ -87,10 +87,17 @@ if (cmd === 'help') {
 // EXCEPT in write mode, which spawns this same CLI two or three times: the
 // parent has already said which version everything runs as, and repeating it
 // once per child was the first third of author's startup wall.
-if (!process.env.DECKLIGHT_BANNER) {
+function announceVersion() {
+  process.off('exit', announceVersion);
+  if (process.env.DECKLIGHT_BANNER) return;
   process.stderr.write(`${banner}\n`);
   if (notice) process.stderr.write(`${notice}\n`);
 }
+// A video export opens with its destination, including when both streams
+// share a terminal. Print the usual version immediately after that line.
+const videoRender = cmd === 'video' && !rest.some((arg) => arg === '--help' || arg === '-h');
+if (videoRender) process.once('exit', announceVersion);  // a refusal still reports the build
+else announceVersion();
 
 // When a parent supervises us (the edit server runs the deck server and the bridges), go when it
 // goes — a SIGKILLed parent never gets to reap its children. No-op otherwise.
@@ -166,7 +173,9 @@ try {
       ? await (await import('./keep-awake.mjs')).keepAwake({ display }) : null;
     let code;
     try {
-      code = await mod[command.main](...(command.args ? command.args(rest, cmd) : [rest]));
+      const args = command.args ? command.args(rest, cmd) : [rest];
+      if (videoRender) args.push({ onStart: announceVersion });
+      code = await mod[command.main](...args);
     } finally {
       await awake?.release();
     }

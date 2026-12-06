@@ -29,6 +29,7 @@
 //   GET  /deck/edit/publish/plan    → where publishing would put this deck, without putting it there
 //   POST /deck/edit/publish         → bundle the deck and push it (the palette's Publish row)
 //   GET  /deck/edit/export/estimate → ?kind=bundle&theme=  how big that file would be, before it is written
+//   GET  /deck/edit/export/video-name → filename stem and chapter suffixes for the video card
 //   GET  /deck/edit/element/source  → ?slide=&index=            an element's outerHTML, fresh from the file
 //   POST /deck/edit/element/remove  → { slide, index }          delete that element
 //   POST /deck/edit/element/content → { slide, index, html }    replace its outerHTML

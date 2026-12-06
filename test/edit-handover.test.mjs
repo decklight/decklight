@@ -107,12 +107,21 @@ test('every hand-over route the server dispatches is registered here', () => {
     'GET /deck/edit/check',
     'GET /deck/edit/export/estimate',
     'GET /deck/edit/export/status',
+    'GET /deck/edit/export/video-name',
     'GET /deck/edit/inspect',
     'GET /deck/edit/publish/plan',
     'POST /deck/edit/export',
     'POST /deck/edit/export/stop',
     'POST /deck/edit/publish',
   ], 'a route that leaves this list has left the edit server too');
+});
+
+test('the card gets its video names from the current deck on disk', async (t) => {
+  const { routes } = harness(t, DECK.replace('<head>', '<head><title>Café</title>')
+    .replace('<section>', '<section data-module="First steps">'));
+  const { code, body } = await call(routes, 'GET /deck/edit/export/video-name');
+  assert.equal(code, 200);
+  assert.deepEqual(body, { stem: 'cafe', chapters: { '1-2': '01-first-steps' }, total: 2 });
 });
 
 test('POST /deck/edit/export refuses a bad payload before anything runs, and the deck and its folder are untouched', async (t) => {

@@ -101,9 +101,17 @@ export function rangeChoices({ slide, total, chapters = [] }) {
  */
 export function createRangePicker({ root, overlays }) {
   let el = null, rows = [], rowEls = [], sel = 0, input = null, note = null, want = null, settings = [];
-  let chosen = -1, go = null;
+  let chosen = -1, go = null, output = null;
 
-  function close() { el?.remove(); el = null; want = null; settings = []; chosen = -1; go = null; }
+  function close() { el?.remove(); el = null; want = null; settings = []; chosen = -1; go = null; output = null; }
+
+  const values = () => Object.fromEntries(settings.map((s) => [s.key, s.options[s.index].value]));
+
+  function refreshOutput() {
+    if (!output || chosen < 0) return;
+    output.textContent = rows[chosen].custom && !parseRange(input.value, want.total)
+      ? '' : want.output(scopeNow(), values());
+  }
 
   // Not the `hidden` attribute: .rec-line sets a display of its own, and an
   // author rule beats the attribute's.
@@ -126,6 +134,7 @@ export function createRangePicker({ root, overlays }) {
       } else value.textContent = display?.label ?? option.label;
       row.setAttribute('aria-disabled', String(!!display?.disabled));
     });
+    refreshOutput();
   }
 
   function turn(i, by) {
@@ -176,6 +185,7 @@ export function createRangePicker({ root, overlays }) {
     const typed = row.custom && parseRange(input.value, want.total);
     const what = row.custom ? (typed ? rangeLabel(rangeArg(typed, want.total)) : 'slides…') : rangeLabel(row.slides);
     go.querySelector('.range-go-label').textContent = `${want.action} · ${what}`;
+    refreshOutput();
     // a link whose words depend on the range says them again
     rows.forEach((r, j) => {
       if (typeof r.link?.value !== 'function') return;
@@ -187,9 +197,9 @@ export function createRangePicker({ root, overlays }) {
 
   function finish(slides) {
     const { onPick } = want;
-    const values = Object.fromEntries(settings.map((s) => [s.key, s.options[s.index].value]));
+    const answers = values();
     close();
-    onPick(slides, values);
+    onPick(slides, answers);
   }
 
   function pick(i = sel) {
@@ -201,7 +211,7 @@ export function createRangePicker({ root, overlays }) {
     // a link leaves the card for where its answer is made, with what the card held
     if (row.link) {
       const { run } = row.link;
-      const state = { slides: scopeNow(), values: Object.fromEntries(settings.map((s) => [s.key, s.options[s.index].value])) };
+      const state = { slides: scopeNow(), values: values() };
       close();
       run(state);
       return;
@@ -222,9 +232,9 @@ export function createRangePicker({ root, overlays }) {
     select(rows.length - 1, { focusBox: false });
   }
 
-  function open({ title, lines = [], total, slide, chapters = [], current = null, settings: asked = [], action = null, onPick }) {
+  function open({ title, lines = [], total, slide, chapters = [], current = null, settings: asked = [], action = null, output: outputName, onPick }) {
     if (el) close();
-    want = { total, onPick, action };
+    want = { total, onPick, action, output: outputName };
     // in the order asked: a setting to turn, or a link to follow
     const settingRows = asked.filter((s) => s?.options?.length || typeof s?.run === 'function')
       .map((s) => (s.options?.length
@@ -279,6 +289,12 @@ export function createRangePicker({ root, overlays }) {
         go = r;
         note = document.createElement('div');
         note.className = 'rec-line rec-warn';
+        if (outputName) {
+          output = document.createElement('div');
+          output.className = 'rec-line range-output';
+          output.setAttribute('aria-live', 'polite');
+          card.append(output);
+        }
         card.append(note, foot);
         return r;
       }

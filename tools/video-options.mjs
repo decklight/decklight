@@ -43,3 +43,12 @@ export const VIDEO_FACE = [
 
 /** The values alone, as a flag's error message lists them. */
 export const valuesOf = (list) => list.map((o) => o.value);
+
+/** The export card and renderer name a range from the same deck metadata. */
+export function videoFileName({ stem, chapters, total }, slides, format = 'mp4') {
+  if (!slides) return `${stem}.${format}`;
+  const [from, to = from] = String(slides).split('-').map(Number);
+  if (from === 1 && to === total) return `${stem}.${format}`;
+  const range = from === to ? String(from) : `${from}-${to}`;
+  return `${stem}-${chapters[range] ?? `slides-${range}`}.${format}`;
+}

@@ -2925,17 +2925,22 @@ test('/deck/edit/export asks for an unknown track voice before repairing narrati
   assert.doesNotMatch(log(), /export: deck\.html/);
 });
 
-test('/deck/edit/export renders a video of just the slides asked for, named for them', async (t) => {
+test('/deck/edit/export renders a chapter to the filename previewed on the card', async (t) => {
   if (noFakeChrome) return t.skip('the stand-in Chrome is a script, and execFile will not spawn a .cmd');
-  const { dir, base, log } = await videoSession(t);
+  const deck = DECK.replace('<body>', '<head><title>Kafka in Practice</title></head><body>')
+    .replace('<section>', '<section data-module="Introduction">')
+    .replace('<section data-layout', '<section data-module="Consumer Groups" data-layout');
+  const { dir, base, log } = await videoSession(t, { deck });
+  const naming = await (await fetch(base + '/deck/edit/export/video-name')).json();
+  assert.deepEqual(naming, { stem: 'kafka-in-practice', chapters: { 1: '01-introduction', 2: '02-consumer-groups' }, total: 2 });
   const r = await (await post(base, '/deck/edit/export', { kind: 'video', slides: '2', narration: null })).json();
   assert.equal(r.ok, true, `export refused: ${r.error}`);
-  assert.equal(r.file, 'deck.slides-2.mp4', 'a range never overwrites the whole talk');
-  assert.ok(existsSync(path.join(dir, 'deck.slides-2.mp4')), 'the file landed beside the deck');
+  assert.equal(r.file, 'kafka-in-practice-02-consumer-groups.mp4');
+  assert.ok(existsSync(path.join(dir, r.file)), 'the file landed beside the deck');
   assert.match(log(), /export: deck\.html → video of slides 2/);
   assert.match(log(), /slide 02/, 'the render reports each slide to the terminal');
   assert.doesNotMatch(log(), /slide 01/, 'slide 1 is outside the range');
-  assert.equal(readFileSync(path.join(dir, 'deck.html'), 'utf8'), DECK, 'an export is not an edit');
+  assert.equal(readFileSync(path.join(dir, 'deck.html'), 'utf8'), deck, 'an export is not an edit');
 });
 
 test('/deck/edit/export refuses a video it cannot make as asked, and says why', async (t) => {
@@ -2959,7 +2964,7 @@ test('/deck/edit/export refuses a video it cannot make as asked, and says why', 
   r = await ask({ slides: '9' });
   assert.equal(r.status, 400);
   assert.match(r.error, /--slides 9 is outside this deck/);
-  assert.ok(!existsSync(path.join(dir, 'deck.slides-9.mp4')));
+  assert.ok(!existsSync(path.join(dir, 'deck-slides-9.mp4')));
   assert.equal((await (await fetch(base + '/deck/ping')).json()).ok, true, 'the session survives its refusal');
 });
 
@@ -2974,7 +2979,7 @@ test('/deck/edit/export voices the range with the live voice first, into a folde
   assert.ok(!existsSync(path.join(dir, synthesize.dir)));
   const r = await (await post(base, '/deck/edit/export', { ...pick, fix: true })).json();
   assert.equal(r.ok, true, `export refused: ${r.error}\n${log()}`);
-  assert.equal(r.file, 'deck.slides-2.mp4');
+  assert.equal(r.file, 'deck-slides-2.mp4');
   assert.equal(r.voiced, 'voices/en-us-ryan-high', 'the deck is told where the voice went');
   const voices = path.join(dir, 'voices', 'en-us-ryan-high');
   const manifest = JSON.parse(readFileSync(path.join(voices, 'manifest.json'), 'utf8'));
@@ -2982,7 +2987,7 @@ test('/deck/edit/export voices the range with the live voice first, into a folde
   assert.equal(manifest.slides[0], null, 'slide 1 is outside the range and was not voiced');
   assert.equal(manifest.slides[1]?.file, 'slide-02.m4a');
   assert.ok(existsSync(path.join(voices, 'slide-02.m4a')));
-  assert.ok(existsSync(path.join(dir, 'deck.slides-2.mp4')), 'and then the video rendered from it');
+  assert.ok(existsSync(path.join(dir, 'deck-slides-2.mp4')), 'and then the video rendered from it');
   assert.match(log(), /export: deck\.html → video of slides 2, voiced by piper into voices\/en-us-ryan-high\//);
   assert.match(log(), /voicing slide 2 only · 1 to voice/);
   assert.match(log(), /1 narrated/, 'the render found the voice it had just been given');
@@ -3061,7 +3066,7 @@ test('/deck/edit/export never synthesizes over a recorded take, and passes an en
   r = await ask({ ...request, fix: true });
   assert.equal(r.status, 409);
   assert.match(r.preflight.repairError, /ElevenLabs needs an API key/);
-  assert.ok(!existsSync(path.join(dir, 'deck.slides-2.mp4')));
+  assert.ok(!existsSync(path.join(dir, 'deck-slides-2.mp4')));
 });
 
 test('/deck/edit/export renders silent when silence is picked, even beside a voiceover/', async (t) => {
