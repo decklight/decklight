@@ -151,10 +151,27 @@ test('parseSlideRange: a-b, a single slide, and the honest failures', () => {
   assert.throws(() => parseSlideRange('a-b', 5), /--slides/);
 });
 
-test('videoOut: a range renders beside the whole talk, never over it', () => {
-  assert.equal(videoOut('/d/talk.html'), '/d/talk.mp4');
-  assert.equal(videoOut('/d/talk.html', '5-9'), '/d/talk.slides-5-9.mp4');
-  assert.equal(videoOut('/d/talk.htm', '7'), '/d/talk.slides-7.mp4');
+test('videoOut names whole decks, exact chapters and other ranges beside the deck', () => {
+  const deck = join('course', 'My Talk.htm');
+  const html = `<head><title>Caf&#233; &amp; Kafka</title></head><body><div class="decklight">
+    <section><svg><title>Diagram</title></svg></section>
+    <section data-module="3. Consumers"></section><section></section>
+    <section data-module="Consumers"></section>
+    <section data-module="003. Consumers"></section>
+  </div></body>`;
+  const out = (slides, format, source = html) => videoOut(deck, slides, format, source);
+  assert.equal(out(), join('course', 'cafe-kafka.mp4'));
+  assert.equal(out('1-5'), out());
+  assert.equal(out('1'), join('course', 'cafe-kafka-slides-1.mp4'));
+  assert.equal(out('2-3'), join('course', 'cafe-kafka-03-consumers.mp4'));
+  assert.equal(out('2-3', 'mp4', html.replace('3. Consumers', '🎤')), join('course', 'cafe-kafka-01-module.mp4'));
+  assert.equal(out('4-4', 'mov'), join('course', 'cafe-kafka-02-consumers.mov'));
+  assert.equal(out('5'), join('course', 'cafe-kafka-slides-5.mp4'));
+  assert.equal(out('03-04', 'webm'), join('course', 'cafe-kafka-slides-3-4.webm'));
+  assert.equal(subtitlesOut(out('2-3', 'webm'), 'webm'), join('course', 'cafe-kafka-03-consumers.vtt'));
+  for (const head of ['', '<title>🎤</title>', '<script>const text = "<title>example</title>";</script>']) {
+    assert.equal(out(null, 'mov', html.replace(/<head>.*?<\/head>/, head)), join('course', 'My Talk.mov'));
+  }
 });
 
 test('videoProgress: one tick per slide, counted against the slides in the render', () => {
@@ -165,7 +182,7 @@ test('videoProgress: one tick per slide, counted against the slides in the rende
   read('  slide 05 · build 1: 5.0s (silence)');
   read('  slide 05: 5.0s (silence)');
   read('  slide 06: 3.1s slide-06.m4a');
-  read('done → /d/talk.slides-5-6.mp4 (13.1s)');
+  read('done → /d/talk-slides-5-6.mp4 (13.1s)');
   assert.deepEqual(ticks, ['1/2', '2/2'], 'a slide that builds is still one slide');
 });
 
@@ -282,8 +299,7 @@ test('videoOptions: the format follows -o, and a name and a flag that disagree a
   assert.throws(() => videoOptions({ format: 'gif' }), /--format must be mp4, mov, webm/);
   assert.throws(() => videoOptions({ quality: 'ultra' }), /--quality must be draft, standard, high/);
   assert.throws(() => videoOptions({ subtitles: 'burn' }), /--subtitles must be none, embed, file/);
-  assert.equal(videoOut('/d/talk.html', '5-9', 'webm'), '/d/talk.slides-5-9.webm');
-  assert.equal(subtitlesOut('/d/talk.slides-5-9.webm', 'webm'), '/d/talk.slides-5-9.vtt');
+  assert.equal(subtitlesOut('/d/talk-slides-5-9.webm', 'webm'), '/d/talk-slides-5-9.vtt');
   assert.equal(subtitlesOut('/d/talk.mov', 'mov'), '/d/talk.srt');
 });
 

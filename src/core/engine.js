@@ -60,7 +60,7 @@ import { createOpenInEditor } from './open-in-editor.js';
 import { createConceptTools } from './concept-tools.js';
 import { createStyleClip } from './style-clip.js';
 import { brandSnapper } from './colorpicker.js';
-import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES } from '../../tools/video-options.mjs';
+import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, videoFileName } from '../../tools/video-options.mjs';
 import { buildIndex, rankMatches, slideTitle, slideBody } from './finder.js';
 import { createReview } from './review.js';
 import { createDebugLog, stashDebug, unstashDebug } from './debuglog.js';
@@ -3949,7 +3949,11 @@ export function init(userConfig = {}) {
   // `was` is the card as it was left for the narration panel ({ slides,
   // values }): coming back opens it on the same range and the same answers.
   async function openVideoExport(was = {}) {
-    const who = await narration.exportNarrator();
+    const [who, naming] = await Promise.all([
+      narration.exportNarrator(),
+      fetch(editmode.base() + '/deck/edit/export/video-name')
+        .then((r) => r.ok ? r.json() : null).catch(() => null),
+    ]);
     const prefs = { ...videoPrefs(), ...(was.values ?? {}) };
     const at = (list, value, fallback) => Math.max(0, list.findIndex((o) => o.value === (value ?? fallback)));
     const NARRATOR = 'Narrator';
@@ -3961,6 +3965,8 @@ export function init(userConfig = {}) {
     rangePicker.open({
       title: 'export a video',
       action: 'Export video',
+      output: (slides, { format }) => naming?.stem
+        ? videoFileName(naming, slides, format) : 'Filename preview unavailable',
       total: instance.state.totalSlides, slide: instance.state.slide, chapters: moduleNav.markers(),
       current: was.slides ?? null,
       settings: [

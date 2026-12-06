@@ -13,6 +13,24 @@
 // and anything outside the chapter is left out. Nothing is re-voiced: the
 // clips are the same bytes under the number the bundle will ask for.
 
+/** Locate the .decklight container and its content bounds (div-depth aware —
+ *  sections contain nested divs, so a lazy regex would close too early). */
+export function containerBounds(html) {
+  const openM = html.match(/<div\b[^>]*class=["'][^"']*\bdecklight\b[^"']*["'][^>]*>/i);
+  if (!openM) return null;
+  const contentStart = openM.index + openM[0].length;
+  const re = /<div\b[^>]*>|<\/div>/gi;
+  re.lastIndex = contentStart;
+  let depth = 1, m;
+  while ((m = re.exec(html))) {
+    depth += m[0][1] === '/' ? -1 : 1;
+    if (depth === 0) {
+      return { start: openM.index, contentStart, contentEnd: m.index, end: m.index + m[0].length };
+    }
+  }
+  return null;
+}
+
 /** The top-level `<section>`s inside `[contentStart, contentEnd)`, depth-aware. */
 function sectionSpans(html, contentStart, contentEnd) {
   const spans = [];
@@ -92,4 +110,4 @@ export function sliceManifest(data, mod) {
 }
 
 /** "Foundations" → "foundations", for the default file name. */
-export const slug = (s) => s.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-') || 'module';
+export const slug = (s, fallback = 'module') => s.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-') || fallback;

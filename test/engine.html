@@ -360,6 +360,9 @@
         }
       }
       if (HARNESS_MODE === 'exportpptx' || HARNESS_MODE === 'exportfail' || HARNESS_MODE === 'exportvideo' || HARNESS_MODE === 'exportmodule') {
+        if (u.endsWith('/deck/edit/export/video-name')) {
+          return json({ stem: 'course', total: 4, chapters: { '2-3': '02-consumers' } });
+        }
         if (u.includes('/deck/ping')) return json({ ok: true, undo: 0, redo: 0, git: true, agents: [] });
         // The video card's voices: a folder recorded by `say` (a manifest),
         // your own take (no manifest, rendered off the disk), and a piper bridge.
@@ -405,7 +408,7 @@
           }
           return HARNESS_MODE === 'exportfail'
             ? json({ ok: false, error: 'no Chrome found — install one, or point $CHROME at it' }, 503)
-            : json({ ok: true, kind, file: kind === 'pptx' ? 'deck.pptx' : kind === 'video' ? 'deck.slides-2-3.mp4'
+            : json({ ok: true, kind, file: kind === 'pptx' ? 'deck.pptx' : kind === 'video' ? 'course-02-consumers.mov'
               : kind === 'bundle' ? 'deck-standalone.html' : 'deck.handout.pdf', seconds: 6.2,
               ...(kind === 'video' ? { voiced: 'voices/en-us-ryan-high' } : {}) });
         }
@@ -3012,6 +3015,8 @@
         r.asksWhichSlides = !!card() && /Slides/.test(card().querySelector('.rec-sect')?.textContent ?? '');
         // the button is where the card opens: one Enter exports what is already right
         r.opensOnTheButton = !!go()?.classList.contains('narr-sel') && /Export video · all slides/.test(go().textContent);
+        const outputName = () => card()?.querySelector('.range-output')?.textContent;
+        r.previewsWholeDeck = outputName() === 'course.mp4';
         r.offersRanges = rows().some((t) => /All slides/.test(t)) && rows().some((t) => /This slide/.test(t));
         // The narrator is not asked here: the card shows who speaks and who
         // is on screen IN THE DECK, and nobody has chosen yet. It never picks a
@@ -3037,6 +3042,7 @@
         press('ArrowUp');              // Quality
         press('ArrowUp');              // Format
         press('ArrowRight');           // → MOV
+        r.previewsChapterAndFormat = outputName() === 'course-02-consumers.mov';
         link('narrator').click();
         await settle();
         r.changeOpensThePanel = !card() && !!document.querySelector(PANEL)
@@ -3059,6 +3065,7 @@
         const box0 = document.querySelector('.decklight-range input');
         box0.value = '1';
         box0.dispatchEvent(new Event('input', { bubbles: true }));
+        r.previewsCustomRange = outputName() === 'course-slides-1.mov';
         r.gapFollowsTheRange = /^Missing\s*none in these slides/.test(link('missing')?.textContent ?? '')
           && !link('missing').classList.contains('range-link-warn');
         [...document.querySelectorAll('.decklight-range .narr-row')].find((n) => /^All slides/.test(n.textContent))?.click();
@@ -3182,7 +3189,7 @@
         r.toldTheTheme = sent?.theme === 'eclipse';
         r.remembersTheFormat = /"format":"mov"/.test(localStorage.getItem('decklight:video-export') ?? '')
           && !/voice|face|sound/.test(localStorage.getItem('decklight:video-export') ?? '');
-        r.answered = said().some((t) => /wrote deck\.slides-2-3\.mp4/.test(t) && /its voice is in voices\/en-us-ryan-high\//.test(t));
+        r.answered = said().some((t) => /wrote course-02-consumers\.mov/.test(t) && /its voice is in voices\/en-us-ryan-high\//.test(t));
         deck.character.setMode('off');
         r.PASS = Object.entries(r).every(([k, v]) => k === 'PASS' || v === true);
       }

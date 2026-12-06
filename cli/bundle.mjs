@@ -57,7 +57,7 @@ import { readManifest } from '../tools/deck-family.mjs';
 import { isMain } from '../tools/args.mjs';
 import { AUDIO_CHOICES, CODECS, estimateAudio, inlineAudio, narrationAudio, sizeLabel } from './bundle-audio.mjs';
 import { injectBeforeBodyEnd } from '../tools/deck-html.mjs';
-import { deckModules, pickModule, renumber, sliceManifest, sliceModule, slug } from './bundle-module.mjs';
+import { containerBounds, deckModules, pickModule, renumber, sliceManifest, sliceModule, slug } from './bundle-module.mjs';
 
 const fail = makeFail('bundle');
 
@@ -69,24 +69,6 @@ function unescapeJs(raw) {
   } catch {
     return raw;
   }
-}
-
-/** Locate the .decklight container and its content bounds (div-depth aware —
- *  sections contain nested divs, so a lazy regex would close too early). */
-function containerBounds(html) {
-  const openM = html.match(/<div\b[^>]*class=["'][^"']*\bdecklight\b[^"']*["'][^>]*>/i);
-  if (!openM) return null;
-  const contentStart = openM.index + openM[0].length;
-  const re = /<div\b[^>]*>|<\/div>/gi;
-  re.lastIndex = contentStart;
-  let depth = 1, m;
-  while ((m = re.exec(html))) {
-    depth += m[0][1] === '/' ? -1 : 1;
-    if (depth === 0) {
-      return { start: openM.index, contentStart, contentEnd: m.index, end: m.index + m[0].length };
-    }
-  }
-  return null;
 }
 
 /** Cut `const PLAYLIST = {…};` (brace-matched) and the `playlist: X` init

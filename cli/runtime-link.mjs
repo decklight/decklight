@@ -32,6 +32,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { PKG, THEMES_DIR } from './pkg.mjs';
+import { decodeNoteEntities } from '../tools/deck-html.mjs';
 
 export const DEFAULT_THEME = 'aurora';
 export const CONFIG_ATTR = 'data-decklight-config';
@@ -467,10 +468,14 @@ export function setDeckTitle(html, title) {
 
 /** The page's title as text (entities read), or ''. */
 export function deckTitle(html) {
-  const m = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(maskComments(html));
-  if (!m) return '';
-  const raw = html.slice(m.index, m.index + m[0].length).replace(/^<title\b[^>]*>/i, '').replace(/<\/title>$/i, '');
-  return raw.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').trim();
+  // Skip markup quoted in comments, scripts and styles. Stop at the body so
+  // an untitled deck cannot borrow the <title> of an SVG inside a slide.
+  const tags = /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<title\b[^>]*>([\s\S]*?)<\/title\s*>|<\/head\s*>|<(?:body|section|svg)\b/gi;
+  for (const match of html.matchAll(tags)) {
+    if (match[1] || match[0].startsWith('<!--')) continue;
+    return decodeNoteEntities(match[2]).trim();
+  }
+  return '';
 }
 
 /**

@@ -29,7 +29,9 @@ import { openPage } from './cdp.mjs';
 import { argReader, isMain } from './args.mjs';
 import { renderThemeParams } from './render-theme.mjs';
 import { injectBeforeBodyEnd, sectionBodies, isHiddenSection, NOTES_ASIDE, cleanNotes, notesSegments, deckLang } from './deck-html.mjs';
-import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, valuesOf } from './video-options.mjs';
+import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, valuesOf, videoFileName } from './video-options.mjs';
+import { containerBounds, deckModules, slug } from '../cli/bundle-module.mjs';
+import { deckTitle } from '../cli/runtime-link.mjs';
 import { splitSentences, speechRuns, stripAudioTags, PAUSE_MARK, CLICK_MARK, canonMarks, hasWords } from './sentences.mjs';
 import { serveForRender } from '../cli/serve.mjs';
 import { run as runBounded, PROBE_MS } from './exec.mjs';
@@ -54,9 +56,11 @@ export const TAIL_SECONDS = 0.4;
 
 const HELP = `decklight video <deck.html> [options] — render the deck to a narrated mp4
 
-  -o, --out <file>     output file (default: <deck>.mp4 next to the deck, or
-                       <deck>.slides-a-b.mp4 for a --slides range; .mov/.webm
-                       with --format)
+  -o, --out <file>     default beside the deck: <title>.mp4 (deck filename if
+                       the title has no slug). An exact chapter adds -NN-title,
+                       with its written number or chapter position, padded to
+                       two digits. Other ranges add -slides-a-b. --format sets
+                       the extension (.mp4, .mov or .webm).
   --narration <dir>    narration dir (default: <deckdir>/voiceover if it has a
                        manifest.json; otherwise the deck renders silent)
   --no-narration       render silent, even with a voiceover/ beside the deck
@@ -147,14 +151,28 @@ export function parseSlideRange(s, total) {
   return { from, to };
 }
 
-/**
- * Where a render lands: `talk.mp4`, or `talk.slides-5-9.mp4` for a range — so
- * five slides rendered to check a fix never overwrite the whole talk. The deck's
- * export row writes the same name, because what a row writes is what this
- * command writes.
- */
-export function videoOut(deck, slides = null, format = 'mp4') {
-  return `${deck.replace(/\.html?$/i, '')}${slides ? `.slides-${slides}` : ''}.${ENCODINGS[format]?.ext ?? 'mp4'}`;
+/** Read the source once so the card can preview every range and format locally. */
+export function videoNaming(deck, html) {
+  const stem = slug(deckTitle(html), basename(deck).replace(/\.html?$/i, ''));
+  const bounds = containerBounds(html) ?? { contentStart: 0, contentEnd: html.length };
+  const { modules, spans } = deckModules(html, bounds);
+  const chapters = {};
+  const used = new Set();
+  for (const { title, n, offset, count } of modules) {
+    const prefix = /^(\d+)(?:[\s._):–—-]+|$)/.exec(title);
+    const number = (prefix?.[1] ?? String(n)).replace(/^0+(?=\d)/, '').padStart(2, '0');
+    const words = prefix ? slug(title.slice(prefix[0].length), '') : slug(title);
+    const chapter = words ? `${number}-${words}` : number;
+    const range = count === 1 ? String(offset + 1) : `${offset + 1}-${offset + count}`;
+    // A repeated written number AND title leaves the later chapter its range.
+    if (!used.has(chapter)) chapters[range] = chapter;
+    used.add(chapter);
+  }
+  return { stem, chapters, total: spans.length };
+}
+
+export function videoOut(deck, slides = null, format = 'mp4', html = readFileSync(deck, 'utf8')) {
+  return join(dirname(deck), videoFileName(videoNaming(deck, html), slides, format));
 }
 
 /** The sidecar subtitles of a render: the video's name, with the container's own subtitle extension. */
@@ -1413,7 +1431,7 @@ export function characterPlan(ask, configMode, noFace = false) {
   return { on, force: on && ask === 'viseme' };
 }
 
-export async function videoMain(argv, { exec: execRaw = run, log = console.log } = {}) {
+export async function videoMain(argv, { exec: execRaw = run, log = console.log, onStart } = {}) {
   const { opt } = argReader(argv);
   const deckArg = argv.find((a) => !a.startsWith('-') && /\.html?$/i.test(a));
   // Two different situations, and the stream and the exit code follow WHICH
@@ -1469,7 +1487,6 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log }
     if (!valuesOf(VIDEO_RENDER_MODES).includes(render)) throw new Error('--render must be exact or live');
     const parallel = Number(opt('--parallel', String(Math.min(availableParallelism(), 6))));
     if (!Number.isSafeInteger(parallel) || parallel < 1) throw new Error('--parallel must be a positive integer');
-    const out = resolve(named ?? videoOut(deck, opt('--slides'), format));
     const { w, h } = parseSize(opt('--size', '1280x720'));
     const fps = Number(opt('--fps', '30'));
     const hold = Number(opt('--hold', '5'));
@@ -1488,6 +1505,9 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log }
     const pauses = extractPauses(html);
     if (!holds.length) throw new Error(`${basename(deck)} has no <section> slides`);
     const range = parseSlideRange(opt('--slides'), holds.length);
+    const out = resolve(named ?? videoOut(deck, opt('--slides'), format, html));
+    log(`exporting → ${out}`);
+    onStart?.();
 
     if (argv.includes('--voiceover')) {
       const vo = voiceoverArgs(deck, { narration: opt('--narration'), slides: opt('--slides') });
