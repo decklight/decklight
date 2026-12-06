@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lipsyncMain } from '../tools/lipsync-server.mjs';
-import { winShellSkip as winSkip, writeRhubarbStub, rmTemp } from './helpers.mjs';
+import { winShellSkip as winSkip, writeRhubarbStub, rmTemp, bridgeFetch as fetch, BRIDGE_TOKEN } from './helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -23,6 +23,9 @@ if (!winSkip) {
   // a stub rhubarb copies the checked-in fixture to whatever -o names — the
   // bridge should normalize + cache it
   const stub = writeRhubarbStub(dir, path.join(here, 'fixtures', 'rhubarb-out.json'));
+  // the run's session, as `decklight <deck>` hands it over (tools/bridge.mjs)
+  process.env.DECKLIGHT_SESSION = BRIDGE_TOKEN;
+  process.env.DECKLIGHT_HOME = path.join(dir, 'home');
   server = await lipsyncMain(['--port', '0', '--rhubarb', stub, '--cache-dir', path.join(dir, 'cache')]);
   await new Promise((r) => server.on('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -81,4 +84,31 @@ test('/portrait names an unknown portrait with a 404 — the deck hides the stil
   const r = await fetch(`${base}/portrait?name=nobody`);
   assert.equal(r.status, 404);
   assert.match(await r.text(), /unknown portrait 'nobody'/);
+});
+
+// ── who may call it, and how much it reads (SPEC PRESENTING_VOICE) ──────────
+
+test('the lip-sync bridge answers no web page, and grants none a CORS header', { skip: winSkip }, async () => {
+  for (const [route, init] of [['/ping', {}], ['/portrait?name=default', {}], ['/viseme', { method: 'POST', body: wav }], ['/portrait?name=x', { method: 'POST', body: 'x' }]]) {
+    for (const headers of [{ origin: 'https://foreign.example' }, { origin: 'null' }, { 'x-decklight-token': '' }]) {
+      const r = await fetch(base + route, { ...init, headers });
+      assert.equal(r.status, 403, `${route} ${JSON.stringify(headers)}`);
+      assert.equal(r.headers.get('access-control-allow-origin'), null);
+      await r.body?.cancel();
+    }
+  }
+});
+
+test('a WAV that declares more than a slide\'s worth is dropped before it is read', { skip: winSkip }, async () => {
+  const { request } = await import('node:http');
+  const err = await new Promise((done) => {
+    const req = request({
+      host: '127.0.0.1', port: server.address().port, method: 'POST', path: '/viseme',
+      headers: { 'x-decklight-token': BRIDGE_TOKEN, 'content-type': 'audio/wav', 'content-length': String(65 * 1024 * 1024) },
+    });
+    req.on('error', done);
+    req.on('response', (r) => done(new Error(`answered ${r.statusCode}`)));
+    req.write(Buffer.alloc(1024));
+  });
+  assert.match(String(err?.code ?? err), /ECONNRESET|EPIPE|socket hang up/);
 });

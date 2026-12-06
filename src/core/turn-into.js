@@ -16,6 +16,7 @@ import { retagBlock, kindOf, kindsFor, KINDS, joinBlocks, JOIN_KINDS } from './b
 import { elementAt } from './list-edit.js';
 import { pathFrom } from './colorpicker.js';
 import { createEditCommit } from './edit-commit.js';
+import { deckFetch } from './session.js';
 
 const BLOCKS = 'p, h1, h2, h3, h4, blockquote, ul, ol';
 
@@ -56,7 +57,7 @@ export function createTurnInto({ instance, editmode, toast }) {
     if (!path) { toast('that block is the engine’s, not the file’s', 2600); return false; }
     const tag = b.tagName.toLowerCase();
     try {
-      const res = await fetch(`${em()?.base?.() ?? ''}/deck/edit/element/source?slide=${t.slide}&index=${t.index}`);
+      const res = await deckFetch(`${em()?.base?.() ?? ''}/deck/edit/element/source?slide=${t.slide}&index=${t.index}`);
       const j = await res.json().catch(() => ({}));
       if (!res.ok || typeof j.html !== 'string') throw new Error(j.error || 'no source for this element');
       const at = elementAt(j.html, path, tag);
@@ -97,7 +98,7 @@ export function createTurnInto({ instance, editmode, toast }) {
     const sorted = [...many].sort((a, b) => a.index - b.index);
     try {
       const sources = await Promise.all(sorted.map(async (t) => {
-        const res = await fetch(`${em()?.base?.() ?? ''}/deck/edit/element/source?slide=${slide}&index=${t.index}`);
+        const res = await deckFetch(`${em()?.base?.() ?? ''}/deck/edit/element/source?slide=${slide}&index=${t.index}`);
         const j = await res.json().catch(() => ({}));
         if (!res.ok || typeof j.html !== 'string') throw new Error(j.error || 'no source for this element');
         const at = elementAt(j.html, [], t.top.tagName.toLowerCase());

@@ -20,6 +20,7 @@
 
 import { escapeHtml } from './escape.js';
 import { closeOnBackdrop } from './overlay.js';
+import { deckFetch } from './session.js';
 import { sharedEventSource } from './shared-events.js';
 
 /** A language's name in its own language (`Français`), else the tag. */
@@ -93,7 +94,7 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
   const card = () => el?.querySelector('.narr-card');
 
   async function call(method, path, body) {
-    const r = await fetch(`${base()}${path}`, method === 'GET' ? {} : {
+    const r = await deckFetch(`${base()}${path}`, method === 'GET' ? {} : {
       method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}),
     });
     const j = await r.json().catch(() => ({}));

@@ -24,6 +24,8 @@ import { writeFileSync, readFileSync, mkdirSync, cpSync } from 'node:fs';
 import path from 'node:path';
 import { rmTemp, tmp as scratch, stop } from './helpers.mjs';
 import { fileURLToPath } from 'node:url';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');
@@ -414,7 +416,10 @@ test('the player reaches the edit server for this and nowhere else', () => {
   // Every request it makes is built the same way: the edit server's own
   // origin plus a literal path. Nothing a catalog supplied can become a URL
   // here, which is what keeps a manifest's `source` the server's to resolve.
-  const fetches = [...code.matchAll(/fetch\(([^\n]*)/g)].map((m) => m[1].trim());
+  // (`deckFetch`, session.js: `fetch` with the session token, sent to the
+  // deck's own server and to no other address)
+  assert.doesNotMatch(code, /(?<![.\w])fetch\(/, 'no bare fetch: every request carries the session');
+  const fetches = [...code.matchAll(/deckFetch\(([^\n]*)/g)].map((m) => m[1].trim());
   // listing, marking, the deck's own theme (PRESENTING) and its brand lock
   // (BRAND_PALETTE): four requests, all to the edit server by path
   assert.equal(fetches.length, 4, 'listing, marking, the deck\'s theme and its brand lock, and no fifth request');

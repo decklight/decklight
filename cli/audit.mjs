@@ -39,6 +39,31 @@ import { configVersion, isDeck } from './runtime-link.mjs';
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 
 /**
+ * The runtime each published decklight inlines, `{ version: sha256 }`
+ * (cli/released-runtimes.json, written by tools/released-runtimes.mjs from the
+ * npm tarballs). Read once; a missing or unreadable file knows no releases.
+ */
+let releasedCache = null;
+export function releasedRuntimes() {
+  if (!releasedCache) {
+    try { releasedCache = JSON.parse(readFileSync(new URL('./released-runtimes.json', import.meta.url), 'utf8')); } catch { releasedCache = {}; }
+  }
+  return releasedCache;
+}
+
+/**
+ * Every build this install can vouch for, `Map<sha256, version>`: its own
+ * (`installed`) and each published release. Only these bytes are the engine;
+ * anything else in the runtime's place is the deck's own code (PRESENTING).
+ */
+export function knownRuntimes({ installed = installedRuntime(), released = releasedRuntimes() } = {}) {
+  const known = new Map();
+  for (const [version, hash] of Object.entries(released ?? {})) known.set(hash, version);
+  if (installed) known.set(installed.hash, installed.version ?? 'this install');
+  return known;
+}
+
+/**
  * The deck's own claim about which runtime it carries.
  *
  * Read from the build banner, because minification renames the exported
@@ -113,6 +138,25 @@ export function isBootCall(inner) {
 /** Does this block define the runtime? (upgrade's fallback locator, verbatim.) */
 const definesRuntime = (s) => /(?:\bvar\s+|\bwindow\.)Decklight\s*=/.test(s.inner);
 
+/** A `src` that names a scheme, a host or the server's root: not a file beside the deck. */
+const ABSOLUTE_SRC = /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i;
+
+/**
+ * Whether a relative `src` naming decklight.js is the engine: a file the deck
+ * links that is not on disk is answered with this install's own (pkg.mjs
+ * packageAsset), and one that is on disk has to be a build decklight knows.
+ * Without the deck's path there is no disk to look at, and the install answers.
+ */
+function linkedIsKnown(src, { deckPath, known }) {
+  if (!deckPath) return true;
+  let rel = src.replace(/[?#].*$/, '');
+  try { rel = decodeURIComponent(rel); } catch { /* left as written */ }
+  const file = path.resolve(path.dirname(deckPath), rel);
+  let text;
+  try { text = readFileSync(file, 'utf8'); } catch { return true; }
+  return known.has(sha256(inlineRuntime(text).trim()));
+}
+
 /**
  * Sort every `<script>` in `html` into what it is.
  *
@@ -121,27 +165,20 @@ const definesRuntime = (s) => /(?:\bvar\s+|\bwindow\.)Decklight\s*=/.test(s.inne
  * voice manifests) · `template` (`type="text/template"` — never executed by any
  * browser) · `boot` (the `Decklight.init` call) · `external` (someone else's
  * `src=`) · `unaccounted` (executes, matches nothing above).
+ *
+ * The engine is a matter of BYTES, never of shape (PRESENTING). An inline
+ * block is `runtime` only when it hashes to a build this install knows
+ * (`known`: its own and every published release). One that looks the part,
+ * carrying the runtime marker or defining `Decklight`, and is anything else
+ * is `unaccounted`, flagged `claims`, because whatever it is, decklight did
+ * not write it. A `src` is the engine only when it is relative, and, given
+ * the deck's path, when the file it reaches on disk (if any) is a known build
+ * too; an absolute one is `external` whatever its file name.
  */
-export function classifyScripts(html) {
+export function classifyScripts(html, { known, deckPath = null } = {}) {
   const all = scripts(html);
-  // the MARKED block is an embedded one: init marks a linked deck's <script src>
-  // with the same attribute (#517), and that is the engine by reference, below
-  const marked = all.find((s) => /\bdata-decklight-runtime\b/i.test(s.attrs) && !/\bsrc\s*=/i.test(s.attrs));
-  // Unmarked decks (bundle writes a bare <script>): the runtime is the block
-  // defining Decklight before the init call — upgrade's fallback, so the two
-  // commands always agree on which block is the engine.
-  let fallback = null;
-  if (!marked) {
-    const initAt = all.findIndex((s) =>
-      !/\bsrc\s*=/i.test(s.attrs) && /Decklight\.init\s*\(/.test(s.inner) && !definesRuntime(s));
-    for (let i = initAt - 1; i >= 0; i--) {
-      if (!/\bsrc\s*=/i.test(all[i].attrs) && definesRuntime(all[i])) { fallback = all[i]; break; }
-    }
-    // no init call at all — a bundled deck as data (#520) boots from its
-    // configuration block, so the engine is simply the block defining it
-    if (initAt === -1) fallback = all.find((s) => !/\bsrc\s*=/i.test(s.attrs) && definesRuntime(s)) ?? null;
-  }
-  const runtimeBlock = marked ?? fallback;
+  if (!all.length) return [];
+  if (known === undefined) known = knownRuntimes();
 
   return all.map((s) => {
     const type = /\btype\s*=\s*["']([^"']+)["']/i.exec(s.attrs)?.[1]?.toLowerCase() ?? '';
@@ -149,14 +186,25 @@ export function classifyScripts(html) {
     // start/end are the block's byte range in `html` — carried so a caller can
     // act on a block, not merely name it (NO_TRUST#STRICT splices on them).
     const at = { line: lineAt(html, s.start), bytes: s.inner.length, start: s.start, end: s.end };
-    if (s === runtimeBlock) return { kind: 'runtime', ...at, inner: s.inner };
+    const executes = !type || /^(text\/javascript|application\/javascript|module)$/.test(type);
+    // the marker on an EMBEDDED block: init marks a linked deck's <script src>
+    // with the same attribute (#517), and that is the engine by reference, below
+    if (!src && executes && (/\bdata-decklight-runtime\b/i.test(s.attrs) || definesRuntime(s))) {
+      const hash = sha256(s.inner.trim());
+      if (known.has(hash)) return { kind: 'runtime', ...at, inner: s.inner, hash, release: known.get(hash) };
+      return { kind: 'unaccounted', ...at, claims: true, hash, snippet: `not a decklight build — ${snippet(s.inner)}` };
+    }
     if (src) {
-      // a source deck loads dist/decklight.js by reference; anything else with
-      // a src is a third party and is named as one
-      return /(^|\/)decklight(\.min)?\.js(\?|#|$)/i.test(src)
+      // a source deck loads dist/decklight.js by reference, relative to itself;
+      // anything else with a src is a third party and is named as one
+      if (/(^|\/)decklight(\.min)?\.js(\?|#|$)/i.test(src) && !ABSOLUTE_SRC.test(src.trim())) {
+        if (!linkedIsKnown(src.trim(), { deckPath, known })) {
+          return { kind: 'unaccounted', ...at, src, claims: true, snippet: `${src} — not a decklight build` };
+        }
         // the version the deck says it was written for (init / upgrade --link write it)
-        ? { kind: 'runtime-src', ...at, src, written: /\bdata-decklight-version\s*=\s*["']([^"']+)["']/i.exec(s.attrs)?.[1] ?? null }
-        : { kind: 'external', ...at, src, snippet: src };
+        return { kind: 'runtime-src', ...at, src, written: /\bdata-decklight-version\s*=\s*["']([^"']+)["']/i.exec(s.attrs)?.[1] ?? null };
+      }
+      return { kind: 'external', ...at, src, snippet: src };
     }
     // Data, not findings. A JSON block is inert until the runtime reads it —
     // no browser executes it — so casts, visemes and voice manifests are
@@ -183,6 +231,9 @@ function dataSubtype(attrs) {
 
 /** Attributes whose value a browser treats as a URL to follow or load. */
 const URL_ATTRS = /^(href|src|action|formaction|xlink:href|data)$/i;
+
+/** The attribute that gives each frame-like element the document it loads. */
+const FRAME_SOURCE = { iframe: 'src', frame: 'src', embed: 'src', object: 'data' };
 
 /**
  * The value the way a browser would read it before deciding what it is:
@@ -222,6 +273,11 @@ const blankInner = (html, re) =>
  *     value resolves to `javascript:` or `data:text/html`
  *   - `srcdoc` — an inline document that inherits the deck's CSP, so script
  *     inside it runs under the same `'unsafe-inline'` that lets the deck boot
+ *   - the source of a frame or an embed (`<iframe>`, `<frame>` and `<embed>`
+ *     `src`, `<object>` `data`) that is not an `https:` URL: anything else
+ *     the deck's server can answer is a page on the deck's own origin, which
+ *     this scan never reads. An `https:` frame is another site's page, in its
+ *     own origin (what Add ▸ Web page writes), and is not named.
  *
  * Deliberately NOT named: a handler *mentioned* in prose, an HTML comment, an
  * escaped code sample (`&lt;img onerror=…&gt;` never forms a tag), or the
@@ -267,7 +323,8 @@ export function executableAttributes(html) {
         /^on[a-z]+$/i.test(name) && a[2] !== undefined ? 'handler'
           : URL_ATTRS.test(name) && /^(javascript:|data:text\/html)/.test(resolvedValue(value)) ? 'executable URL'
             : /^srcdoc$/i.test(name) && value.trim() ? 'inline document'
-              : null;
+              : FRAME_SOURCE[m[1].toLowerCase()] === name.toLowerCase() && value.trim() && !/^https:/.test(resolvedValue(value)) ? 'frame'
+                : null;
       if (!what) continue;
       const start = attrsStart + a.index;
       const end = start + a[0].length;
@@ -284,27 +341,31 @@ export function executableAttributes(html) {
 /**
  * The whole label, as data. the no-trust mode prints it; `--check` exits on it.
  *
- * `runtime.state` is deliberately three-valued. A version this install does not
- * have cannot be hash-checked here at all, and saying so is the honest answer —
- * see the note on hashes in the PR: this package can only vouch for the build it
- * ships, and inventing hashes for versions it has never seen would be the exact
- * manufactured confidence the inventory refuses elsewhere.
+ * An inlined runtime is one of three things: this install's build
+ * (`matches`), a published decklight's (`other-version`, from the hashes in
+ * cli/released-runtimes.json), or neither (`unknown`). Neither is not a
+ * version note: those bytes are not decklight's, so the block is counted
+ * with the unaccounted ones, and opening the deck asks first (PRESENTING).
+ *
+ * `deckPath`, when given, lets a linked `decklight.js` be read from disk the
+ * way the deck's server would serve it.
  */
-export function auditDeck(html, { installed = installedRuntime() } = {}) {
-  const blocks = classifyScripts(html);
+export function auditDeck(html, { installed = installedRuntime(), released = releasedRuntimes(), deckPath = null } = {}) {
+  const known = knownRuntimes({ installed, released });
+  const blocks = classifyScripts(html, { known, deckPath });
   const handlers = executableAttributes(html);
   const rt = blocks.find((b) => b.kind === 'runtime');
   const rtSrc = blocks.find((b) => b.kind === 'runtime-src');
+  const imposter = blocks.find((b) => b.claims && b.hash);
   const version = runtimeVersion(html);
 
   let runtime;
   if (rt) {
-    const hash = sha256(rt.inner.trim());
-    const state = !installed ? 'uncheckable'
-      : hash === installed.hash ? 'matches'
-        : version && installed.version && version !== installed.version ? 'other-version'
-          : 'differs';
-    runtime = { kind: 'inline', version, hash, state, installedVersion: installed?.version ?? null };
+    const state = installed && rt.hash === installed.hash ? 'matches' : 'other-version';
+    runtime = { kind: 'inline', version: state === 'matches' ? (version ?? installed.version) : rt.release, hash: rt.hash, state,
+      installedVersion: installed?.version ?? null };
+  } else if (imposter) {
+    runtime = { kind: 'inline', version, hash: imposter.hash, state: 'unknown', installedVersion: installed?.version ?? null };
   } else if (rtSrc) {
     // A source deck's engine is a separate file this audit never sees. Naming
     // that limit beats hashing the empty <script> tag and reporting a match.
@@ -360,8 +421,10 @@ export function auditDeck(html, { installed = installedRuntime() } = {}) {
  * the same file to someone else or diff it against the original.
  *
  * What survives is exactly what the label calls accounted for: the runtime
- * (inlined or by `src`), the `Decklight.init` boot call, JSON data blocks and
- * templates. That set is not a convenience — it is what a deck needs to render
+ * (inlined, when its bytes are a build decklight knows, or by a relative
+ * `src`), the `Decklight.init` boot call, JSON data blocks and templates. A
+ * block in the runtime's place that is no known build is unaccounted, and
+ * goes like any other. That set is not a convenience — it is what a deck needs to render
  * itself. Builds, layouts, themes and `data-chart` JSON are markup and CSS and
  * attributes, so they are never in the blast radius to begin with.
  *
@@ -374,7 +437,8 @@ export function auditDeck(html, { installed = installedRuntime() } = {}) {
  *
  * Executable ATTRIBUTES go in the same pass, because the label names them
  * (`executableAttributes` is the one scanner both share): an inline `onerror=`
- * handler, a `javascript:` href, an inline `srcdoc` document. An attribute is
+ * handler, a `javascript:` href, an inline `srcdoc` document, a frame's
+ * source that is not an `https:` URL (the frame stays, empty). An attribute is
  * spliced OUT of its tag with nothing in its place — a comment cannot live
  * inside a tag, and the fixed-text rule holds either way: none of the removed
  * bytes enter the page. Widening the label without this stripper (or the
@@ -385,8 +449,8 @@ export function auditDeck(html, { installed = installedRuntime() } = {}) {
  * trick this scan does not see is a parser trick strict serves, which is why
  * the label is an inventory and never a verdict.
  */
-export function stripUnaccounted(html) {
-  const blocks = classifyScripts(html);
+export function stripUnaccounted(html, { deckPath = null, known = knownRuntimes() } = {}) {
+  const blocks = classifyScripts(html, { known, deckPath });
   const strippedBlocks = blocks.filter((b) => b.kind === 'unaccounted' || b.kind === 'external');
   // An attribute inside a block that is going away rides out with the block's
   // own splice — splicing its range a second time would corrupt what survives.
@@ -409,9 +473,8 @@ export function stripUnaccounted(html) {
 
 const RUNTIME_LINE = {
   matches: (r) => `runtime ${r.version ?? '(unversioned)'} — sha256 ${r.hash.slice(0, 12)}, identical to this install`,
-  differs: (r) => `runtime ${r.version ?? '(unversioned)'} — sha256 ${r.hash.slice(0, 12)}, DIFFERS from this install's build of ${r.installedVersion}`,
-  'other-version': (r) => `runtime ${r.version} — sha256 ${r.hash.slice(0, 12)}, not comparable here (this install ships ${r.installedVersion})`,
-  uncheckable: (r) => `runtime ${r.version ?? '(unversioned)'} — sha256 ${r.hash.slice(0, 12)}, no installed build to compare against`,
+  'other-version': (r) => `runtime ${r.version} — sha256 ${r.hash.slice(0, 12)}, the published build of decklight ${r.version}; DIFFERS from this install's build${r.installedVersion ? ` of ${r.installedVersion}` : ''}`,
+  unknown: (r) => `code in the runtime's place — sha256 ${r.hash.slice(0, 12)}, DIFFERS from this install's build${r.installedVersion ? ` of ${r.installedVersion}` : ''} and from every published one: it is not decklight's`,
   'not-inlined': (r) => `runtime linked from ${r.src} — written for ${r.version ?? 'an unrecorded version'}, served as this install's ${r.installedVersion ?? 'build'}`
     + (r.majorMismatch ? ' — a different MAJOR; behaviour may differ (decklight upgrade records the deck as written for this one)' : ''),
   data: (r) => `${r.scripts ? 'no runtime in this file' : 'no script in this file'} — the runtime is the one this install serves (${r.installedVersion ?? 'unbuilt'}); written for ${r.version ?? 'an unrecorded version'}`
@@ -447,7 +510,8 @@ export function formatLabel(report, { indent = '  ' } = {}) {
   if (!counts.handlers) {
     lines.push(`${indent}  0 inline handlers or executable URLs in attributes`);
   } else {
-    lines.push(`${indent}  ${counts.handlers} executable attribute${counts.handlers === 1 ? '' : 's'} — this file runs code outside any script block:`);
+    const frames = handlers.some((h) => h.kind === 'frame');
+    lines.push(`${indent}  ${counts.handlers} executable attribute${counts.handlers === 1 ? '' : 's'}${frames ? ' or local frame source' + (counts.handlers === 1 ? '' : 's') : ''} — this file runs code outside any script block:`);
     for (const h of handlers) {
       lines.push(`${indent}    line ${String(h.line).padStart(5)}  ${`<${h.tag}>`.padEnd(10)}  ${h.snippet}`);
     }

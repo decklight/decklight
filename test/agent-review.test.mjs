@@ -5,6 +5,7 @@
 // slide, the rules it is asked about, and the check every answer goes through
 // before Check deck… lists a single finding.
 
+import { fence } from '../tools/agent-fence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -107,8 +108,9 @@ test('a finding follows its slide when it moves, and goes when the slide is edit
 test('the fix is one finding, on one slide, and a figure is never given an invented source', () => {
   const f = { slide: 4, title: 'Growth', rule: 'unsourced-figure', message: '40% has no source.', fix: 'Cite the report.' };
   const p = fixPrompt(f);
-  assert.match(p, /^On slide 4 \("Growth"\), fix this one review finding and nothing else\./);
-  assert.match(p, /40% has no source\. What to do: Cite the report\./);
+  assert.match(p, /^On slide 4, fix this one review finding and nothing else\./);
+  // the finding quotes the slide: it rides fenced, title and all (PRESENTING_EDITING, agents)
+  assert.ok(p.endsWith(fence('review finding', 'Slide title: Growth\nThe problem: 40% has no source.\nWhat to do: Cite the report.')), p);
   assert.match(p, /only if you can open and read it/);
   assert.doesNotMatch(fixPrompt({ ...f, rule: 'topic-title' }), /open and read/);
 });

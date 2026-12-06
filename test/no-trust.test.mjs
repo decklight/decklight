@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { CSP } from '../cli/serve.mjs';
 import { allowRemote } from '../cli/serve.mjs';
 import { createRemoteRelay } from '../cli/remote.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch, sessionOf } from './helpers.mjs';
 
 /**
  * Windows has no POSIX signals: `child.kill('SIGINT')` there is
@@ -461,7 +463,7 @@ test('--remote hosts the clicker, and the write family still refuses', async (t)
 
   // the presenting control channel exists…
   const ping = await (await fetch(base + '/deck/ping')).json();
-  assert.deepEqual(ping, { ok: true, name: 'talk.html', noTrust: true, locked: true, review: { mode: 'no-trust', git: false, by: null, store: 'talk.review.jsonl' }, phone: true, container: false });
+  assert.deepEqual(ping, { ok: true, name: 'talk.html', noTrust: true, locked: true, review: { mode: 'no-trust', git: false, by: null, store: 'talk.review.jsonl' }, phone: true, container: false, session: true });
   assert.equal(ping.agents, undefined, 'and reports no agent roster — there is nothing here that runs one');
 
   // …the controller and its QR are served…
@@ -747,10 +749,10 @@ test('without --upstream-pull the pull route is dead, not forbidden', async (t) 
 });
 
 test('the pull refuses every origin that is not exactly this server', async (t) => {
-  // The strict gate, isOwnOrigin, not allowEditRequest — and the difference is
-  // the whole point: `null` is a SANDBOXED IFRAME's origin, which is exactly
-  // what presenter plugins run in. The looser gate admits it; this one must
-  // not, or an installed timer widget can fast-forward the repository.
+  // `null` is a SANDBOXED IFRAME's origin, which is exactly what presenter
+  // plugins run in: an installed timer widget must not be able to fast-forward
+  // the repository. And a route that acts for a reader answers this server's
+  // page only, so not a bare caller either, even one holding the session.
   const { work } = clonePair(t);
   const { base } = await startPresent(t, work, { cwd: work, extraArgs: ['--upstream-pull'],
     env: { CI: undefined, DECKLIGHT_NO_UPSTREAM_CHECK: undefined } });
@@ -760,9 +762,13 @@ test('the pull refuses every origin that is not exactly this server', async (t) 
     ['no Origin at all', {}],
     ['loopback on another port', { Origin: 'http://127.0.0.1:1' }],
   ]) {
-    const r = await fetch(`${base}/deck/upstream/pull`, { method: 'POST', headers });
+    // the bare fetch: nothing added for the caller, and the token sent, so it is the ORIGIN that is refused
+    const r = await globalThis.fetch(`${base}/deck/upstream/pull`, { method: 'POST', headers: { ...headers, 'x-decklight-token': await sessionOf(base) } });
     assert.equal(r.status, 403, `${why} was allowed to pull`);
   }
+  // …and this server's own origin without the session is refused as well
+  const r = await globalThis.fetch(`${base}/deck/upstream/pull`, { method: 'POST', headers: { Origin: base } });
+  assert.equal(r.status, 403, 'the right origin, without the session token, was allowed to pull');
 });
 
 test('the armed pull fast-forwards, and only ever fast-forwards', async (t) => {

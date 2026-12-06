@@ -34,6 +34,7 @@ export {
 import {
   resolveAnchor, VERDICT_NOTE, indexSlides, foldReview,
 } from '../../tools/review-anchor.mjs';
+import { deckFetch } from './session.js';
 
 // ── anchoring ─────────────────────────────────────────────────────────────
 //
@@ -134,7 +135,7 @@ export function createReview({
     await editReady();
     if (editBase() != null) { probed = false; return null; }
     try {
-      const r = await fetch('/deck/ping');
+      const r = await deckFetch('/deck/ping');
       const j = r.ok ? await r.json() : null;
       probed = j?.ok && j.review ? '' : false;
     } catch { probed = false; }
@@ -146,7 +147,7 @@ export function createReview({
     const from = `${base !== null ? base : (editBase() ?? '')}/deck/review/comments`;
     if (base === null && editBase() == null) return { records: [], skipped: 0, can: 'none' };
     try {
-      const r = await fetch(from);
+      const r = await deckFetch(from);
       const j = await r.json();
       if (!j?.ok) throw new Error(j?.error || 'unreadable');
       const state = { records: j.records ?? [], skipped: j.skipped ?? 0, can: base !== null ? 'comment' : 'resolve' };
@@ -155,7 +156,7 @@ export function createReview({
       // for a minute. A reviewer's overlay has no edit server and skips it.
       if (state.can === 'resolve' && incoming) {
         try {
-          const ir = await fetch(`${editBase() ?? ''}/deck/review/incoming`);
+          const ir = await deckFetch(`${editBase() ?? ''}/deck/review/incoming`);
           const ij = await ir.json();
           if (ij?.ok) state.incoming = ij;
         } catch { /* the section simply is not there */ }
@@ -462,7 +463,7 @@ export function createReview({
     const base = editBase();
     if (base == null) { toast('only the edit server can look that far back'); return; }
     try {
-      const res = await fetch(`${base}/deck/review/at?id=${encodeURIComponent(r.id)}`);
+      const res = await deckFetch(`${base}/deck/review/at?id=${encodeURIComponent(r.id)}`);
       const j = await res.json();
       if (!j?.ok) throw new Error(j?.error || `HTTP ${res.status}`);
       context = { id: r.id, data: j };
@@ -490,7 +491,7 @@ export function createReview({
     const here = instance.state.slide;
     const at = slidesNow()[here - 1];
     try {
-      const res = await fetch(`${base}/deck/review/comments`, {
+      const res = await deckFetch(`${base}/deck/review/comments`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ op: 'anchor', re: r.id, slide: here, title: at?.title, fp: at?.fp }),
@@ -521,7 +522,7 @@ export function createReview({
     if (armedDelete !== r.id) { armedDelete = r.id; armedAnchor = null; render(await load()); return; }
     armedDelete = null;
     try {
-      const res = await fetch(`${base}/deck/review/comments`, {
+      const res = await deckFetch(`${base}/deck/review/comments`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ op: 'delete', re: r.id }),
@@ -547,7 +548,7 @@ export function createReview({
       : editBase() != null ? { url: `${editBase()}/deck/review/comments`, mine: true } : null;
     if (!where) return false;
     try {
-      const r = await fetch(where.url, {
+      const r = await deckFetch(where.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ slide, title: anchor?.title, fp: anchor?.fp, body }),
@@ -599,7 +600,7 @@ export function createReview({
     // two-step would protect.
     const op = (r.branch ? r.done : r.resolved) ? 'reopen' : 'resolve';
     try {
-      const res = await fetch(`${base}/deck/review/comments`, {
+      const res = await deckFetch(`${base}/deck/review/comments`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ op, re: r.id }),
@@ -618,7 +619,7 @@ export function createReview({
     if (!armedSubmit) { armedSubmit = true; render(await load()); return; }
     armedSubmit = false;
     try {
-      const r = await fetch(`${base}/deck/review/submit`, { method: 'POST' });
+      const r = await deckFetch(`${base}/deck/review/submit`, { method: 'POST' });
       const j = await r.json();
       if (!j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
       toast(`review pushed → ${j.branch}`);

@@ -31,6 +31,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dumpDom, resultsFrom, timedOut } from './harness.mjs';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, 'narration.html');
@@ -75,17 +76,46 @@ const MODE_WALL_MS = Number(process.env.NARRATION_MODE_TIMEOUT_MS ?? 90_000);
  * environmental and must fail — retrying until it works is how a real hang
  * becomes a green tick that takes twice as long.
  */
+/** The stand-in for the deck server's proxy: argv[1] is the bridge's port, the token comes in the environment. */
+const RELAY = `
+const { createServer, request } = require('node:http');
+const port = Number(process.argv[1]);
+const token = process.env.DECKLIGHT_SESSION;
+const page = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type',
+  'access-control-expose-headers': 'x-tts-cost, x-tts-tokens, x-tts-cached, x-tts-take' };
+const relay = createServer((req, res) => {
+  if (req.method === 'OPTIONS') { res.writeHead(204, page); res.end(); return; }
+  const { host, origin, referer, ...headers } = req.headers;
+  const up = request({ host: '127.0.0.1', port, method: req.method, path: req.url,
+    headers: { ...headers, host: '127.0.0.1:' + port, 'x-decklight-token': token } }, (r) => {
+    res.writeHead(r.statusCode || 502, { ...r.headers, ...page });
+    r.pipe(res);
+  });
+  up.on('error', () => { if (!res.headersSent) res.writeHead(503, page); res.end(); });
+  req.pipe(up);
+});
+relay.listen(0, '127.0.0.1', () => console.log(relay.address().port));
+process.on('SIGTERM', () => process.exit(0));
+`;
+
 /**
  * A REAL `decklight tts --engine say` for the one mode that asserts the
  * product rather than a stub. Resolves to { url, stop } or null when this
  * machine cannot speak (no say: everywhere but macOS, and a mac runner with
  * no voices) — the mode is then skipped, by name, not failed.
+ *
+ * A bridge answers no web page itself (tools/bridge.mjs, SPEC
+ * PRESENTING_VOICE), and this page is opened from disk, so the harness stands
+ * in for the deck server's proxy: `url` is a relay on another loopback port
+ * that hands the bridge its session token, as `/deck/tts` does, and answers
+ * the page.
  */
 async function bootSayBridge() {
   if (process.platform !== 'darwin') return null;
   const CLI = fileURLToPath(new URL('../cli/decklight.mjs', import.meta.url));
+  const token = randomBytes(24).toString('base64url');
   const child = spawn(process.execPath, [CLI, 'tts', '--engine', 'say', '--port', '0'],
-    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, XDG_CACHE_HOME: `${process.env.TMPDIR ?? '/tmp'}/dl-realsay-cache` } });
+    { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, XDG_CACHE_HOME: `${process.env.TMPDIR ?? '/tmp'}/dl-realsay-cache`, DECKLIGHT_SESSION: token } });
   let out = '';
   child.stdout.on('data', (c) => { out += c; });
   child.stderr.on('data', (c) => { out += c; });
@@ -97,13 +127,25 @@ async function bootSayBridge() {
     child.on('exit', () => { clearInterval(scan); resolve(null); });
     setTimeout(() => { clearInterval(scan); resolve(null); }, 20_000);
   });
+  let relay = null;
   const stop = () => new Promise((ok) => {
+    relay?.kill('SIGTERM');
     child.once('exit', ok);
     child.kill('SIGTERM');
     setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 3000).unref();
   });
   if (!url) { await stop(); return null; }
-  return { url, stop };
+  // its own process: the page is rendered by a synchronous Chrome call, which
+  // holds this one's event loop for the whole render
+  relay = spawn(process.execPath, ['-e', RELAY, String(new URL(url).port)],
+    { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, DECKLIGHT_SESSION: token } });
+  const relayUrl = await new Promise((resolve) => {
+    let said = '';
+    relay.stdout.on('data', (c) => { said += c; const m = /^(\d+)$/m.exec(said); if (m) resolve(`http://127.0.0.1:${m[1]}`); });
+    relay.on('exit', () => resolve(null));
+  });
+  if (!relayUrl) { await stop(); return null; }
+  return { url: relayUrl, stop };
 }
 
 function run(mode, extra = '') {

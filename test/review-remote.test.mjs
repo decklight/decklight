@@ -25,6 +25,8 @@ import {
 import { parseReview, mergeById, serializeRecord, reviewPathFor } from '../cli/review-store.mjs';
 import { submitReview } from '../cli/review-submit.mjs';
 import { foldReview } from '../tools/review-anchor.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 const gitIn = (dir) => (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
 

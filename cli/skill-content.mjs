@@ -405,8 +405,13 @@ after each logical change:
 
 \`\`\`sh
 curl -sf -X POST localhost:8788/deck/edit/commit \\
+  -H "x-decklight-token: $(node -p 'JSON.parse(fs.readFileSync(os.homedir()+"/.decklight/run/8788.json")).token')" \\
   -H 'content-type: application/json' -d '{"message":"split the crowded video slides"}'
 \`\`\`
+
+The server answers only a caller that holds its session token; it leaves the
+token for tools you run yourself in \`~/.decklight/run/<port>.json\`, which is
+what the second line reads.
 
 A subject for THAT change, never "updated the deck". Name a slide by its
 title, or by a few words when it has none (*the closing slide*, *the
@@ -475,7 +480,9 @@ token or a literal; \`check\` names each one that is not (\`off-role\`).
 When the deck is open in write mode (\`decklight deck.html\`), commit each logical
 change you finish rather than leaving it to the timer's generic \`autosave\`:
 \`curl -sf -X POST localhost:8788/deck/edit/commit -H 'content-type: application/json'
--d '{"message":"what this change did"}'\`, naming a slide by its title (or a
+-H "x-decklight-token: $(node -p 'JSON.parse(fs.readFileSync(os.homedir()+"/.decklight/run/8788.json")).token')"
+-d '{"message":"what this change did"}'\` (the token is the running server's, left
+in that file for tools you run yourself), naming a slide by its title (or a
 few words when it has none), never by its number. No server listening means no
 authoring session — skip it and carry on.
 

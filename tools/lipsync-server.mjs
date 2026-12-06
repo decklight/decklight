@@ -27,8 +27,9 @@
 // pose → seamless per-sentence cuts, near real-time on a decent GPU);
 // SadTalker suits BATCH clips (tools/lipsync.mjs) — minutes per clip.
 //
-// CORS is wide open (decks run on file://, origin "null") — the server binds
-// 127.0.0.1 only. Results are cached ON DISK keyed by a hash of (audio,
+// It answers the deck server's proxy (`/deck/lipsync/`) and decklight's own
+// tools, with the run's session token, and no web page directly
+// (tools/bridge.mjs, SPEC PRESENTING_VOICE). Results are cached ON DISK keyed by a hash of (audio,
 // route, params): restarts keep the cache, so a replayed deck costs nothing
 // and the player's 10-sentence lookahead only ever pays for new sentences.
 
@@ -45,7 +46,7 @@ import { createVeo, DEFAULT_PROMPT, VEO_MODELS } from './veo.mjs';
 import { argReader, isMain, parsePort, badPort } from './args.mjs';
 import { runRhubarb, rhubarbRecognizer, runWav2lip, runSadtalker, muteFaststart, prepareStill, faceBox, headCrop, mouthComposite, isClip, prepareClip, CLIP_MAX_SECONDS } from './lipsync-engines.mjs';
 import { loadLipsyncConfig, saveLipsyncConfig, lipsyncConfigPath, videoSetup, SETUP_HINT, portraitsDir, withPortrait } from './lipsync-config.mjs';
-import { corsHeaders, readBody } from './bridge.mjs';
+import { readBody, gateBridge, refuse, bridgeSession, AUDIO_MAX } from './bridge.mjs';
 import { readyLine } from '../cli/banner.mjs';
 
 const run = promisify(execFile);
@@ -145,6 +146,8 @@ photo puts the face lower in Veo's 9:16 frame — chin off the bottom. Nudge
   const { opt, opts } = argReader(args);
   const port = parsePort(opt('--port', 8789));
   if (port === null) { console.error(`decklight lipsync: ${badPort('--port', opt('--port'))}`); process.exitCode = 1; return; }
+  // the run's session (tools/bridge.mjs): handed over by `decklight <deck>`, or minted
+  const { session, record } = bridgeSession();
   // Flags win; what `--save` remembered fills the rest (tools/lipsync-config.mjs),
   // so a talking head set up once starts with every `decklight <deck>`.
   const saved = loadLipsyncConfig() ?? {};
@@ -419,13 +422,15 @@ photo puts the face lower in Veo's 9:16 frame — chin off the bottom. Nudge
     return { body: readFileSync(out), cached: false };
   }
 
-  const CORS = corsHeaders('x-lipsync-cached');
-
   const server = createServer(async (req, res) => {
-    if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
-    const url = new URL(req.url, 'http://localhost');
+    // Who may call (tools/bridge.mjs, SPEC PRESENTING_VOICE): the deck
+    // server's proxy and decklight's own tools, with the session token. Asked
+    // before anything else, the body included.
+    const gate = gateBridge(req, { port: server.address()?.port, session });
+    if (!gate.ok) return refuse(res, gate);
+    const { url } = gate;
     if (req.method === 'GET' && url.pathname === '/ping') {
-      res.writeHead(200, { ...CORS, 'content-type': 'application/json' });
+      res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({
         ok: true,
         engines: { viseme: visemeOk, video: videoEngines },
@@ -444,17 +449,17 @@ photo puts the face lower in Veo's 9:16 frame — chin off the bottom. Nudge
       try {
         const { file } = await stillFor(url.searchParams.get('name') || 'default');
         if (!file) throw new Error('no still for a film without ffmpeg');
-        res.writeHead(200, { ...CORS, 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600' });
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'max-age=3600' });
         return res.end(readFileSync(file));
       } catch (e) {
-        res.writeHead(404, { ...CORS, 'content-type': 'text/plain' });
+        res.writeHead(404, { 'content-type': 'text/plain' });
         return res.end(String(e.message ?? e));
       }
     }
     // A portrait filmed in the deck: prepared like any film, kept beside
     // lipsync.json, remembered there, and offered at once — no restart.
     if (req.method === 'POST' && url.pathname === '/portrait') {
-      const answer = (code, body) => { res.writeHead(code, { ...CORS, 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+      const answer = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
       const name = url.searchParams.get('name') || 'filmed';
       if (!/^[A-Za-z0-9_-]{1,40}$/.test(name) || name === 'default') return answer(400, { error: `a portrait name is letters, digits, - and _ (not '${name}')` });
       if (filmWhy) return answer(409, { error: filmWhy });
@@ -494,24 +499,23 @@ photo puts the face lower in Veo's 9:16 frame — chin off the bottom. Nudge
     }
     if (req.method === 'POST' && (url.pathname === '/viseme' || url.pathname === '/video')) {
       try {
-        const wav = await readBody(req);
-        if (wav.length < 44) { res.writeHead(400, CORS); return res.end('no audio'); }
+        const wav = await readBody(req, { max: AUDIO_MAX });
+        if (wav.length < 44) { res.writeHead(400); return res.end('no audio'); }
         const out = url.pathname === '/viseme'
           ? await visemes(wav, url.searchParams.get('text') ?? '')
           : await video(wav, url.searchParams.get('engine') ?? 'wav2lip', url.searchParams.get('portrait') ?? 'default');
         res.writeHead(200, {
-          ...CORS,
           'content-type': url.pathname === '/viseme' ? 'application/json' : 'video/mp4',
           'x-lipsync-cached': out.cached ? '1' : '0',
         });
         return res.end(out.body);
       } catch (e) {
         console.error(`  ${url.pathname.slice(1)} error: ${String(e).slice(0, 160)}`);
-        if (!res.headersSent) res.writeHead(502, CORS);
+        if (!res.headersSent) res.writeHead(502);
         return res.end(String(e));
       }
     }
-    res.writeHead(404, CORS);
+    res.writeHead(404);
     res.end();
   });
 
@@ -556,6 +560,7 @@ photo puts the face lower in Veo's 9:16 frame — chin off the bottom. Nudge
   // bridge running somewhere nothing will ever knock.
   if (asked === null) process.exit(0);
   server.listen(asked, '127.0.0.1', () => {
+    record(server.address()?.port ?? asked);
     const what = [visemeOk && 'visemes (rhubarb)', ...videoEngines.map((e) => `video (${e})`)].filter(Boolean).join(' · ')
       || 'no portrait yet — make one from the deck (V → Make my portrait…)';
     const ready = visemeOk || videoEngines.length > 0;

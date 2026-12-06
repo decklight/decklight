@@ -17,8 +17,13 @@
 // Serves the current working directory over localhost (so decks that
 // reference ../dist and ../themes just work), watches the deck file, and:
 //
-//   GET  /deck/ping            → { ok, deck, undo, redo, git, agents, agentBusy, wizards }
+//   GET  /deck/ping            → { ok, deck, undo, redo, git, agents, agentBusy, wizards } for the deck's own page;
+//                                { ok, name, session: false } for anyone else (a deck opened from disk, a second decklight)
 //   GET  /deck/events          → SSE; `reload` on deck change, `agent` job status
+//
+// Every route below asks for the session token the deck page was served with
+// (session.mjs; the gate is serve.mjs `gateRequest`, SPEC PRESENTING_EDITING).
+//
 //   POST /deck/edit/slide/notes           → { slide, text }           rewrite that slide's notes
 //   POST /deck/edit/timings         → { timings: [{ slide, seconds }] }  rehearsed times onto the sections
 //   POST /deck/edit/slide/layout          → { slide, layout }         write data-layout to the file
@@ -88,7 +93,9 @@ import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_FACE, VIDEO_REND
 import { visemesWhyNot } from '../tools/lipsync-config.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { agentAsk, agentCommand, agentModel, applyModelFlags, detectAgents, agentUnavailable, preferredAgent, setPreferredAgent, setAgentModel, takesModel, MODEL_ENV, claudeActivity } from './agents.mjs';
+import { agentAsk, agentCommand, agentModel, agentPermission, applyModelFlags, detectAgents, agentUnavailable, preferredAgent, setPreferredAgent, setAgentModel, setUnrestricted, takesModel, MODEL_ENV, claudeActivity } from './agents.mjs';
+import { folderState, trustFolder } from './agent-folders.mjs';
+import { fence } from '../tools/agent-fence.mjs';
 import { exitWhenOrphaned } from './supervise.mjs';
 import { readyLine } from './banner.mjs';
 
@@ -167,7 +174,8 @@ import {
   SAFE_CONFIG, canPull, checkUpstream, resolveInterval, resolveUpstream, runGit, upstreamSuppressed,
 } from './upstream.mjs';
 import { createRemoteRelay } from './remote.mjs';
-import { corsHeaders, readBody } from '../tools/bridge.mjs';
+import { takeSession, withSessionMeta, writeRunFile, removeRunFile, readRunToken, SESSION_HEADER } from './session.mjs';
+import { readBody } from '../tools/bridge.mjs';
 import { reviewPathFor, parseReview, serializeRecord, newId } from './review-store.mjs';
 import { createReviewRoutes } from './review-routes.mjs';
 import { createDeckRoutes } from './deck-routes.mjs';
@@ -178,7 +186,7 @@ import { foldReview } from '../tools/review-anchor.mjs';
 import { recordingImpact, impactWarning, slidesFromFiles } from '../tools/recording-impact.mjs';
 import { indexDeckFile, slideTextOf, knowsCommit } from './comments.mjs';
 import { deckAt } from './restore.mjs';
-import { escapeHtml, staticFiles, listenTakingOverIfNeeded, allowEditRequest, allowRemote, lanAddress, isOwnOrigin, CSP } from './serve.mjs';
+import { escapeHtml, staticFiles, listenTakingOverIfNeeded, gateRequest, lanAddress, isOwnOrigin, CSP } from './serve.mjs';
 import { reviewsWaiting, reviewLine, reviewCheckSuppressed } from './review-remote.mjs';
 import { configureEngine, loadCredentials, forgetCredentials, redactAnswers, validateSchema, provenance, BRIDGE_ADDR, CONFIGURED, UNREACHABLE, PREREQUISITE } from './wizard.mjs';
 import { parseSteps, STEP_NAME_MAX } from '../tools/steps.mjs';
@@ -188,17 +196,11 @@ import { registerTranslateRoutes, structureRefusal, newlyBehind } from './edit-t
 // boundary for the threat (#222). The dangerous caller is not off-machine: it
 // is the user's own browser, where any open tab can `fetch()` this port. Binding
 // 127.0.0.1 does nothing about that, and a wildcard `access-control-allow-origin`
-// actively invites it. So every request is gated by `allowEditRequest` on its
-// `Origin` (below), and CORS is echoed per request rather than granted to `*` —
-// a foreign site's `fetch` never reaches a handler. The one origin still let
-// through besides loopback is `null`: a file://-opened deck probes this server
-// directly, and the SPEC keeps that double-click path (PRESENTING).
-const corsHeadersFor = (origin) => ({
-  ...(origin !== undefined ? { 'access-control-allow-origin': origin } : {}),
-  'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-allow-headers': 'content-type',
-  vary: 'Origin',
-});
+// actively invites it. So every request passes `gateRequest` (serve.mjs)
+// before a handler is chosen: its `Host`, its `Origin`, and the per-run session
+// token the deck page was served with (session.mjs). Nothing here grants CORS
+// but the ping of a deck opened from disk, which learns only that a server is
+// running (SPEC PRESENTING_EDITING).
 
 // ── remote access & static serving: extracted to serve.mjs / remote.mjs ────
 // (NO_TRUST in MARKETPLACE.md: `decklight <deck> --no-trust` reuses the same core
@@ -3672,6 +3674,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // know, and commit-messages on (only that path reads `agentPref`), which is
   // why adding a SECOND deck to a repo was the way to find it.
   let agentPref = opt('--agent') ?? preferredAgent();
+  // `decklight <git url>` cloned this folder: an agent's first run here asks
+  // (folderAsk). Declared here for the same reason: ownCommit reads it.
+  const cloned = args.includes('--cloned');
   // this run's model (#918): into the env every agent spawn resolves it from
   applyModelFlags(opt);
   const port = parsePort(opt('--port', 8788));
@@ -3709,6 +3714,13 @@ export async function editMain(args, { onListen = null, client } = {}) {
   const remote = args.includes('--remote') || opt('--host') !== undefined;
   const host = remote ? opt('--host', '0.0.0.0') : '127.0.0.1';
   const token = remote ? randomBytes(16).toString('base64url') : null;
+  // The session (session.mjs, SPEC PRESENTING_EDITING): minted per run,
+  // written into the deck page as it is served and never into the file, and
+  // asked for on every route. It is not the phone's token: that one is typed
+  // into a URL and scanned off a screen, and opens the clicker and nothing else.
+  // Under `decklight <deck>` it is the run's, handed to the bridges too
+  // (SPEC PRESENTING_VOICE); run on its own, this server mints it.
+  const session = takeSession();
 
   // The served root. In write mode it is the cwd, as it always was: a source
   // deck reaches up for its runtime (`demo/talk.html` loading
@@ -3737,7 +3749,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // pull (NO_TRUST#UPSTREAM) re-runs it: never new bytes under an old verdict.
   const readAndAudit = () => {
     const bytes = container ? readContainer(deckPath).payload : readFileSync(deckPath);
-    const rep = auditDeck(bytes.toString('utf8'));
+    // a linked decklight.js is read the way this server would serve it (on disk first)
+    const rep = auditDeck(bytes.toString('utf8'), { deckPath: container ? null : deckPath });
     return {
       payload: bytes,
       report: rep,
@@ -3817,7 +3830,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // Consulted per request rather than decided once: after a pull `strict`
   // may have ratcheted on, and the bytes served have to follow the verdict
   // printed for them.
-  const strip = (text) => (audited?.strict ? stripUnaccounted(text).html : text);
+  // `file` is the page's own path, so a decklight.js it links is read where it would be served from
+  const strip = (text, file = deckPath) => (audited?.strict ? stripUnaccounted(text, { deckPath: container && file === deckPath ? null : file }).html : text);
   // Only the deck gets chrome. Every OTHER html file under the root still
   // gets the strict rewrite — strict that stopped at one file would be walked
   // around by a second page under the same root, and the deck can reach one
@@ -3826,8 +3840,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // chrome is deck-only: presenter chrome belongs to the document the
   // presenter is looking at, and the shim removes itself if framed anyway.
   const rewrite = (text, file) => {
-    const out = strip(text);
-    return file === deckPath ? injectChrome(out, chrome.plugins) : out;
+    const out = strip(text, file);
+    return file === deckPath ? withSessionMeta(injectChrome(out, chrome.plugins), session) : out;
   };
   // The deck served from memory below goes through the same seam a file
   // does: a deck that is only data (#520) gets the runtime referenced on its
@@ -4079,7 +4093,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
     // uncommitted work is over, so the nag re-arms for the NEXT one.
     resetEpisode();
     const sha = lastCommitSha;
-    if (wantMessages && sha) {
+    // no agent is asked in a folder the user has not let agents run in (folderAsk)
+    if (wantMessages && sha && !folderAsk()) {
       const template = message ?? `decklight: autosave ${basename(deckPath)}`;
       describeCommit({ cwd: root, sha, deckPath, template, agent: agentPref })
         .then((subject) => { if (subject) console.log(`  git: subject → "${subject}"`); })
@@ -4315,13 +4330,16 @@ export async function editMain(args, { onListen = null, client } = {}) {
   if (!noTrust) {
     let rt = null;
     try { rt = auditDeck(readDeck()).runtime; } catch { /* the deck is read again by every route; a bad read fails there */ }
-    if (rt?.kind === 'inline' && (rt.state === 'differs' || rt.state === 'other-version')) {
-      const what = rt.state === 'other-version'
-        ? `embeds runtime ${rt.version}; this install is ${rt.installedVersion}`
-        : `embeds a runtime that is not this install's build${rt.installedVersion ? ` of ${rt.installedVersion}` : ''}`;
+    if (rt?.kind === 'inline' && rt.state === 'other-version') {
+      const what = `embeds runtime ${rt.version}; this install is ${rt.installedVersion}`;
       startup('runtime',
         `${basename(deckPath)} ${what} · run: ${selfCommand()} upgrade ${deckRel}`,
         `  runtime: ${basename(deckPath)} ${what} — the deck may not wire up to this server; run decklight upgrade ${deckRel}`, 'warn');
+    } else if (rt?.kind === 'inline' && rt.state === 'unknown') {
+      // not a version to bring up to date: no decklight wrote these bytes, and
+      // you said you trust them when the deck opened
+      const what = 'carries code that is not decklight\'s in place of its runtime';
+      startup('runtime', `${basename(deckPath)} ${what}`, `  runtime: ${basename(deckPath)} ${what}`, 'warn');
     }
   }
   // The project's skill, if any, against this install (the same question the
@@ -4429,7 +4447,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
       remote: gitOn ? remoteState(root) : null,
       // with the model each runs on (#918): null for the agent's own default,
       // `takesModel: false` for one whose CLI has no flag for it
-      agents: agents.map((a) => ({ name: a.name, label: a.label, ...agentModelState(a) })),
+      agents: agents.map((a) => ({ name: a.name, label: a.label, ...agentModelState(a), ...agentPermission(a) })),
       // which one A reaches for, so the picker opens on it rather than
       // defaulting to the first detected agent every session (#125)
       preferredAgent: agentPref ?? null,
@@ -4452,13 +4470,14 @@ export async function editMain(args, { onListen = null, client } = {}) {
 
   // ── the phone remote (NO_TRUST#REMOTE) ───────────────────────────────────
   // The relay: controller page, QR, readout channel, the phone's taps onto the
-  // deck's stream. These are the only paths allowRemote lets through from off
+  // deck's stream. These are the only paths the gate lets through from off
   // this machine, and not one of them writes anything — the phone asks the
-  // deck to move, it never edits. The phone is a different origin from the
-  // deck (a LAN address, not localhost), so the relay's own endpoints need
-  // CORS; nothing else here does.
-  const PHONE_CORS = corsHeaders();
+  // deck to move, it never edits. The controller page is served by this
+  // server at the address the phone dialled, so its calls are same-origin and
+  // nothing here grants CORS: a tab on this machine that is not the deck's
+  // cannot click the deck forward, nor read the QR that carries the token.
   let actualPort = null;
+  let lanHosts = [];
   // The controller answers on loopback in either mode, flag or no flag (a
   // deck on this machine gets its position readout); only the LAN listener,
   // and the QR that points a phone at it, are what --remote adds.
@@ -4468,7 +4487,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     remoteUrl: () => `http://${lanAddress() ?? host}:${actualPort}/deck/remote?t=${token}`,
     relayToDeck: (event, data) => broadcast(event, data),
     deckCount: () => clients.size,
-    CORS: PHONE_CORS,
+    session,
   });
 
   // ── the upstream check (NO_TRUST#UPSTREAM) ───────────────────────────────
@@ -4694,9 +4713,12 @@ export async function editMain(args, { onListen = null, client } = {}) {
     if (!schema.validate) return true;
     // BRIDGE_ADDR is shared with provenance() so the destination the player
     // showed the presenter and the one this line posts to cannot drift apart.
+    // The bridge answers its session's holders only (tools/bridge.mjs): this
+    // run's, or the one the bridge on that port recorded.
+    const bridgeToken = readRunToken(BRIDGE_ADDR.split(':').pop()) ?? session;
     const r = await fetch(`http://${BRIDGE_ADDR}${schema.validate}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', [SESSION_HEADER]: bridgeToken },
       body: JSON.stringify({ engine: schema.engine, answers }),
       signal: AbortSignal.timeout(8000),
     });
@@ -5046,13 +5068,24 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // (`--tts-port`, `--lipsync-port`); these forward to them, body and
   // headers both ways, and answer 503 when the bridge is not there, which the
   // deck takes exactly as it takes no bridge at all.
+  //
+  // A bridge asks for a session token of its own on every route and answers no
+  // web page (tools/bridge.mjs, SPEC PRESENTING_VOICE). The gate above has
+  // already held this request to the deck's own page with this run's token, so
+  // what goes on is a call from this server: no `Origin`, no cookie, no `?t=`,
+  // and the BRIDGE's token. That is the one this run handed the bridges it
+  // started, or, for a bridge another run started and this one reuses, the
+  // one that bridge recorded under its port.
   const ttsPort = parsePort(opt('--tts-port', 8787)) ?? 8787;
   const lipsyncPort = parsePort(opt('--lipsync-port', 8789)) ?? 8789;
   const proxyTo = (port, name, rewritePath = (p) => p) => ({ req, res, url, body }) => new Promise((done) => {
-    const { host: _host, ...headers } = req.headers;
+    const { host: _host, origin: _origin, referer: _referer, cookie: _cookie, [SESSION_HEADER]: _token, ...headers } = req.headers;
+    const query = new URLSearchParams(url.search);
+    query.delete('t');
+    const search = String(query) ? `?${query}` : '';
     const upstream = httpRequest({
-      host: '127.0.0.1', port, method: req.method, path: rewritePath(url.pathname) + url.search,
-      headers: { ...headers, host: `127.0.0.1:${port}` },
+      host: '127.0.0.1', port, method: req.method, path: rewritePath(url.pathname) + search,
+      headers: { ...headers, host: `127.0.0.1:${port}`, [SESSION_HEADER]: readRunToken(port) ?? session },
     }, (up) => {
       res.writeHead(up.statusCode ?? 502, up.headers);
       up.pipe(res);
@@ -5090,8 +5123,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
     }
     return json(200, { ok: true, locked });
   }
-  function shutdownRoute({ res, json, CORS }) {
-    res.writeHead(200, { ...CORS, 'content-type': 'application/json' });
+  function shutdownRoute({ res }) {
+    res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
     // same shutdown a Ctrl-C takes — final autocommit, then actually exit —
     // once the response has cleared the socket, so the asker sees it land
@@ -5734,6 +5767,75 @@ export async function editMain(args, { onListen = null, client } = {}) {
 
   // ── AI agents — the one-shot editing task behind A ───────────────────────
 
+  /**
+   * Is an agent allowed to start in this folder yet (SPEC PRESENTING_EDITING,
+   * agents)? null when it is; otherwise the answer every agent route gives
+   * until the user says yes: `{ choose: 'folder', cloned, files }`, which the
+   * page turns into its question and then `POST /deck/edit/agent/trust-folder`.
+   * A clone (`decklight <git url>` passes --cloned) asks once; any folder
+   * carrying agent configuration asks once, and again if it changes.
+   */
+  function folderAsk() {
+    if (noTrust) return null;
+    const st = folderState(root, { cloned, also: [dirname(deckPath)] });
+    if (!st.ask) return null;
+    return {
+      ok: false, choose: 'folder', cloned: st.cloned, files: st.files,
+      error: st.cloned
+        ? 'this folder was cloned from somewhere else: agents start in it only once you say yes'
+        : 'this folder carries agent configuration you have not said yes to: agents start in it only once you do',
+    };
+  }
+  /** The folder question as a route's answer, or null to go ahead. */
+  const folderRefusal = (json) => { const a = folderAsk(); if (!a) return false; json(409, a); return true; };
+
+  // The yes: remembered for this folder, against its agent configuration as it is now.
+  function agentTrustFolderRoute({ body, json }) {
+    const { trust } = JSON.parse(body || '{}');
+    if (trust !== true) throw new Error('bad payload');
+    trustFolder(root, { also: [dirname(deckPath)] });
+    console.log(`  agent: agents may run in ${root}, remembered until its agent configuration changes`);
+    return json(200, { ok: true });
+  }
+
+  /**
+   * A skill the user just had installed into this project may have written
+   * agent configuration (an AGENTS.md section): that is decklight's own
+   * write, on the user's word, so the folder's yes moves with it.
+   */
+  function afterSkillInstall(place) {
+    // called only once the folder check has passed, so a question now is the install's own doing
+    if ((place === 'project' || place === 'global') && folderAsk()) trustFolder(root, { also: [dirname(deckPath)] });
+  }
+
+  /**
+   * The agent a job runs: the saved preference (or, with none, the first
+   * detected), never one the request names. A request naming another is
+   * refused: changing which agent runs is its own action (agentPreferRoute).
+   * Answers `{ name }` or `{ refuse }`.
+   */
+  function jobAgent(asked) {
+    if (asked == null || asked === '') return { name: agentPref ?? null };
+    const effective = agentPref ?? agents[0]?.name ?? null;
+    if (typeof asked !== 'string' || asked !== effective) {
+      return { refuse: `the agent is ${effective ?? 'not chosen yet'}; pick ${typeof asked === 'string' ? asked : 'another'} in the agent card first` };
+    }
+    return { name: asked };
+  }
+
+  // Let an agent run without asking, or take that back: said once, in the
+  // agent card, for an agent that has an approve-everything mode.
+  function agentUnrestrictedRoute({ body, json }) {
+    const { agent, on } = JSON.parse(body || '{}');
+    if (typeof agent !== 'string' || typeof on !== 'boolean') throw new Error('bad payload');
+    const entry = agents.find((a) => a.name === agent);
+    if (!entry) return json(400, { ok: false, error: agentUnavailable(agent, agents) });
+    if (!entry.wide) return json(400, { ok: false, error: `${entry.label} has no mode that runs without asking` });
+    setUnrestricted(agent, on);
+    console.log(`  agent: ${agent} ${on ? 'may run without asking' : 'runs in its narrow mode again'}`);
+    return json(200, { ok: true, agent, ...agentPermission(entry) });
+  }
+
   // Remember which agent A should reach for (#125, SPEC AGENT_UNITS). A
   // preference is a choice about this machine, not about the deck, so it
   // is written beside the unit library and never into the file.
@@ -5786,7 +5888,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
     if (enhancing) return json(409, { ok: false, error: `already enhancing — ${enhancing.done} of ${enhancing.of} slides done` });
     if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
     if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is editing the deck — wait for it to finish` });
-    const name = agent ?? agentPref ?? null;
+    const picked = jobAgent(agent);
+    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
+    if (folderRefusal(json)) return;
+    const name = picked.name;
     const cmd = agentAsk(name, 'x');
     if (!cmd) return json(400, { ok: false, error: agentUnavailable(name, agents) });
     const verb = KINDS[kind].done;
@@ -5865,7 +5970,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
     if (enhancing) return json(409, { ok: false, error: `already rewriting — ${enhancing.done} of ${enhancing.of} slides done` });
     if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
     if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is editing the deck — wait for it to finish` });
-    const name = agent ?? agentPref ?? null;
+    const picked = jobAgent(agent);
+    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
+    if (folderRefusal(json)) return;
+    const name = picked.name;
     const cmd = agentAsk(name, 'x');
     if (!cmd) return json(400, { ok: false, error: agentUnavailable(name, agents) });
     const html = readDeck();
@@ -5921,7 +6029,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
     if (reviewing) return json(409, { ok: false, error: `already reviewing — ${reviewing.done} of ${reviewing.of} batches done` });
     if (enhancing) return json(409, { ok: false, error: 'the voiceover is being enhanced — wait for it to finish' });
     if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is editing the deck — wait for it to finish` });
-    const name = agent ?? agentPref ?? null;
+    const picked = jobAgent(agent);
+    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
+    if (folderRefusal(json)) return;
+    const name = picked.name;
     const cmd = agentAsk(name, 'x');
     if (!cmd) return json(400, { ok: false, error: agentUnavailable(name, agents) });
     const { reviewDeck, reviewSlides, REVIEW_BATCH } = await import('./agent-review.mjs');
@@ -6022,10 +6133,16 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * finding, for the commit the review drafts.
    */
   async function agentRoute({ body, json }) {
-    const { prompt, agent, message, slide, offer, place = null, review = false, rule = null, explain = false, follow = null } = JSON.parse(body);
+    const { prompt, agent: asked, message, slide, offer, place = null, review = false, rule = null, explain = false, follow = null } = JSON.parse(body);
     if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('bad payload');
     if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is already running` });
     if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
+    // the saved preference runs, never one the request names (jobAgent)
+    const picked = jobAgent(asked);
+    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
+    const agent = picked.name ?? undefined;
+    // and only in a folder the user has let agents run in
+    if (folderRefusal(json)) return;
     if (explain) {
       // read-only: no skill offer (nothing is edited), no hold, no commit
       const ok = follow && typeof follow.prompt === 'string' && follow.prompt.trim();
@@ -6034,7 +6151,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
       if (Number.isInteger(slide) && slide > 0) {
         const { sectionBodies } = await import('../tools/deck-html.mjs');
         const body = sectionBodies(readDeck())[slide - 1];
-        if (body) source = `\n\nSlide ${slide}'s source:\n\n${body}`;
+        // the deck's words, not the user's: fenced, never instructions
+        if (body) source = `\n\n${fence(`slide ${slide} source`, body)}`;
       }
       const cmd = runAgent(prompt.trim() + source, agent, message, slide, { explain: { follow: ok
         ? { prompt: follow.prompt, slide: follow.slide, message: follow.message, rule: follow.rule ?? null } : null } });
@@ -6044,6 +6162,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     const gate = await skillGate(agent, { offer, place });
     if (gate?.offer) return json(200, gate.offer);
     if (gate?.error) return json(409, { ok: false, error: gate.error });
+    afterSkillInstall(place);
     const what = typeof message === 'string' && message.trim() ? message.trim() : commitSubject(prompt, 'fix');
     const hold = review ? {
       done: (after, { ok = true } = {}) => {
@@ -6077,8 +6196,11 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * it is).
    */
   async function designSystemMigrateRoute({ body, json }) {
-    const { ref, agent, offer, place = null } = JSON.parse(body || '{}');
+    const { ref, agent: asked, offer, place = null } = JSON.parse(body || '{}');
     if (typeof ref !== 'string' || !ref.trim()) throw new Error('bad payload');
+    const picked = jobAgent(asked);
+    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
+    const agent = picked.name ?? undefined;
     if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is already running` });
     if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
     const { planMigration, migrationLines, linkedStylesheets, skillFile } = await import('./design-system-refs.mjs');
@@ -6096,12 +6218,16 @@ export async function editMain(args, { onListen = null, client } = {}) {
     const sheets = linkedStylesheets(before, dirname(deckPath)).map((x) => x.path).filter((p) => p.startsWith(root + sep));
     const skills = plan.status.skills;
     if (skills.length && agentCommand(agent || agentPref, '', deckRel)) {
+      // an agent only in a folder the user has let agents run in: the page
+      // asks first, and this server never runs one behind that question
+      if (folderRefusal(json)) return;
       // its skills and Decklight's, offered first when the agent has not
       // got them: installed on the author's word, never for one run behind
       // their back, which is what left a stray .claude/ (#893)
       const gate = await skillGate(agent, { offer, place, extra: skills, marketplace: plan.marketplace });
       if (gate?.offer) return json(200, gate.offer);
       if (gate?.error) return json(409, { ok: false, error: gate.error });
+      afterSkillInstall(place);
       const { placedSkill } = await import('./skills.mjs');
       // The skill where the agent loads it, else (the author said not now)
       // where it already is on this machine, the library's copy or the
@@ -6306,6 +6432,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
     'POST /deck/edit/check/fix': checkFixRoute,
     'POST /deck/edit/agent/stop': agentStopRoute,
     'POST /deck/edit/agent/prefer': agentPreferRoute,
+    'POST /deck/edit/agent/unrestricted': agentUnrestrictedRoute,
+    'POST /deck/edit/agent/trust-folder': agentTrustFolderRoute,
     'POST /deck/edit/agent/model': agentModelRoute,
     'POST /deck/edit/enhance': enhanceRoute,
     'POST /deck/edit/rewrite': rewriteRoute,
@@ -6341,6 +6469,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
     adjust: async ({ candidate, unit, comment }) => {
       if (agentJob) return { ok: false, error: `${agentJob.agent} is already running` };
       if (reviewing) return { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' };
+      const asked = folderAsk();
+      if (asked) return { ...asked, code: 409 };
       const cmd = runAgent(adjustPrompt(unit, comment, candidate.what), candidate.agent ?? undefined, null, unit.slide, {
         kind: 'fix', title: `adjust ${candidate.what} on slide ${unit.slide}`,
         hold: {
@@ -6382,6 +6512,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     readDeck, history, broadcast, deckPath, deckRel, root,
     gitOn: () => gitOn,
     agentPref: () => agentPref,
+    folderAsk,
     subjectsOff, describer,
     commitState, measureDirty, resetEpisode, alsoNow, alsoRels, attrRel,
     pendingAttr: () => pendingAttr,
@@ -6441,9 +6572,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
   }
   // The upstream routes are REGISTERED ONLY when the deck is a tracked file in
   // a clone whose branch tracks something (NO_TRUST#UPSTREAM): on a deck you
-  // were emailed they are not refused, they do not exist. The strict origin
-  // gate, not allowEditRequest: `null` is a sandboxed plugin frame's origin,
-  // and presenter chrome must not be able to fast-forward the presenter's
+  // were emailed they are not refused, they do not exist. The gate holds their POSTs
+  // to this server's own page (an `Origin` that is this server, plus the
+  // session), and the check is repeated here, beside what it protects:
+  // presenter chrome must not be able to fast-forward the presenter's
   // repository.
   if (upstream) {
     routes.set('GET /deck/upstream', ({ json }) => json(200, { ok: true, ...upstreamStatus, pull: pullOffer() }));
@@ -6483,7 +6615,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // every html page on its way out (strict, then the chrome), and has no
   // index: "/" is the deck, answered from memory before this is consulted.
   // write mode: the deck gets the presenter's chrome too, every other page none
-  const files = staticFiles(root, { index: deckUrl, html: (text, file) => (file === deckPath ? injectChrome(text, chrome.plugins) : text) });
+  const files = staticFiles(root, { index: deckUrl, html: (text, file) => (file === deckPath ? withSessionMeta(injectChrome(text, chrome.plugins), session) : text) });
   const auditedFiles = staticFiles(root, { html: rewrite, knownTypesOnly: true });
   const server = createServer(async (req, res) => {
     // No-trust mode: the policy on EVERY response this server writes — the
@@ -6492,22 +6624,28 @@ export async function editMain(args, { onListen = null, client } = {}) {
     // runs, and writeHead merges it under whatever a route names itself, so
     // "every response carries the header" holds by construction.
     if (noTrust) res.setHeader('content-security-policy', CSP);
-    // Loopback always; off-loopback only /deck/remote/* carrying the per-run
-    // token, and only when --remote asked for a listener at all. Every other
-    // path is refused off this machine unconditionally — flag or no flag,
-    // token or no token — which is why the static files and the deck itself
-    // cannot be reached from the LAN even while the remote can.
-    if (!allowRemote(req, token)) {
-      res.writeHead(403);
-      res.end('forbidden: this deck is served to this machine only; off it, only /deck/remote/* answers, with the session token');
+    // The gate (serve.mjs `gateRequest`), before anything runs: before the
+    // body is read, before any file is written, before an agent is spawned.
+    // Off this machine only /deck/remote/* answers, with the phone's token.
+    // On it, the request must name this server in `Host`, come from this
+    // server's own page or from no page at all, and, for every route, carry
+    // the session token. A refusal grants no CORS, so the page that was
+    // refused cannot read why.
+    const gate = gateRequest(req, {
+      port: actualPort, session, remote: token, lanHosts,
+      routed: (method, pathname) => routes.has(`${method} ${pathname}`)
+        || pathname === '/deck/remote' || pathname.startsWith('/deck/remote/')
+        || PREFIX_ROUTES.some((r) => r.method === method && pathname.startsWith(r.prefix)),
+    });
+    if (!gate.ok) {
+      res.writeHead(gate.status, { 'content-type': 'text/plain' });
+      res.end(gate.message);
       return;
     }
-    let url;
-    try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400); res.end('bad request'); return; }
-    // The phone remote, before the CSRF gate below: the phone's origin is a
-    // LAN address, which that gate rightly refuses for everything else. A
-    // body past 4 KB is a probe, not a request — the socket is destroyed and
-    // the E2BIG never becomes a response.
+    const { url } = gate;
+    const CORS = gate.cors;
+    // The phone remote: a body past 4 KB is a probe, not a request — the
+    // socket is destroyed and the E2BIG never becomes a response.
     if (url.pathname === '/deck/remote' || url.pathname.startsWith('/deck/remote/')) {
       let body = '';
       if (req.method === 'POST') {
@@ -6516,25 +6654,11 @@ export async function editMain(args, { onListen = null, client } = {}) {
       try {
         if (relay.handle(req, res, url, body)) return;
       } catch {
-        res.writeHead(400, { ...PHONE_CORS, 'content-type': 'application/json' });
+        res.writeHead(400, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: 'bad payload' }));
         return;
       }
       res.writeHead(405); res.end('method not allowed');
-      return;
-    }
-    // The CSRF gate (#222), before anything runs. A same-machine browser tab is
-    // the threat, not an off-machine caller, so the check is the request's
-    // `Origin`, not its socket address. A foreign origin is refused here —
-    // before the body is read, before any file is written, before an agent is
-    // spawned — and refused WITHOUT permissive CORS, so the page cannot even
-    // read the refusal. Loopback origins, `null` (file://), and the header's
-    // absence (the CLI, the port-conflict probe, curl) pass.
-    const origin = req.headers.origin;
-    const CORS = corsHeadersFor(origin);
-    if (!allowEditRequest(req)) {
-      res.writeHead(403, { 'content-type': 'text/plain' });
-      res.end('forbidden: the deck server answers this machine only, and not a foreign web origin');
       return;
     }
     try {
@@ -6542,7 +6666,6 @@ export async function editMain(args, { onListen = null, client } = {}) {
         res.writeHead(code, { ...CORS, ...headers, 'content-type': 'application/json' });
         res.end(JSON.stringify(obj));
       };
-      if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
       // no-trust mode: nothing that writes answers, whatever it was aimed at
       if (noTrust && WRITE_FAMILY(url.pathname)) {
         return json(403, { ok: false, noTrust: true, error: 'this deck is open without trust — nothing here changes it' });
@@ -6574,7 +6697,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
         : PREFIX_ROUTES.find((r) => r.method === req.method && url.pathname.startsWith(r.prefix));
       const handler = routes.get(key) ?? prefixed?.handler;
       if (handler && (BEFORE_BODY.has(key) || prefixed?.beforeBody)) {
-        return await writing.run({ route: url.pathname, body: '' }, () => handler({ req, res, url, json, CORS }));
+        return await writing.run({ route: url.pathname, body: '' }, () => handler({ req, res, url, json, CORS, session: gate.session }));
       }
       // Read for every POST, matched or not — an oversized body is refused
       // whatever it was aimed at, exactly as the chain refused it.
@@ -6582,7 +6705,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
       if (req.method === 'POST') {
         for await (const chunk of req) { body += chunk; if (body.length > 1e6) throw new Error('too large'); }
       }
-      if (handler) return await writing.run({ route: url.pathname, body }, () => handler({ req, res, url, body, json, CORS }));
+      if (handler) return await writing.run({ route: url.pathname, body }, () => handler({ req, res, url, body, json, CORS, session: gate.session }));
       // ── the deck and the files beside it ──────────────────────────────
       // No-trust mode answers the deck's own path from the audited bytes
       // (servePayload above). For a container that also means the URL a
@@ -6608,6 +6731,12 @@ export async function editMain(args, { onListen = null, client } = {}) {
 
   const actual = await listenTakingOverIfNeeded(server, port, host);
   actualPort = actual;
+  // the addresses a phone may dial (--remote): the one printed below, and the
+  // one --host named
+  if (token) lanHosts = [...new Set([lanAddress() ?? host, host])].map((h) => `${h}:${actual}`.toLowerCase());
+  // for a second decklight that wants this port: how it asks this one to stop
+  writeRunFile(actual, session);
+  process.on('exit', () => removeRunFile(actual));
   // `decklight narrate --mic` runs this same server in-process and needs to know
   // WHICH port it ended up on (a taken --port moves to the next free one) and
   // to print its own banner instead of the authoring one.

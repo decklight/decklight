@@ -17,6 +17,8 @@ import { tmp as scratch, stop } from './helpers.mjs';
 import { resolveFontRef, linkFonts, fontAsset, setFont, fontRefs, marketplaceFonts } from '../cli/font-refs.mjs';
 import { setMarked } from '../cli/theme-refs.mjs';
 import { setDesignSystem } from '../cli/design-system-refs.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');

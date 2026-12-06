@@ -98,7 +98,8 @@
       await registerTerminals(MockDecklight);
       const p = providers.find(x => x.el.id === 't-step')?.provider;
       results.providerCount = p?.count;
-      results.labels = [p?.label(0), p?.label(2)];
+      // 1-based, as the speaker view asks for them (stepLabels): step 1 is the first command
+      results.labels = [p?.label(1), p?.label(3)];
 
       // idempotency drive: full -> back to 1 -> forward-animate to 2
       p.apply(3);

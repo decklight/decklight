@@ -36,6 +36,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromeBin, chromeArgs } from '../tools/chrome.mjs';
+import { sessionFetch } from './helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -162,10 +163,12 @@ const DECK = `<!doctype html>
     new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...opts }));
   // ?via=phone: every beat is ended by the phone remote instead (#848), the
   // same POST its next and retake buttons make, relayed back over the deck's
-  // own stream. Loopback, so no token: the relay is not what is under test.
+  // own stream. On this machine it is the deck's session that opens the
+  // relay (SPEC PRESENTING_EDITING): the relay is not what is under test.
   const VIA = params.get('via') ?? 'keys';
   const tap = (key) => fetch('/deck/remote/key', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key }) });
+    method: 'POST', body: JSON.stringify({ key }),
+    headers: { 'content-type': 'application/json', 'x-decklight-token': document.querySelector('meta[name="decklight-token"]')?.content ?? '' } });
   async function until(fn, ms = 15000) {
     const stop = Date.now() + ms;
     for (;;) {
@@ -663,7 +666,7 @@ check('refusal', /microphone was blocked/.test(blocked.card ?? '')
 // The phone's view of the take, from the relay's own readout stream: what a
 // phone subscribed to /deck/remote/events would have shown.
 const phoneSaw = [];
-const phoneStream = await fetch(`${deckBase}/deck/remote/events`);
+const phoneStream = await sessionFetch(`${deckBase}/deck/remote/events`);
 const phoneReader = phoneStream.body.getReader();
 (async () => {
   const dec = new TextDecoder();

@@ -51,6 +51,7 @@ import { calloutBlocks, calloutSteps, calloutsOf, stepsOf as lineStepsOf } from 
 import { clickMismatch, clickMismatchText, readClickMismatch } from '../tools/click-match.mjs';
 import { isTemplateRef, parseTemplateRef } from '../tools/design-system-format.mjs';
 import { auditDeck } from './audit.mjs';
+import { leavesFolder } from './bundle-contain.mjs';
 import {
   designSystemRefs, packageVerdict, resolveDesignSystemRef, deckDesignSystemVersions, linkedStylesheets, migrationStatus, behindMessage,
 } from './design-system-refs.mjs';
@@ -1035,12 +1036,25 @@ export function staticFindings(html, { dir = '.', exists = existsSync, designSys
       `missing asset: ${ref.value} — <${ref.tag} ${ref.attr}> points at nothing on disk`));
   }
 
+  // A reference that leaves the deck's folder, or names a hidden file, is one
+  // `decklight bundle` refuses to carry (SPEC PRESENTING_OUTPUT): said here,
+  // where the author is looking, rather than first at bundle or publish time.
+  for (const ref of assetReferences(tree)) {
+    const why = leavesFolder(ref.path);
+    if (!why) continue;
+    const where = at(ref.at);
+    out.push(finding('warn', 'asset-outside-deck', where.slide, where.title,
+      `${ref.value} — <${ref.tag} ${ref.attr}>: ${why}, so decklight bundle will not carry it;`
+      + ' move the file into the deck\'s folder, or bundle with --allow-outside <dir>'));
+  }
+
   // The ingredients label (cli/audit.mjs), per item and per slide. A WARNING,
   // not an error: a deck may legitimately carry its own script, and this
   // command has no more standing than the label does to call that wrong — it
-  // says what will happen to it. `installed: null` keeps this half pure; the
-  // runtime hash is the label's business, not this one's.
-  const report = auditDeck(src, { installed: null });
+  // says what will happen to it. The runtime is compared with the builds this
+  // install knows, the same way the label does: anything else in its place is
+  // a block the label names, so it is one this command names too.
+  const report = auditDeck(src);
   for (const block of report.unaccounted) {
     const where = at(block.start);
     out.push(finding('warn', 'unaccounted-script', where.slide, where.title,

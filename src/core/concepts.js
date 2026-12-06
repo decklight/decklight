@@ -16,6 +16,7 @@ import { closeOnBackdrop, selectInList } from './overlay.js';
 import { conceptFill, conceptSlot } from './svg.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { injectedIn } from './pick.js';
+import { deckFetch } from './session.js';
 
 const NAME = /^[a-z][a-z0-9-]{0,40}$/i;
 
@@ -310,7 +311,7 @@ export function createConceptsEditor({
     apply(next);   // at once: the write below is what makes it the deck's
     render();
     try {
-      const res = await fetch(`${base()}/deck/edit/concepts`, {
+      const res = await deckFetch(`${base()}/deck/edit/concepts`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ concepts: next, quiet: true, from: pageId() }),
       });

@@ -29,6 +29,7 @@
 import { createDock } from './dock.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { holdDraft } from './drafts.js';
+import { deckFetch } from './session.js';
 
 /** The facts and links a section carries, or null when it carries none. */
 export function sourcesOf(section) {
@@ -220,7 +221,7 @@ export function createSources({ root, overlays, reflow, sectionAt, slideOf, edit
     busy = true;
     const at = slideOf();
     try {
-      const r = await fetch(editmode().base() + '/deck/edit/slide/sources', {
+      const r = await deckFetch(editmode().base() + '/deck/edit/slide/sources', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ slide: at, facts: draft.facts, links: draft.links }),

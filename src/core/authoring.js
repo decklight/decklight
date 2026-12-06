@@ -30,6 +30,7 @@ import { createListSessions } from './list-session.js';
 import { createEditCommit } from './edit-commit.js';
 import { cleanPasted, cleanTyped } from './list-edit.js';
 import { labelOf, linesOf, setLines } from './diagram-labels.js';
+import { deckFetch } from './session.js';
 import { plainTurn } from './conversation.js';
 import { plainWriting, writesPlainText } from './letter-writing.js';
 
@@ -1166,7 +1167,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     const job = (async () => { for (const [n, file] of files.entries()) {
       const more = n < files.length - 1;
       try {
-        const up = await fetch(base() + '/deck/edit/asset', {
+        const up = await deckFetch(base() + '/deck/edit/asset', {
           method: 'POST', headers: { 'content-type': file.type, 'x-decklight-name': file.name }, body: file,
         });
         const j = await up.json().catch(() => ({}));

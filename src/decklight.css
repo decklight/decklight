@@ -5619,6 +5619,11 @@ html.dl-placing-stop .decklight-stage, html.dl-placing-stop .decklight-stage * {
 .decklight-agent .agent-empty { padding: 2px 12px 12px; }
 .decklight-agent .agent-empty[hidden] { display: none; }
 .decklight-agent .agent-empty-say { margin-bottom: 12px; font-size: 13px; line-height: 1.5; color: var(--dk-dim, #969dab); }
+/* what the picked agent may do, and the switch that lets it run without asking */
+.decklight-agent .agent-perm { margin-top: 8px; font-size: 12px; line-height: 1.45; color: var(--dk-dim, #969dab); }
+.decklight-agent .agent-perm.agent-perm-open { color: var(--dk-warn, #e3b341); }
+.decklight-agent .agent-perm-wide { white-space: nowrap; cursor: pointer; }
+.decklight-agent .agent-perm-wide input { vertical-align: -2px; margin: 0 4px 0 0; }
 .decklight-agent .agent-try {
   display: block; width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: 8px 10px; text-align: left; cursor: pointer;
   border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; background: rgba(255, 255, 255, .04);

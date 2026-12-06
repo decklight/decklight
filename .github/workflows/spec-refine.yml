@@ -76,7 +76,7 @@ jobs:
 
       - run: npm ci --omit=optional
 
-      - uses: browser-actions/setup-chrome@v2
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         id: chrome
         with:
           chrome-version: stable
@@ -108,7 +108,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: draft the spec
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@d1f58ad5e6f4d2b79547e63e37c2116064135896 # v1.0.277
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
         with:
@@ -227,8 +227,16 @@ jobs:
           # The same orphan `shots` branch ready-to-dev uses: evidence, never
           # source. Spec mockups live under spec-<n>/ so they cannot collide
           # with the implementation's issue-<n>/ screenshots later.
+          # The token goes to git as an HTTP header through the environment,
+          # never in a URL or an argument, and git reads no config file but
+          # the fresh clone's own: not the agent's checkout, not the runner's.
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$header"
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=2
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$header"
+          export GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
           tmp=$(mktemp -d)
-          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if git clone --quiet --depth 1 --branch shots "$url" "$tmp" 2>/dev/null; then
             :
           else
@@ -243,7 +251,7 @@ jobs:
           git -C "$tmp" config user.email "claude[bot]@users.noreply.github.com"
           git -C "$tmp" add -A
           git -C "$tmp" commit -qs -m "spec mockups for #$N" || exit 0
-          git -C "$tmp" push -q "$url" shots
+          git -C "$tmp" push -q origin shots
           sha=$(git -C "$tmp" rev-parse HEAD)
           {
             echo 'md<<SHOTS_EOF'

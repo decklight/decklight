@@ -323,7 +323,10 @@ safe way to play a deck you did not author.
   artifact. **Shipped as `NO_TRUST#PLUGINS`, and the enforcement is structural
   rather than a rule**: a plugin's code runs in `<iframe sandbox="allow-scripts"
   srcdoc=…>` with no `allow-same-origin`, so it holds an opaque origin and
-  `parent.document` throws. The closed manifest vocabulary and the source lint
+  `parent.document` throws. The deck server holds the same line on its side:
+  that frame's requests say `Origin: null` and cannot carry the session token,
+  which is in the deck's document, so no route answers a plugin (SPEC
+  `PRESENTING_EDITING`). The closed manifest vocabulary and the source lint
   sit in front of that and are worth having, but neither is load-bearing:
   they only ever meet a plugin whose author declared what they were doing, and
   the test that matters smuggles a hostile one past both. Notes reach a plugin
@@ -435,6 +438,31 @@ everywhere; how it got made can depend on what you've installed.
 | Video/GIF encoding | `decklight video` | ffmpeg is a check-and-offer (#159 precedent), not a plugin | locate or install ffmpeg |
 | Build-time transforms | `bundle` pipeline | grammar check, translation, diagram compilers | per-transform |
 
+**What an agent runs with.** Every agent the `A` card can start, built in or
+installed as a unit, runs with a stated permission (SPEC PRESENTING_EDITING,
+Ask an agent):
+
+| Agent | Started with | Without the user's opt-in |
+|---|---|---|
+| Claude Code | `acceptEdits`, shell limited to decklight's own CLI | edits files, runs only `decklight` |
+| Codex CLI | `exec --sandbox workspace-write` | edits files, commands stay in its sandbox |
+| Gemini CLI | `--approval-mode auto_edit` | edits files, no commands |
+| Qwen Code | `--approval-mode auto-edit` | edits files, no commands |
+| GitHub Copilot CLI | `--allow-tool write` | edits files, no commands |
+| Aider | shell suggestions, lint, test and URL fetching off | edits the deck it is handed |
+| Cursor CLI, OpenCode, Goose, IBM Bob | their plain headless run | do not run: no mode that asks first |
+| an agent unit | the argv its descriptor names | does not run: decklight cannot tell its argv narrow from wide |
+
+The opt-in is the agent card's *run without asking* switch, one agent at a
+time, kept in `agent.json` beside the preferred agent. It turns on that CLI's
+approve-everything mode (`--approval-mode yolo`, `--allow-all-tools`,
+`--yes-always`, `--force`), or for the last two rows lets the run happen at
+all. An agent unit's descriptor may list the environment variables that are
+its own credentials (`"env": ["MYAGENT_API_KEY", "MYAGENT_*"]`): an agent is
+spawned with a short allowlist (path, home, locale, proxies) plus those, and
+never with the rest of the server's environment. Any agent's first run in a
+cloned folder, or in one carrying agent configuration, asks the user first.
+
 Called explicitly: **`rec`/node-pty** keeps its existing install-hint failure
 (native module, not engine choice). **Theme generation (`⌃T`)** is procedural,
 zero network: stays core untouched; an LLM-backed generator would be a
@@ -477,6 +505,19 @@ than this", never "you can't do anything yet".
    `cli/wizard.mjs` (`provenance`), from the same constant the server actually
    posts to; a schema that arrives without provenance is refused by the
    player, not rendered bare.
+
+**ENGINES#BRIDGE: who may call an engine's bridge.** An engine runs inside a
+local bridge (`decklight tts`, `decklight lipsync`) with the user's
+credentials, so the bridge is not open to whatever can reach its port. It
+answers the deck server's proxy (`/deck/tts`, `/deck/lipsync/`) and
+decklight's own tools, nothing else: every route asks for the run's session
+token, a request from any web page (`Origin` set, `null` included) is refused
+with a 403 and no CORS header, and no bridge sends a wildcard
+`access-control-allow-origin`. A deck reaches its engine through the server
+that served it; a deck opened from disk plays recorded narration. A wizard's
+`validate` path is called the same way, by the edit server with the token.
+The rule and its mechanics are SPEC `PRESENTING_VOICE` (*Who may call a
+bridge*).
 
 ### INTEGRITY · A deck in transit
 

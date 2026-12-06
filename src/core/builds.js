@@ -858,16 +858,19 @@ export function stepShowing(record, node) {
   return need;
 }
 
-/** Speaker-view step labels for a slide record. */
+/** How long a speaker-view step label runs: an element's text and a provider's label alike. */
+export const STEP_LABEL_MAX = 60;
+
+/** Speaker-view step labels for a slide record: plain text, cut at STEP_LABEL_MAX. */
 export function stepLabels(record) {
+  const cut = (t) => String(t ?? '').trim().replace(/\s+/g, ' ').slice(0, STEP_LABEL_MAX);
   return record.groups.map((group) => {
     const s = record.steps[group[0]];
     if (s.kind === 'provider') {
       const sub = s.sub;
-      return s.provider.label ? s.provider.label(sub + 1) : 'step';
+      return (s.provider.label ? cut(s.provider.label(sub + 1)) : '') || 'step';
     }
-    if (s.el.getAttribute('data-build-style') === 'travel') return `travel · ${travelLabel(s.el)}`;
-    const text = s.el.textContent.trim().replace(/\s+/g, ' ');
-    return text.slice(0, 60) || s.el.tagName.toLowerCase();
+    if (s.el.getAttribute('data-build-style') === 'travel') return cut(`travel · ${travelLabel(s.el)}`);
+    return cut(s.el.textContent) || s.el.tagName.toLowerCase();
   });
 }

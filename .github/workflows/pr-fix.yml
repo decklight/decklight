@@ -39,15 +39,9 @@ on:
         description: PR number to fix
         required: true
 
-permissions:
-  contents: write # push the fix to the PR branch
-  pull-requests: write
-  issues: write
-  # the action exchanges an OIDC token even when it authenticates with an API key;
-  # without this it dies before it ever reads the prompt:
-  #   "Could not fetch an OIDC token. Did you remember to add id-token: write?"
-  id-token: write
-  actions: read
+# Each job names its own permissions. The job the agent works in cannot write
+# the repository; the job that can write it runs no agent (see the push job).
+permissions: {}
 
 # one fix at a time per PR; a re-label supersedes an in-flight attempt
 concurrency:
@@ -65,6 +59,19 @@ jobs:
     name: fix what the babysitter found
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write # the fork notice and its label, before the agent runs
+      issues: write
+      # the action exchanges an OIDC token even when it authenticates with an API key;
+      # without this it dies before it ever reads the prompt:
+      #   "Could not fetch an OIDC token. Did you remember to add id-token: write?"
+      id-token: write
+      actions: read
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+      branch: ${{ steps.pr.outputs.branch }}
+      clean: ${{ steps.tripwire.outputs.clean }}
     steps:
       - name: the PR and what is wrong with it
         id: pr
@@ -123,8 +130,8 @@ jobs:
           # NO credentials in the tree. `token:` here would write it into
           # .git/config — inside the very working tree the agent gets a shell
           # in, which would hand a long-lived PAT to the one step that must
-          # never hold one. The agent commits locally; the push step below
-          # builds its own authenticated remote URL and never persists it.
+          # never hold one. The agent commits locally; its commits leave this
+          # job as a bundle, and the push job pushes them from a clean clone.
           persist-credentials: false
 
       - uses: actions/setup-node@v6
@@ -134,13 +141,29 @@ jobs:
 
       - run: npm ci --omit=optional
 
-      - uses: browser-actions/setup-chrome@v2
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         id: chrome
         with:
           chrome-version: stable
 
+      # What git would run in this checkout, fingerprinted before the agent
+      # gets a shell in it. The same listing after the agent must match.
+      - name: note the checkout's git hooks and config
+        id: gitstate
+        run: |
+          set -euo pipefail
+          # Every config entry from every scope, less the keys a commit, a
+          # checkout or a fetch sets on its own (none of them runs anything),
+          # then every file in the hooks directory that is not a sample.
+          gitstate() {
+            git config --list --show-scope --includes 2>/dev/null \
+              | grep -Ev '^[a-z]+[[:space:]]+(user\.(name|email)|branch\.[^=]+|remote\.[^.=]+\.(url|fetch)|http\.[^=]*extraheader)=' || true
+            find .git/hooks ! -type d ! -name '*.sample' 2>/dev/null | sort || true
+          }
+          echo "sum=$(gitstate | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: fix it
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@d1f58ad5e6f4d2b79547e63e37c2116064135896 # v1.0.277
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
         with:
@@ -224,47 +247,121 @@ jobs:
             later step pushes your commit and posts that report. Do not push, do
             not force-push, do not touch the PR or its labels.
 
-      - name: push the fix and report
+      # A tripwire, not the control: the push happens on another runner, from
+      # a clean clone, whatever this says. It fails the run, and the push job
+      # refuses to push, when what git would run here changed during the agent.
+      - name: the checkout's git hooks and config are as they were
+        id: tripwire
+        if: always() && steps.gitstate.outputs.sum != ''
+        env:
+          BEFORE: ${{ steps.gitstate.outputs.sum }}
+        run: |
+          set -euo pipefail
+          gitstate() {
+            git config --list --show-scope --includes 2>/dev/null \
+              | grep -Ev '^[a-z]+[[:space:]]+(user\.(name|email)|branch\.[^=]+|remote\.[^.=]+\.(url|fetch)|http\.[^=]*extraheader)=' || true
+            find .git/hooks ! -type d ! -name '*.sample' 2>/dev/null | sort || true
+          }
+          if [ "$(gitstate | sha256sum | cut -d' ' -f1)" != "$BEFORE" ]; then
+            echo "::error::git hooks or git config in the checkout changed while the agent worked; nothing from this run will be pushed"
+            exit 1
+          fi
+          echo "clean=true" >> "$GITHUB_OUTPUT"
+
+      # The agent's commits leave this runner as a git bundle: objects and one
+      # ref, nothing else. No hook, config or file from this tree travels with
+      # them, and no git command runs here at all unless the tripwire passed.
+      - name: hand the commits and the report to the push job
         if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
-          # The PAT enters here and nowhere else — a shell step, after the
-          # agent's turn is over. Contents: write on this repo is all it needs.
-          NUDGE_PAT: ${{ secrets.CI_NUDGE_PAT }}
-          N: ${{ steps.pr.outputs.number }}
+          CLEAN: ${{ steps.tripwire.outputs.clean }}
           BRANCH: ${{ steps.pr.outputs.branch }}
+          OUT: ${{ runner.temp }}/agent-out
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          if [ -f fix-report.md ]; then cp fix-report.md "$OUT/fix-report.md"; fi
+          [ "${CLEAN:-}" = true ] || exit 0
+          if [ "$(git rev-list --count "origin/$BRANCH..HEAD")" -gt 0 ]; then
+            git bundle create "$OUT/commits.bundle" HEAD --not "origin/$BRANCH"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pr-fix-agent-out
+          path: ${{ runner.temp }}/agent-out/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # The only job that can write the repository, on a fresh runner the agent
+  # never touched. It clones clean, takes the agent's commits from the bundle,
+  # checks the DCO, and pushes. The token reaches git through the checkout's
+  # credential header, never in a URL or an argument.
+  push:
+    needs: fix
+    if: ${{ !cancelled() && needs.fix.outputs.branch != '' }}
+    name: push the fix and report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the fix to the PR branch
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        continue-on-error: true # an agent job that died early uploaded nothing
+        with:
+          name: pr-fix-agent-out
+          path: ${{ runner.temp }}/agent-out
+
+      # Push as CI_NUDGE_PAT when there is one, so GitHub is willing to start
+      # CI from it; as GITHUB_TOKEN otherwise, which lands the commit but
+      # leaves the checks stale. The PAT enters this job and no other.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.fix.outputs.branch }}
+          fetch-depth: 0 # the bundle's prerequisites, and the DCO check, need history
+          token: ${{ secrets.CI_NUDGE_PAT || github.token }}
+
+      - name: push the fix and report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_PAT: ${{ secrets.CI_NUDGE_PAT != '' }}
+          CLEAN: ${{ needs.fix.outputs.clean }}
+          N: ${{ needs.fix.outputs.number }}
+          BRANCH: ${{ needs.fix.outputs.branch }}
+          OUT: ${{ runner.temp }}/agent-out
         run: |
           set -euo pipefail
           pushed=0
-          if [ -n "$(git log "origin/$BRANCH..HEAD" --oneline 2>/dev/null)" ]; then
-            # The DCO gate rejects the whole PR for one unsigned commit, so
-            # never push what it would reject — fail loudly here instead.
-            unsigned=$(git log "origin/$BRANCH..HEAD" --format='%H' | while read -r sha; do
-              git log -1 "$sha" --format='%(trailers:key=Signed-off-by,valueonly)' | grep -q . || echo "$sha"
-            done)
-            if [ -n "$unsigned" ]; then
-              echo "::error::the agent left unsigned commits — not pushing:"; echo "$unsigned"
-              gh pr comment "$N" --body "The \`fix-it\` run produced commits without a DCO sign-off, so nothing was pushed — the branch is untouched. See the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
-              gh pr edit "$N" --remove-label fix-it || true
-              exit 1
-            fi
-            # Push as the PAT when there is one, so GitHub is willing to start
-            # CI from it; as GITHUB_TOKEN otherwise, which lands the commit but
-            # leaves the checks stale. The URL carries the credential for this
-            # one command and is never written to .git/config.
-            if [ -n "${NUDGE_PAT:-}" ]; then
-              git push "https://x-access-token:${NUDGE_PAT}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:$BRANCH"
-              pushed=2
-            else
-              git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:$BRANCH"
-              pushed=1
+          if [ "${CLEAN:-}" != true ]; then
+            pushed=refused
+          elif [ -s "$OUT/commits.bundle" ]; then
+            git bundle verify --quiet "$OUT/commits.bundle"
+            git fetch --quiet --no-tags "$OUT/commits.bundle" HEAD
+            new=$(git rev-parse FETCH_HEAD)
+            if [ -n "$(git log "origin/$BRANCH..$new" --oneline)" ]; then
+              # The DCO gate rejects the whole PR for one unsigned commit, so
+              # never push what it would reject — fail loudly here instead.
+              unsigned=$(git log "origin/$BRANCH..$new" --format='%H' | while read -r sha; do
+                git log -1 "$sha" --format='%(trailers:key=Signed-off-by,valueonly)' | grep -q . || echo "$sha"
+              done)
+              if [ -n "$unsigned" ]; then
+                echo "::error::the agent left unsigned commits — not pushing:"; echo "$unsigned"
+                gh pr comment "$N" --body "The \`fix-it\` run produced commits without a DCO sign-off, so nothing was pushed — the branch is untouched. See the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+                gh pr edit "$N" --remove-label fix-it || true
+                exit 1
+              fi
+              git push origin "$new:refs/heads/$BRANCH"
+              if [ "$HAS_PAT" = true ]; then pushed=2; else pushed=1; fi
             fi
           fi
 
           {
             echo "🤖 **pr-fix** — a maintainer labeled this \`fix-it\`; Claude worked on it, report posted unedited."
             echo
-            if [ -s fix-report.md ]; then cat fix-report.md; else echo "_The run produced no report — see the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})._"; fi
+            if [ -s "$OUT/fix-report.md" ]; then cat "$OUT/fix-report.md"; else echo "_The run produced no report — see the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})._"; fi
             echo
             echo "---"
             case "$pushed" in
@@ -278,6 +375,7 @@ jobs:
                 echo
                 echo "⚠️ **CI will not re-run on its own.** This push used \`GITHUB_TOKEN\`, and GitHub will not start a workflow from it — the checks you see describe the code from before this fix. Nudge it with \`gh pr close $N && gh pr reopen $N\`, or set a \`CI_NUDGE_PAT\` secret so this loop's pushes trigger CI normally."
                 ;;
+              refused) echo "Nothing was pushed: the run could not show that the git hooks and git config in its checkout were left as they were, so its commits were not trusted. The branch is exactly as you left it; see the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})." ;;
               *) echo "Nothing was pushed — the branch is exactly as you left it." ;;
             esac
             echo
@@ -287,3 +385,4 @@ jobs:
           # One label, one attempt. Taking it off is what keeps a wrong fix from
           # becoming an argument between a robot and a red build.
           gh pr edit "$N" --remove-label fix-it || true
+          if [ "$pushed" = refused ]; then exit 1; fi

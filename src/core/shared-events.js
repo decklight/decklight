@@ -28,6 +28,8 @@
 // Without Web Locks or BroadcastChannel (an old browser, a page from disk with
 // an opaque origin), a tab opens its own stream, as before.
 
+import { sessionUrl } from './session.js';
+
 /**
  * An EventSource-like object for `url`, shared across the profile's tabs.
  * Everything the browser provides is injectable, for tests.
@@ -39,27 +41,34 @@ export function sharedEventSource(url, {
   origin = globalThis.location?.origin,
   href = globalThis.location?.href,
 } = {}) {
-  const abs = new URL(url, href).href;
+  const abs = sessionUrl(new URL(url, href).href);
   const shareable = typeof BroadcastChannelCtor === 'function' && typeof locks?.request === 'function'
     && !!origin && origin !== 'null' && /^https?:/.test(abs);
-  if (!shareable) return new EventSourceCtor(abs);
-  return createShared(abs, { EventSourceCtor, BroadcastChannelCtor, locks });
+  const protectedStream = new URL(abs).searchParams.has('t');
+  if (!shareable || (protectedStream && !globalThis.crypto?.subtle)) return new EventSourceCtor(abs);
+  // Web Lock names are enumerable by other pages on the origin. Separate
+  // sessions without putting their credential, or the channel name, in that list.
+  const lockName = protectedStream
+    ? crypto.subtle.digest('SHA-256', new TextEncoder().encode(abs)).then((digest) =>
+      'decklight-stream ' + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join(''))
+    : Promise.resolve('decklight-events ' + abs);
+  return createShared(abs, { EventSourceCtor, BroadcastChannelCtor, locks, lockName });
 }
 
-function createShared(url, { EventSourceCtor, BroadcastChannelCtor, locks }) {
+function createShared(url, { EventSourceCtor, BroadcastChannelCtor, locks, lockName }) {
   const key = `decklight-events ${url}`;
   const listeners = new Map();   // name → Set(fn), this tab's own
   const wanted = new Set();      // names any tab wants (kept by the leader)
   let es = null;                 // the real stream, while this tab leads
   let release = null;            // lets go of the lock
   let closed = false;
-  let open = false;              // as far as this tab knows, the stream is up
+  let streamState = 0;           // the leader's EventSource.readyState, mirrored by followers
   const bc = new BroadcastChannelCtor(key);
 
   const target = {
     url,
     onmessage: null, onopen: null, onerror: null,
-    get readyState() { return closed ? 2 : open ? 1 : 0; },
+    get readyState() { return closed ? 2 : streamState; },
     get leading() { return !!es; },
     addEventListener(name, fn) {
       if (typeof fn !== 'function') return;
@@ -81,9 +90,9 @@ function createShared(url, { EventSourceCtor, BroadcastChannelCtor, locks }) {
 
   /** A state change (the stream opened or failed), here and in every follower. */
   function state(name) {
-    open = name === 'open';
+    streamState = name === 'open' ? 1 : es?.readyState === 2 ? 2 : 0;
     deliver(name);
-    if (!closed) bc.postMessage({ t: 'state', name });
+    if (!closed) bc.postMessage({ t: 'state', name, readyState: streamState });
   }
 
   /** The leader listens for `names` on the real stream; a follower asks the leader to. */
@@ -109,11 +118,11 @@ function createShared(url, { EventSourceCtor, BroadcastChannelCtor, locks }) {
   bc.onmessage = ({ data: m }) => {
     if (closed || !m || typeof m !== 'object') return;
     if (m.t === 'ev') { if (!es) deliver(m.name, m.data, m.lastEventId); return; }
-    if (m.t === 'state') { if (!es) { open = m.name === 'open'; deliver(m.name); } return; }
+    if (m.t === 'state') { if (!es) { streamState = m.readyState; deliver(m.name); } return; }
     if (m.t === 'want') { if (es && Array.isArray(m.names)) for (const n of m.names) subscribe(String(n)); return; }
     // a new leader asks what every tab listens for; a new follower asks whether the stream is up
     if (m.t === 'hello') { if (!es) bc.postMessage({ t: 'want', names: [...listeners.keys()] }); return; }
-    if (m.t === 'join') { if (es && open) bc.postMessage({ t: 'state', name: 'open' }); }
+    if (m.t === 'join') { if (es && streamState !== 0) bc.postMessage({ t: 'state', name: streamState === 1 ? 'open' : 'error', readyState: streamState }); }
   };
 
   function lead() {
@@ -129,7 +138,7 @@ function createShared(url, { EventSourceCtor, BroadcastChannelCtor, locks }) {
   function close() {
     if (closed) return;
     closed = true;
-    open = false;
+    streamState = 2;
     es?.close();
     es = null;
     try { bc.close(); } catch { /* already */ }
@@ -138,11 +147,11 @@ function createShared(url, { EventSourceCtor, BroadcastChannelCtor, locks }) {
 
   // Waits in line behind the current leader; held for as long as this tab is
   // open. The browser lets go of it when the page goes, and the next tab leads.
-  locks.request(key, () => {
+  lockName.then((name) => locks.request(name, () => {
     if (closed) return undefined;
     lead();
     return new Promise((resolve) => { release = resolve; });
-  }).catch(() => {
+  })).catch(() => {
     // no lock for us after all (the page is going away, or the browser refused):
     // listen on our own stream rather than not at all
     if (!closed && !es) lead();

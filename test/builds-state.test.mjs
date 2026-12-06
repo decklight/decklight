@@ -322,3 +322,14 @@ test("a provider names its own steps, or the speaker view says 'step'", (t) => {
   assert.deepEqual(stepLabels(record), ['bar 1', 'bar 2', 'step'],
     'a labelled provider is 1-based for a human; an unlabelled one still occupies a row');
 });
+
+test("a provider's label is cut at 60 characters too, and kept as text", (t) => {
+  installDom(t);
+  const term = el('div');
+  const cmd = `$ cat <<EOF > notes.txt && ${'y'.repeat(100)}`;
+  registerProvider(term, { count: 2, apply: () => {}, label: (n) => (n === 1 ? '$ cat <<EOF' : cmd) });
+  const record = scanSlide(el('section', { children: [term] }));
+  const [short, long] = stepLabels(record);
+  assert.equal(short, '$ cat <<EOF', 'a short command arrives whole, angle brackets and all');
+  assert.equal(long, cmd.slice(0, 60), 'a recorded command is cut where an element\'s text is');
+});

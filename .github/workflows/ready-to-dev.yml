@@ -34,15 +34,9 @@ on:
         description: issue number to implement
         required: true
 
-permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-  # the action exchanges an OIDC token even when it authenticates with an API key;
-  # without this it dies before it ever reads the prompt:
-  #   "Could not fetch an OIDC token. Did you remember to add id-token: write?"
-  id-token: write
-  actions: read
+# Each job names its own permissions. The job the agent works in cannot write
+# the repository; the job that can write it runs no agent (see hand-off).
+permissions: {}
 
 concurrency:
   group: ready-to-dev-${{ github.event.issue.number || inputs.issue }}
@@ -51,19 +45,33 @@ concurrency:
 jobs:
   implement:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ready-to-dev'
-    name: implement, prove, hand to the PO
+    name: implement and prove
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write # the in-dev label, before the agent runs
+      # the action exchanges an OIDC token even when it authenticates with an API key;
+      # without this it dies before it ever reads the prompt:
+      #   "Could not fetch an OIDC token. Did you remember to add id-token: write?"
+      id-token: write
+      actions: read
+    outputs:
+      number: ${{ steps.ticket.outputs.number }}
+      branch: ${{ steps.ticket.outputs.branch }}
+      before: ${{ steps.before.outputs.sha }}
+      quota: ${{ steps.verdict.outputs.quota }}
+      clean: ${{ steps.tripwire.outputs.clean }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # the DCO check reads history; so does a rebase
-          # NO credentials in the tree the agent gets a shell in. The push
-          # moves to its own step below, which builds an authenticated remote
-          # URL for one command and never persists it — the same shape as
-          # pr-fix / bug-repro / claude-rebase, and for the same reason: a
-          # Bash-enabled agent processing attacker-reachable ticket text must
-          # never find a live write token sitting in .git/config.
+          # NO credentials in the tree the agent gets a shell in. The agent's
+          # commits leave this job as a bundle and the hand-off job pushes
+          # them from a clean clone on another runner — the same shape as
+          # pr-fix and claude-rebase, and for the same reason: a Bash-enabled
+          # agent processing attacker-reachable ticket text must never share
+          # a runner with a write token.
           persist-credentials: false
 
       - uses: actions/setup-node@v6
@@ -73,7 +81,7 @@ jobs:
 
       - run: npm ci --omit=optional
 
-      - uses: browser-actions/setup-chrome@v2
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         id: chrome
         with:
           chrome-version: stable
@@ -136,9 +144,25 @@ jobs:
           echo "sha=${sha:-none}" >> "$GITHUB_OUTPUT"
           echo "t0=$(date +%s)" >> "$GITHUB_OUTPUT"
 
+      # What git would run in this checkout, fingerprinted before the agent
+      # gets a shell in it. The same listing after the agent must match.
+      - name: note the checkout's git hooks and config
+        id: gitstate
+        run: |
+          set -euo pipefail
+          # Every config entry from every scope, less the keys a commit, a
+          # checkout or a fetch sets on its own (none of them runs anything),
+          # then every file in the hooks directory that is not a sample.
+          gitstate() {
+            git config --list --show-scope --includes 2>/dev/null \
+              | grep -Ev '^[a-z]+[[:space:]]+(user\.(name|email)|branch\.[^=]+|remote\.[^.=]+\.(url|fetch)|http\.[^=]*extraheader)=' || true
+            find .git/hooks ! -type d ! -name '*.sample' 2>/dev/null | sort || true
+          }
+          echo "sum=$(gitstate | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
       - name: implement it
         id: implement
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@d1f58ad5e6f4d2b79547e63e37c2116064135896 # v1.0.277
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
         with:
@@ -218,7 +242,7 @@ jobs:
 
             COMMIT, do not push. Do NOT push, open the pull request yourself, or
             merge anything — this checkout holds no credentials to push with
-            anyway. A later step, which holds its own token, pushes your commit
+            anyway. A later job, which holds its own token, pushes your commit
             and opens the PR with your screenshots attached, and a human decides
             whether it ships.
 
@@ -241,56 +265,146 @@ jobs:
             echo "::error::the implement step failed after ${elapsed}s without doing any work — that is the signature of a refused or exhausted CLAUDE_CODE_OAUTH_TOKEN, not a problem with this ticket"
           fi
 
-      - name: push the implementation
-        if: always()
+      # A tripwire, not the control: the push happens on another runner, from
+      # a clean clone, whatever this says. It fails the run, and the hand-off
+      # job refuses to push, when what git would run here changed during the
+      # agent.
+      - name: the checkout's git hooks and config are as they were
+        id: tripwire
+        if: always() && steps.gitstate.outputs.sum != ''
         env:
-          GH_TOKEN: ${{ github.token }}
-          # Preferred when set, same reasoning as the PR-open step below: a
-          # push from GITHUB_TOKEN won't start CI (GitHub's anti-recursion
-          # rule), so the PR would open dark and need a close/reopen nudge.
-          NUDGE_PAT: ${{ secrets.CI_NUDGE_PAT }}
-          BRANCH: ${{ steps.ticket.outputs.branch }}
+          BEFORE: ${{ steps.gitstate.outputs.sum }}
         run: |
           set -euo pipefail
-          # The agent commits locally only (persist-credentials: false on the
-          # checkout, and told explicitly not to push) — this is the one step
-          # that holds a token, and it holds it only long enough to push.
-          if ! git rev-parse --verify --quiet "$BRANCH" >/dev/null 2>&1; then
-            echo "no local branch $BRANCH — the implement step made no commit"
-            exit 0
+          gitstate() {
+            git config --list --show-scope --includes 2>/dev/null \
+              | grep -Ev '^[a-z]+[[:space:]]+(user\.(name|email)|branch\.[^=]+|remote\.[^.=]+\.(url|fetch)|http\.[^=]*extraheader)=' || true
+            find .git/hooks ! -type d ! -name '*.sample' 2>/dev/null | sort || true
+          }
+          if [ "$(gitstate | sha256sum | cut -d' ' -f1)" != "$BEFORE" ]; then
+            echo "::error::git hooks or git config in the checkout changed while the agent worked; nothing from this run will be pushed"
+            exit 1
           fi
-          # Existence alone is not evidence of work: a run that gets as far as
-          # `git checkout -b` and then fails before its first commit leaves a
-          # local branch identical to main. Pushing that isn't a smaller
-          # version of doing the work, it is a branch `gh pr create` refuses
-          # outright ("No commits between main and $BRANCH") — and since that
-          # failure lands after this step, under set -euo pipefail it aborts
-          # the job before the PO-handoff step's own "did this run push
-          # anything?" check ever runs, so the label is left stuck on in-dev
-          # with no comment explaining why. Check for actual new commits, not
-          # just the ref — fetched fresh rather than trusting whatever
-          # remote-tracking ref the checkout happened to leave behind.
-          git fetch --quiet origin main
-          if [ -z "$(git log origin/main.."$BRANCH" --oneline)" ]; then
-            echo "$BRANCH has no commits ahead of main — the implement step made no commit"
-            exit 0
-          fi
-          if [ -n "${NUDGE_PAT:-}" ]; then
-            git push "https://x-access-token:${NUDGE_PAT}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH:$BRANCH"
-          else
-            git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH:$BRANCH"
-          fi
+          echo "clean=true" >> "$GITHUB_OUTPUT"
 
-      - name: publish the screenshots
-        id: shots
+      # The agent's commits leave this runner as a git bundle: objects and one
+      # ref, nothing else. No hook, config or file from this tree travels with
+      # them (the screenshots go as plain PNGs), and no git command runs here
+      # at all unless the tripwire passed.
+      - name: hand the commits and the screenshots to the hand-off job
         if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
-          N: ${{ steps.ticket.outputs.number }}
+          CLEAN: ${{ steps.tripwire.outputs.clean }}
+          BRANCH: ${{ steps.ticket.outputs.branch }}
+          OUT: ${{ runner.temp }}/agent-out
         run: |
           set -euo pipefail
           shopt -s nullglob
-          pngs=(.shots/*.png)
+          mkdir -p "$OUT/shots"
+          for f in .shots/*.png; do cp "$f" "$OUT/shots/"; done
+          [ "${CLEAN:-}" = true ] || exit 0
+          # The agent commits locally only, on ticket/<n>. No branch, or a
+          # branch with nothing on it past main, is a run that made no commit.
+          if ! git rev-parse --verify --quiet "refs/heads/$BRANCH" >/dev/null; then
+            echo "no local branch $BRANCH — the implement step made no commit"
+            exit 0
+          fi
+          if [ "$(git rev-list --count "origin/main..refs/heads/$BRANCH")" -gt 0 ]; then
+            git bundle create "$OUT/commits.bundle" "refs/heads/$BRANCH" --not origin/main
+          else
+            echo "$BRANCH has no commits ahead of main — the implement step made no commit"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ready-to-dev-agent-out
+          path: ${{ runner.temp }}/agent-out/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # The only job that can write the repository, on a fresh runner the agent
+  # never touched. It clones clean, takes the agent's commits from the bundle,
+  # checks the DCO, pushes, publishes the screenshots and opens the PR. Tokens
+  # reach git through a credential header, never in a URL or an argument.
+  hand-off:
+    needs: implement
+    if: ${{ !cancelled() && needs.implement.outputs.branch != '' }}
+    name: push, open the PR, hand it to the PO
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # push ticket/<n> and the shots branch
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        continue-on-error: true # an implement job that died early uploaded nothing
+        with:
+          name: ready-to-dev-agent-out
+          path: ${{ runner.temp }}/agent-out
+
+      # Preferred when set, same reasoning as the PR-open step below: a push
+      # from GITHUB_TOKEN won't start CI (GitHub's anti-recursion rule), so the
+      # PR would open dark and need a close/reopen nudge. The PAT enters this
+      # job and no other.
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0 # the bundle's prerequisites, and the DCO check, need history
+          token: ${{ secrets.CI_NUDGE_PAT || github.token }}
+
+      - name: push the implementation
+        id: push
+        env:
+          CLEAN: ${{ needs.implement.outputs.clean }}
+          BRANCH: ${{ needs.implement.outputs.branch }}
+          OUT: ${{ runner.temp }}/agent-out
+        run: |
+          set -euo pipefail
+          if [ "${CLEAN:-}" != true ]; then
+            echo "refused=1" >> "$GITHUB_OUTPUT"
+            echo "::error::the implement job could not show its checkout's git hooks and config unchanged — not pushing"
+            exit 0
+          fi
+          if [ ! -s "$OUT/commits.bundle" ]; then
+            echo "the implement step made no commit — nothing to push"
+            exit 0
+          fi
+          git bundle verify --quiet "$OUT/commits.bundle"
+          git fetch --quiet --no-tags "$OUT/commits.bundle" "refs/heads/$BRANCH"
+          new=$(git rev-parse FETCH_HEAD)
+          # Existence alone is not evidence of work: a branch with nothing past
+          # main is one `gh pr create` refuses outright ("No commits between
+          # main and $BRANCH"), and under set -euo pipefail that would abort
+          # the job before the hand-off step's own "did this run push
+          # anything?" check runs, leaving the label stuck on in-dev.
+          if [ -z "$(git log "origin/main..$new" --oneline)" ]; then
+            echo "$BRANCH has no commits ahead of main — the implement step made no commit"
+            exit 0
+          fi
+          # The DCO gate rejects the whole PR for one unsigned commit, so
+          # never push what it would reject.
+          unsigned=$(git log "origin/main..$new" --format='%H' | while read -r sha; do
+            git log -1 "$sha" --format='%(trailers:key=Signed-off-by,valueonly)' | grep -q . || echo "$sha"
+          done)
+          if [ -n "$unsigned" ]; then
+            echo "::error::the agent left unsigned commits — not pushing:"; echo "$unsigned"
+            exit 0
+          fi
+          git push origin "$new:refs/heads/$BRANCH"
+
+      - name: publish the screenshots
+        id: shots
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ needs.implement.outputs.number }}
+          OUT: ${{ runner.temp }}/agent-out
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          pngs=("$OUT"/shots/*.png)
           if [ ${#pngs[@]} -eq 0 ]; then
             echo "none=1" >> "$GITHUB_OUTPUT"
             echo "::warning::no screenshots were produced — the PO gets no picture to look at"
@@ -298,8 +412,16 @@ jobs:
           fi
           # An orphan branch: evidence, not source. It never merges into main, so a
           # year of PNGs cannot bloat the history everyone else clones.
+          # The token goes to git as an HTTP header through the environment,
+          # never in a URL or an argument, and git reads no config file but
+          # the clone's own.
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$header"
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_COUNT=2
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="$header"
+          export GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null
+          url="https://github.com/${GITHUB_REPOSITORY}.git"
           tmp=$(mktemp -d)
-          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if git clone --quiet --depth 1 --branch shots "$url" "$tmp" 2>/dev/null; then
             :
           else
@@ -309,16 +431,16 @@ jobs:
           fi
           mkdir -p "$tmp/issue-$N"
           rm -f "$tmp/issue-$N"/*.png
-          cp .shots/*.png "$tmp/issue-$N/"
+          cp "$OUT"/shots/*.png "$tmp/issue-$N/"
           git -C "$tmp" config user.name  "claude[bot]"
           git -C "$tmp" config user.email "claude[bot]@users.noreply.github.com"
           git -C "$tmp" add -A
           git -C "$tmp" commit -qs -m "shots for #$N" || { echo "none=1" >> "$GITHUB_OUTPUT"; exit 0; }
-          git -C "$tmp" push -q "$url" shots
+          git -C "$tmp" push -q origin shots
           sha=$(git -C "$tmp" rev-parse HEAD)
           {
             echo 'md<<SHOTS_EOF'
-            for f in .shots/*.png; do
+            for f in "$OUT"/shots/*.png; do
               b=$(basename "$f")
               echo "### $b"
               echo "![${b}](https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${sha}/issue-${N}/${b})"
@@ -328,7 +450,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: open the PR and hand it to the Product Owner
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           # A PR opened with GITHUB_TOKEN gets no CI: GitHub will not start a
@@ -339,11 +461,12 @@ jobs:
           # on top of the `Contents: write` pr-fix uses — if it is missing (or
           # the secret is unset) this falls back to GITHUB_TOKEN and says so.
           NUDGE_PAT: ${{ secrets.CI_NUDGE_PAT }}
-          N: ${{ steps.ticket.outputs.number }}
-          BRANCH: ${{ steps.ticket.outputs.branch }}
+          N: ${{ needs.implement.outputs.number }}
+          BRANCH: ${{ needs.implement.outputs.branch }}
           SHOTS: ${{ steps.shots.outputs.md }}
-          BEFORE: ${{ steps.before.outputs.sha }}
-          QUOTA: ${{ steps.verdict.outputs.quota }}
+          BEFORE: ${{ needs.implement.outputs.before }}
+          QUOTA: ${{ needs.implement.outputs.quota }}
+          REFUSED: ${{ steps.push.outputs.refused }}
         run: |
           set -euo pipefail
           # Did THIS run push anything? Comparing the branch tip against what it
@@ -354,7 +477,9 @@ jobs:
           # evidence of work; a moved tip is.
           now=$(git ls-remote --heads origin "$BRANCH" | cut -f1 || true)
           if [ "${now:-none}" = "$BEFORE" ]; then
-            if [ "${QUOTA:-}" = 1 ]; then
+            if [ "${REFUSED:-}" = 1 ]; then
+              gh issue comment "$N" --body "The ready-to-dev run could not show that the git hooks and git config in its checkout were left as they were, so its commits were not trusted and nothing was pushed. See the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+            elif [ "${QUOTA:-}" = 1 ]; then
               gh issue comment "$N" --body "The ready-to-dev run was refused before it could start — the Claude credential is exhausted or rejected, which is an infrastructure problem and not a fault in this ticket. Nothing was attempted; re-greenlight it once the usage window resets. See the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
             else
               gh issue comment "$N" --body "The ready-to-dev run finished without pushing a branch — nothing to review. See the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."

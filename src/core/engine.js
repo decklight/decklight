@@ -81,6 +81,7 @@ import { readPref, readJson, writePref, writeJson } from './prefs.js';
 import { markDensity } from './density.js';
 import { createDeckCheck } from './deckcheck.js';
 import { IS_MAC, UNDO_CHORD, REDO_CHORD } from './undo-chord.js';
+import { deckFetch } from './session.js';
 
 // The chords the palette names beside a row (and beside its letter, when it
 // has one too), spelled the way this machine spells them, as undo is.
@@ -1170,7 +1171,7 @@ export function init(userConfig = {}) {
     const sec = instance._sections?.[slide - 1];
     if (!sec) return;
     try {
-      const r = await fetch(editmode.base() + '/deck/edit/slide/hidden', {
+      const r = await deckFetch(editmode.base() + '/deck/edit/slide/hidden', {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slide, hidden }),
       });
       if (!r.ok) throw new Error(String(r.status));
@@ -2010,7 +2011,7 @@ export function init(userConfig = {}) {
     relayout: relayoutSlide,
     // in place: this page already shows the pick, and the write is quiet —
     // every other page is sent the pick instead of a reload
-    post: (body) => fetch(editmode.base() + '/deck/edit/slide/layout', {
+    post: (body) => deckFetch(editmode.base() + '/deck/edit/slide/layout', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...body, quiet: true, from: editmode.pageId() }),
@@ -3908,14 +3909,14 @@ export function init(userConfig = {}) {
     if (!editmode.available() || printMode || params.has('embedded') || params.has('capture')) return;
     let offers = [];
     try {
-      const j = await (await fetch(`${editmode.base()}/deck/edit/marketplace/auto-check`)).json();
+      const j = await (await deckFetch(`${editmode.base()}/deck/edit/marketplace/auto-check`)).json();
       offers = j?.ok ? j.offers ?? [] : [];
     } catch { return; }
     const key = `decklight-marketplace-offer:${offers.map((o) => `${o.name}@${o.remote}`).join(',')}`;
     try { if (!offers.length || sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { if (!offers.length) return; }
     for (const o of offers) debugLog('marketplace', `offered: ${o.text}`);
     offerToast?.close();
-    const dismiss = () => Promise.all(offers.map((o) => fetch(`${editmode.base()}/deck/edit/marketplace/auto-check`, {
+    const dismiss = () => Promise.all(offers.map((o) => deckFetch(`${editmode.base()}/deck/edit/marketplace/auto-check`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dismiss: o.name, remote: o.remote }),
     }).catch(() => {})));
     offerToast = actionToast(autoCheckToastText(offers), [
@@ -3951,7 +3952,7 @@ export function init(userConfig = {}) {
   async function openVideoExport(was = {}) {
     const [who, naming] = await Promise.all([
       narration.exportNarrator(),
-      fetch(editmode.base() + '/deck/edit/export/video-name')
+      deckFetch(editmode.base() + '/deck/edit/export/video-name')
         .then((r) => r.ok ? r.json() : null).catch(() => null),
     ]);
     const prefs = { ...videoPrefs(), ...(was.values ?? {}) };

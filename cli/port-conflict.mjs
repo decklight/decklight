@@ -15,6 +15,7 @@
 
 import { createConnection, createServer } from 'node:net';
 import { execFileSync } from 'node:child_process';
+import { SESSION_HEADER, readRunToken } from './session.mjs';
 
 /** Is something listening on `port`? Port 0 ("OS picks one") never conflicts. */
 export function isPortOpen(port, host = '127.0.0.1', timeout = 400) {
@@ -27,10 +28,17 @@ export function isPortOpen(port, host = '127.0.0.1', timeout = 400) {
   });
 }
 
+/**
+ * Where to dial a server that was asked to listen on `host`: a wildcard is
+ * not an address, and the deck server answers only a `Host` that names it
+ * (serve.mjs `gateRequest`), which on this machine is loopback.
+ */
+const dial = (host) => (host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host);
+
 /** Ask the occupant what it's editing — null if it isn't an edit server at all. */
 export async function identifyEditServer(port, host = '127.0.0.1') {
   try {
-    const res = await fetch(`http://${host}:${port}/deck/ping`, { signal: AbortSignal.timeout(800) });
+    const res = await fetch(`http://${dial(host)}:${port}/deck/ping`, { signal: AbortSignal.timeout(800) });
     if (!res.ok) return null;
     const data = await res.json();
     return data?.ok ? data : null;
@@ -50,8 +58,13 @@ export async function identifyEditServer(port, host = '127.0.0.1') {
  */
 export async function identifyBridge(port, host = '127.0.0.1') {
   try {
-    let res = await fetch(`http://${host}:${port}/tts/ping`, { signal: AbortSignal.timeout(800) });
-    if (!res.ok) res = await fetch(`http://${host}:${port}/ping`, { signal: AbortSignal.timeout(800) });
+    // a bridge answers the holders of its session only (tools/bridge.mjs),
+    // which it recorded under its port for this; a bridge from before there
+    // was one answers without
+    const token = readRunToken(port);
+    const init = { signal: AbortSignal.timeout(800), ...(token ? { headers: { [SESSION_HEADER]: token } } : {}) };
+    let res = await fetch(`http://${host}:${port}/tts/ping`, init);
+    if (!res.ok) res = await fetch(`http://${host}:${port}/ping`, { ...init, signal: AbortSignal.timeout(800) });
     if (!res.ok) return null;
     const d = await res.json();
     if (!d?.ok) return null;
@@ -93,7 +106,13 @@ export function identifyStranger(port, { exec = null } = {}) {
 /** Ask it to stop — it saves (a snapshot, or a commit under --git-mode timer) and exits, same as its own Ctrl-C. Resolves once the port is free. */
 export async function shutdownEditServer(port, host = '127.0.0.1') {
   try {
-    await fetch(`http://${host}:${port}/deck/edit/shutdown`, { method: 'POST', signal: AbortSignal.timeout(800) });
+    // its session token, which it left for exactly this (session.mjs); a
+    // server from before there was one answers without
+    const token = readRunToken(port);
+    await fetch(`http://${dial(host)}:${port}/deck/edit/shutdown`, {
+      method: 'POST', signal: AbortSignal.timeout(800),
+      ...(token ? { headers: { [SESSION_HEADER]: token } } : {}),
+    });
   } catch {
     // it may hang up mid-response as it exits — that's the expected shape
   }

@@ -240,3 +240,73 @@ export function stop(child, { grace = 2000 } = {}) {
     try { child.kill('SIGTERM'); } catch { clearTimeout(timer); done(); }
   });
 }
+
+// ── the deck session (SPEC PRESENTING_EDITING) ──────────────────────────────
+// Every route of the deck server asks for the per-run token it wrote into the
+// deck page (cli/session.mjs). A test is not that page, so it does what a
+// same-machine tool would have to: read the page, take the token off it.
+
+const sessions = new Map();   // origin → token
+
+/** The session token of the deck server at `origin` (`http://127.0.0.1:<port>`), read off the deck page it serves. */
+export async function sessionOf(origin, { fresh = false } = {}) {
+  const at = new URL(origin).origin;
+  if (!fresh && sessions.has(at)) return sessions.get(at);
+  const html = await (await fetch(`${at}/`)).text();
+  const token = /<meta name="decklight-token" content="([^"]+)">/.exec(html)?.[1] ?? null;
+  sessions.set(at, token);
+  return token;
+}
+
+/**
+ * `fetch`, as the deck's own page would make it: a request under /deck/ carries
+ * the session token, and a POST its own Origin. Import it AS `fetch` in a file that drives a deck server.
+ * A test that names its own `x-decklight-token` (a wrong one, an empty one)
+ * keeps it; one that must send none uses `globalThis.fetch`.
+ *
+ * A port can be bound twice in one test (a server stopped and started again),
+ * so a 403 on a remembered token is retried once with the page's current one.
+ * The gate refuses before a handler runs: nothing happened the first time.
+ */
+export async function sessionFetch(url, init = {}) {
+  let u;
+  try { u = new URL(String(url)); } catch { return fetch(url, init); }
+  const headers = new Headers(init.headers ?? undefined);
+  if (!u.pathname.startsWith('/deck/') || headers.has('x-decklight-token')) return fetch(url, init);
+  const remembered = sessions.has(u.origin);
+  const send = async (token) => {
+    const h = new Headers(headers);
+    if (token) h.set('x-decklight-token', token);
+    // a page's POST always says where it came from, and the routes that act
+    // for a reader (a review's push, a pull) answer this server's page only
+    if ((init.method ?? 'GET').toUpperCase() === 'POST' && !h.has('origin')) h.set('origin', u.origin);
+    return fetch(url, { ...init, headers: h });
+  };
+  const token = await sessionOf(u.origin);
+  const res = await send(token);
+  if (res.status !== 403 || !remembered) return res;
+  const now = await sessionOf(u.origin, { fresh: true });
+  if (now === token) return res;
+  await res.body?.cancel?.();
+  return send(now);
+}
+
+/** A served deck page as the file has it: the session meta the server wrote into the response taken back out. */
+export const withoutSession = (html) => html.replace(/<meta name="decklight-token" content="[^"]+">/, '');
+
+// ── the bridges' session (SPEC PRESENTING_VOICE) ────────────────────────────
+// A voice or lip-sync bridge asks for its run's token on every route
+// (tools/bridge.mjs). A test starts its bridge the way `decklight <deck>` does,
+// handing it a known token in the environment, and sends it back.
+
+/** The token a test hands its bridge. */
+export const BRIDGE_TOKEN = 'test-bridge-session-0123456789-abcdefghij';
+/** The environment that hands it over (cli/session.mjs `SESSION_ENV`). */
+export const bridgeEnv = { DECKLIGHT_SESSION: BRIDGE_TOKEN };
+
+/** `fetch` with the bridge's token. Import it AS `fetch` in a file that drives a bridge; a test that must send none uses `globalThis.fetch`. */
+export function bridgeFetch(url, init = {}) {
+  const headers = new Headers(init.headers ?? undefined);
+  if (!headers.has('x-decklight-token')) headers.set('x-decklight-token', BRIDGE_TOKEN);
+  return fetch(url, { ...init, headers });
+}

@@ -46,7 +46,7 @@ function profile() {
   const tab = (url = '/deck/events') => sharedEventSource(url, {
     EventSourceCtor: FakeES, BroadcastChannelCtor: FakeBC, locks, origin: 'http://127.0.0.1:8794', href: 'http://127.0.0.1:8794/deck.html',
   });
-  return { sources, tab, live: () => sources.filter((s) => !s.closed) };
+  return { sources, tab, lockNames: () => [...queues.keys()], live: () => sources.filter((s) => !s.closed) };
 }
 
 test('eight tabs of one deck hold one stream between them', async () => {
@@ -90,6 +90,22 @@ test('the stream opening and failing reach every tab: the offline banner still w
   await tick();
   assert.deepEqual(said, ['open', 'error']);
   assert.equal(b.readyState, 0);
+  a.close(); b.close();
+});
+
+test('session streams keep the token out of lock names and report a terminal refusal to followers', async () => {
+  const p = profile();
+  const addr = '/deck/events?t=sample-session';
+  const a = p.tab(addr), b = p.tab(addr);
+  for (let i = 0; !p.live().length && i < 50; i++) await tick();
+  assert.equal(p.live().length, 1);
+  assert.ok(p.live()[0].url.endsWith(addr));
+  assert.equal(p.lockNames().some((name) => name.includes('sample-session')), false);
+  p.live()[0].readyState = 2;
+  p.live()[0].onerror();
+  await tick();
+  assert.equal(a.readyState, 2);
+  assert.equal(b.readyState, 2);
   a.close(); b.close();
 });
 

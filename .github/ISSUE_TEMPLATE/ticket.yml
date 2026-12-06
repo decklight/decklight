@@ -10,6 +10,9 @@ body:
         @gphilipp to eyeball. The clearer the acceptance criteria, the less the
         agent has to guess — and the less you have to send back.
 
+        Found a security problem? Do not file it here: report it privately,
+        as [SECURITY.md](https://github.com/decklight/decklight/blob/main/SECURITY.md) says.
+
   - type: textarea
     id: outcome
     attributes:

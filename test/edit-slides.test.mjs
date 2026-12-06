@@ -23,6 +23,8 @@ import { Readable } from 'node:stream';
 import { registerSlideRoutes } from '../cli/edit-slides.mjs';
 import { createHistory, setSlideNotes, setSlideSources, notesTextToAside } from '../cli/edit.mjs';
 import { tmp } from './helpers.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 const DECK = `<!doctype html>
 <html><body>
@@ -937,6 +939,36 @@ test('POST /deck/edit/asset takes an SVG as it is, but refuses one carrying a sc
   assert.equal(armed.code, 400);
   assert.equal(armed.body.error, 'an SVG with a script is not an image');
   assert.ok(!existsSync(path.join(dir, 'assets', 'trap.svg')), 'a refused SVG must not reach the disk at all');
+});
+
+test('POST /deck/edit/asset takes an SVG as a picture only: handlers, script URLs and foreignObject are refused too', async (t) => {
+  const { routes, dir } = harness(t, THREE);
+  const NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
+  const refused = {
+    'script.svg': `<svg ${NS}><SCRIPT\n>1</SCRIPT></svg>`,
+    'prefixed.svg': `<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:script>1</svg:script></svg:svg>`,
+    'handler.svg': `<svg ${NS} onload="1"><rect width="4" height="4"/></svg>`,
+    'nested-handler.svg': `<svg ${NS}><g><circle r="4" ONMOUSEOVER = '1'/></g></svg>`,
+    'href.svg': `<svg ${NS}><a href="javascript:1"><text>x</text></a></svg>`,
+    'xlink.svg': `<svg ${NS}><a xlink:href=" javascript:1"><text>x</text></a></svg>`,
+    'foreign.svg': `<svg ${NS}><foreignObject width="9" height="9"><div>html</div></foreignObject></svg>`,
+  };
+  for (const [name, svg] of Object.entries(refused)) {
+    const r = await upload(routes, { type: 'image/svg+xml', name, chunks: [svg] });
+    assert.equal(r.code, 400, `${name} was accepted`);
+    assert.equal(r.body.error, 'an SVG with a script is not an image', name);
+    assert.ok(!existsSync(path.join(dir, 'assets', name)), `${name} reached the disk`);
+  }
+
+  // An ordinary picture, the kind a logo or an exported diagram is, is kept byte for byte.
+  const logo = `<?xml version="1.0" encoding="UTF-8"?>\n<svg ${NS} viewBox="0 0 120 40">`
+    + '<defs><linearGradient id="g"><stop offset="0" stop-color="#f60"/><stop offset="1" stop-color="#06f"/></linearGradient>'
+    + '<style>.t{font:600 14px sans-serif}</style></defs>'
+    + '<rect width="120" height="40" rx="6" fill="url(#g)" style="opacity:.9"/>'
+    + '<use xlink:href="#g"/><a href="https://example.com/about"><text class="t" x="8" y="26">online · scripted · onward</text></a></svg>';
+  const ok = await upload(routes, { type: 'image/svg+xml', name: 'logo.svg', chunks: [logo] });
+  assert.equal(ok.code, 200, JSON.stringify(ok.body));
+  assert.equal(readFileSync(path.join(dir, 'assets', 'logo.svg'), 'utf8'), logo);
 });
 
 test('POST /deck/edit/element/image puts the picture on the slide, not inside the notes', async (t) => {

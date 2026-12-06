@@ -28,6 +28,7 @@ import { readPref, writePref } from './prefs.js';
 import { pageDesignSystems } from './design-system.js';
 import { STACKS } from '../../tools/font-stacks.mjs';
 import { UNDO_CHORD } from './undo-chord.js';
+import { deckFetch } from './session.js';
 
 export { STACKS };
 
@@ -135,7 +136,7 @@ export function createFonts({
     if (!authoring() || offeredState) return;
     offeredState = { loading: true };
     try {
-      const r = await fetch(editBase() + '/deck/edit/font/browse');
+      const r = await deckFetch(editBase() + '/deck/edit/font/browse');
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || `the edit server said ${r.status}`);
       offered = (j.fonts ?? []).filter((f) => !f.missing && FAMILY_RE.test(f.family ?? '') && STACK_RE.test(f.stack ?? ''))
@@ -251,7 +252,7 @@ export function createFonts({
     const f = rows[sel];
     if (!authoring() || !f || f.kind !== 'offered') return false;
     try {
-      const r = await fetch(editBase() + '/deck/edit/font/mark', {
+      const r = await deckFetch(editBase() + '/deck/edit/font/mark', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ref: f.qualified, used: !f.used, quiet: true }),
       });

@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rmTemp, stop } from './helpers.mjs';
+import { rmTemp, stop, bridgeFetch as fetch, bridgeEnv } from './helpers.mjs';
 import { cacheKey, clipKey, createTtsCache, extFor } from '../tools/tts-cache.mjs';
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../cli/decklight.mjs');
@@ -33,7 +33,7 @@ const haveFfmpeg = () => spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).
 
 function startBridge(t, env) {
   const child = spawn(process.execPath, [CLI, 'tts', '--port', '0', '--engine', 'say'], {
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...env, ...bridgeEnv },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(() => stop(child));

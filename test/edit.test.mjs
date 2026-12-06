@@ -13,7 +13,9 @@ import { mkdtempSync, writeFileSync, readFileSync, readdirSync, mkdirSync, rmSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { childEnv, rmTemp, writeFakeBin, stop, homeEnv, have } from './helpers.mjs';
+import { childEnv, rmTemp, writeFakeBin, stop, homeEnv, have, sessionOf } from './helpers.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 import http from 'node:http';
 
@@ -22,8 +24,9 @@ import {
   setSlideLayout, setSlideTiming, setSlideHidden, setSlideFace, createHistory, undoMeta, STRETCH_MS, gitAutocommit, inGitRepo, STARTER_GITIGNORE, lanAddress,
   removeSlideElement, setSlideElementHtml, setSlideElementBuild, BUILD_EFFECTS, setElementBuildAttrs, ANIMATIONS, setSlideBuildOrder, removeSlideElements, duplicateSlideElements, moveSlideElements,
 } from '../cli/edit.mjs';
-import { allowEditRequest, isLoopbackOrigin } from '../cli/serve.mjs';
-import { AGENTS, detectAgents, agentCommand } from '../cli/agents.mjs';
+import { gateRequest, isOwnOrigin, ownHosts, isLoopbackOrigin } from '../cli/serve.mjs';
+import { tokenMatches, withSessionMeta, mintSession } from '../cli/session.mjs';
+import { AGENTS, detectAgents, agentCommand, setUnrestricted } from '../cli/agents.mjs';
 import { zipEntries } from '../tools/zip.mjs';
 import { parseReady } from '../cli/banner.mjs';
 import { selfCommand } from '../cli/pkg.mjs';
@@ -441,11 +444,17 @@ test('agentCommand builds each agent\'s headless one-shot invocation', () => {
   assert.ok(!claude.args.includes('--add-dir'), 'no dirs, no --add-dir');
 
   const codex = agentCommand('codex', 'x', 'deck.html', { hasBin: () => true, spec: bare });
-  assert.deepEqual(codex.args.slice(0, 2), ['exec', '--full-auto']);
+  assert.deepEqual(codex.args.slice(0, 3), ['exec', '--sandbox', 'workspace-write'], 'its workspace sandbox, never more');
 
-  const bob = agentCommand('bob', 'x', 'deck.html', { hasBin: () => true, spec: bare });
-  assert.equal(bob.args[0], '-p');
-  assert.ok(bob.args.includes('--accept-license'), 'bob must not hang on the license prompt');
+  // bob has no mode that asks first: it runs only once allowed to run without asking
+  const home = mkdtempSync(path.join(tmpdir(), 'decklight-edit-home-'));
+  try {
+    assert.equal(agentCommand('bob', 'x', 'deck.html', { hasBin: () => true, spec: bare, home }), null);
+    setUnrestricted('bob', true, home);
+    const bob = agentCommand('bob', 'x', 'deck.html', { hasBin: () => true, spec: bare, home });
+    assert.equal(bob.args[0], '-p');
+    assert.ok(bob.args.includes('--accept-license'), 'bob must not hang on the license prompt');
+  } finally { rmTemp(home); }
 
   // no name → the first detected agent; nothing detected → null
   assert.equal(agentCommand(undefined, 'x', 'd', { hasBin: () => true, spec: bare }).name, 'claude');
@@ -574,10 +583,10 @@ async function startEdit(t, dir, { extraArgs = [], env = {} } = {}) {
  * passing locally. node:http with `agent: false` opens a new connection every
  * time, so "at the same time" means it.
  */
-const rawPost = (base, ep, body) => new Promise((resolve, reject) => {
+const rawPost = async (base, ep, body) => { const token = await sessionOf(base); return new Promise((resolve, reject) => {
   const u = new URL(base + ep);
   const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname, method: 'POST', agent: false,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' } },
+    headers: { 'x-decklight-token': token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) } },
     (res) => {
       let body = '';
       res.on('data', (c) => { body += c; });
@@ -585,7 +594,7 @@ const rawPost = (base, ep, body) => new Promise((resolve, reject) => {
     });
   req.on('error', reject);
   req.end(body === undefined ? undefined : JSON.stringify(body));
-});
+}); };
 
 const post = (base, ep, body) => fetch(base + ep, {
   method: 'POST',
@@ -637,19 +646,18 @@ test('the command to type is npx decklight in a project that installed it, plain
   assert.equal(selfCommand(project, tmp(t)), 'decklight', 'a project whose decklight is another install');
 });
 
-test('a deck that embeds a runtime older than this install is named at startup, with the upgrade to run', async (t) => {
-  // Found by hand on the 0.9.0 pass: a September runtime inside the deck
-  // probed /edit/ping, got a 404 from a server that only has /deck/ping, and
-  // hid every write-mode row without a word. The server knows — the audit
-  // compares the embedded bytes to this install's — so it says so.
+test('a deck carrying code in the runtime\'s place is named at startup as not decklight\'s, not as an upgrade', async (t) => {
+  // An embedded runtime is decklight's when its bytes are a known build (this
+  // install's or a published one: an older release is named with the upgrade
+  // to run, cli/audit.mjs). Bytes that are neither are no version of anything,
+  // so the line says what they are and offers no upgrade.
   const dir = tmp(t);
   const deck = path.join(dir, 'deck.html');
   writeFileSync(deck, DECK.replace('</body>', '<script data-decklight-runtime="js">var Decklight = { init() {} }</script>\n</body>'));
   const { log } = await startEdit(t, dir, { env: { PATH: dir } });
   await new Promise((r) => setTimeout(r, 300));
-  assert.match(log(), /runtime: deck\.html embeds a runtime that is not this install's build/, 'the mismatch is named');
-  assert.match(log(), /may not wire up to this server/, 'and what it costs');
-  assert.match(log(), /decklight upgrade deck\.html/, 'and the fix');
+  assert.match(log(), /runtime: deck\.html carries code that is not decklight's in place of its runtime/, 'what it is is named');
+  assert.doesNotMatch(log(), /decklight upgrade deck\.html/, 'and it is not called a version to bring up to date');
 });
 
 test('a deck that is data, or links the runtime, gets no runtime warning', async (t) => {
@@ -1029,7 +1037,9 @@ test('an agent ask runs the detected CLI, and Z takes its edit back', async (t) 
   const ping = await (await fetch(base + '/deck/ping')).json();
   // with the model it runs on (#918): none set, so its own default, and no flag
   assert.deepEqual(ping.agents, [{ name: 'claude', label: 'Claude Code', model: null, modelSource: null, takesModel: true,
-    suggest: ['opus', 'sonnet', 'haiku'] }]);
+    suggest: ['opus', 'sonnet', 'haiku'],
+    // what it may do, said in the card (PRESENTING_EDITING, agents)
+    allows: 'edits files in this folder and runs only decklight commands', wide: false, needsOptIn: false, unrestricted: false }]);
 
   const started = await (await post(base, '/deck/edit/agent', { prompt: 'sign the deck' })).json();
   assert.deepEqual({ ok: started.ok, agent: started.agent }, { ok: true, agent: 'claude' });
@@ -1045,9 +1055,64 @@ test('an agent ask runs the detected CLI, and Z takes its edit back', async (t) 
   await post(base, '/deck/edit/undo');
   assert.equal(readFileSync(deck, 'utf8'), DECK, 'undo takes the agent edit back');
 
-  // asking for an agent that isn't there is a clean 400
+  // the request cannot choose the agent: one other than the saved preference is refused
   const missing = await post(base, '/deck/edit/agent', { prompt: 'x', agent: 'codex' });
-  assert.equal(missing.status, 400);
+  assert.equal(missing.status, 403);
+  assert.match((await missing.json()).error, /pick codex in the agent card first/);
+});
+
+test('in a cloned folder the first agent run asks, the yes is remembered, and the agent gets only its own keys', async (t) => {
+  const dir = tmp(t);
+  const deck = path.join(dir, 'deck.html');
+  writeFileSync(deck, DECK);
+  const bin = path.join(dir, 'bin');
+  mkdirSync(bin);
+  // a fake `claude` that edits, and says which of the server's variables reached it
+  writeFakeBin(bin, 'claude', "import { appendFileSync, writeFileSync } from 'node:fs';\n"
+    + "writeFileSync('env.json', JSON.stringify(Object.keys(process.env)));\nappendFileSync('deck.html', '<!-- agent-was-here -->');\n");
+  const home = path.join(dir, 'home');
+  const env = { PATH: bin, DECKLIGHT_HOME: home, ELEVENLABS_API_KEY: 'e', GH_TOKEN: 'g', AWS_SECRET_ACCESS_KEY: 'a', ANTHROPIC_API_KEY: 'k' };
+  const { base } = await startEdit(t, dir, { extraArgs: ['--cloned'], env });
+
+  // asked, and nothing runs before the answer: an edit, a question, a review alike
+  const asked = await post(base, '/deck/edit/agent', { prompt: 'sign the deck', offer: true });
+  assert.equal(asked.status, 409);
+  const j = await asked.json();
+  assert.deepEqual([j.choose, j.cloned, j.files], ['folder', true, []], JSON.stringify(j));
+  assert.equal((await (await post(base, '/deck/edit/agent', { prompt: 'why?', explain: true, slide: 1 })).json()).choose, 'folder');
+  assert.equal((await (await post(base, '/deck/edit/review', {})).json()).choose, 'folder');
+  assert.equal(readFileSync(deck, 'utf8'), DECK, 'nothing ran');
+
+  // the yes, its own action; then the run goes ahead, and the next one is not asked
+  assert.equal((await post(base, '/deck/edit/agent/trust-folder', { trust: true })).status, 200);
+  const started = await (await post(base, '/deck/edit/agent', { prompt: 'sign the deck', offer: true, place: 'none' })).json();
+  assert.equal(started.agent, 'claude', JSON.stringify(started));
+  assert.ok(await agentSettled(base));
+  assert.match(readFileSync(deck, 'utf8'), /agent-was-here/);
+  const seen = JSON.parse(readFileSync(path.join(dir, 'env.json'), 'utf8'));
+  assert.ok(seen.includes('ANTHROPIC_API_KEY'), 'its own credential');
+  for (const k of ['ELEVENLABS_API_KEY', 'GH_TOKEN', 'AWS_SECRET_ACCESS_KEY']) assert.ok(!seen.includes(k), `${k} stays behind`);
+  assert.notEqual((await (await post(base, '/deck/edit/agent', { prompt: 'again', offer: true, place: 'none' })).json()).choose, 'folder');
+  await agentSettled(base);
+});
+
+test('the agent card turns approve-everything on per agent, and only for one that has such a mode', async (t) => {
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const bin = path.join(dir, 'bin');
+  mkdirSync(bin);
+  writeFakeBin(bin, 'claude', "process.exit(0);\n");
+  writeFakeBin(bin, 'gemini', "process.exit(0);\n");
+  const { base } = await startEdit(t, dir, { env: { PATH: bin, DECKLIGHT_HOME: path.join(dir, 'home') } });
+  const card = async () => Object.fromEntries((await (await fetch(base + '/deck/ping')).json()).agents.map((a) => [a.name, a]));
+  assert.deepEqual([(await card()).gemini.wide, (await card()).gemini.unrestricted], [true, false]);
+  assert.equal((await post(base, '/deck/edit/agent/unrestricted', { agent: 'claude', on: true })).status, 400, 'claude has no such mode');
+  const on = await (await post(base, '/deck/edit/agent/unrestricted', { agent: 'gemini', on: true })).json();
+  assert.equal(on.unrestricted, true);
+  assert.equal((await card()).gemini.unrestricted, true, 'shown in the card');
+  // and the request still cannot choose it: the preference is claude's until changed
+  assert.equal((await post(base, '/deck/edit/agent', { prompt: 'x', agent: 'gemini' })).status, 403);
+  assert.equal((await post(base, '/deck/edit/enhance', { slides: [1], agent: 'gemini' })).status, 403);
 });
 
 test('undoing an agent keeps what the author wrote while it ran, and says what it undid', async (t) => {
@@ -1429,35 +1494,178 @@ test('without --remote the controller still answers on loopback, and the QR refu
 // ── CSRF: a foreign web origin cannot drive the edit server (#222) ───────
 //
 // The threat is the user's OWN browser: while `decklight <deck>` runs on
-// loopback, any page in any tab can fetch() this port. Binding 127.0.0.1 does
-// nothing about it, and the old wildcard `access-control-allow-origin: *`
-// waved the browser through. The gate is now the request's Origin.
+// loopback, any page in any tab can fetch() this port, a presenter plugin runs
+// in a sandboxed frame this server mounts, and a rebound hostname is
+// same-origin with it. The gate is the request's Host, its Origin, and the
+// per-run session token the deck page was served with (SPEC PRESENTING_EDITING).
 
-test('allowEditRequest / isLoopbackOrigin: the Origin allow-list', () => {
-  // a browser page a localhost server handed out — the deck this very server
-  // serves is one of these (same-origin), and so is any other local dev server
+test('isLoopbackOrigin reads a hostname, not a prefix', () => {
   for (const o of ['http://127.0.0.1:8788', 'http://localhost:5173', 'https://localhost', 'http://[::1]:9000']) {
     assert.equal(isLoopbackOrigin(o), true, o);
-    assert.equal(allowEditRequest({ headers: { origin: o } }), true, o);
   }
-  // the whole point of the ticket: a foreign site is refused
-  for (const o of ['https://evil.example', 'http://attacker.test:1234', 'http://127.0.0.1.evil.example', 'null-ish']) {
+  for (const o of ['https://evil.example', 'http://attacker.test:1234', 'http://127.0.0.1.evil.example', 'null-ish', 'null']) {
     assert.equal(isLoopbackOrigin(o), false, o);
-    assert.equal(allowEditRequest({ headers: { origin: o } }), false, o);
   }
-  // no Origin header at all → not a browser cross-origin call (curl, the CLI,
-  // the port-conflict probe, this test suite): allowed
-  assert.equal(allowEditRequest({ headers: {} }), true);
-  // `null` → a file://-opened deck, the SPEC'd double-click path: allowed. It
-  // is NOT a loopback web origin (that is the residual noted in serve.mjs), so
-  // the two helpers deliberately disagree on it.
-  assert.equal(isLoopbackOrigin('null'), false);
-  assert.equal(allowEditRequest({ headers: { origin: 'null' } }), true);
 });
 
-// http.request, not fetch: `Origin` is a browser-forbidden request header and
-// undici's fetch drops it, so the one header this whole test turns on could
-// never be set through fetch(). A raw client sets it exactly like a browser.
+test('the session token: compared whole, in constant time, and never true for nothing', () => {
+  const t = mintSession();
+  assert.match(t, /^[A-Za-z0-9_-]{32}$/, '192 bits, URL-safe');
+  assert.notEqual(mintSession(), t, 'a new one every run');
+  assert.equal(tokenMatches(t, t), true);
+  // a different length never reaches timingSafeEqual (it throws on one), and
+  // is still just "no"
+  for (const bad of [t.slice(0, -1), t + 'x', '', undefined, null, 5, [t], t.toUpperCase() === t ? t.toLowerCase() : t.toUpperCase()]) {
+    assert.equal(tokenMatches(bad, t), false, String(bad));
+  }
+  // same length, one byte off: the constant-time path
+  assert.equal(tokenMatches((t[0] === 'A' ? 'B' : 'A') + t.slice(1), t), false);
+  // no token to compare against is never a match, even for an empty one
+  for (const none of ['', undefined, null]) assert.equal(tokenMatches('', none), false);
+});
+
+test('the session reaches the page as a meta, after the doctype and never before it', () => {
+  assert.equal(withSessionMeta('<!doctype html>\n<html></html>', 'tok'),
+    '<!doctype html><meta name="decklight-token" content="tok">\n<html></html>');
+  // a comment or a blank line ahead of the doctype stays ahead of it: a meta
+  // before the doctype would put the deck in quirks mode
+  assert.match(withSessionMeta('\n<!-- made by hand -->\n<!DOCTYPE html><p>', 'tok'), /^\n<!-- made by hand -->\n<!DOCTYPE html><meta /);
+  // a `<!doctype` further in (a code sample, an inlined template) is not the document's
+  assert.match(withSessionMeta('<p>about <!doctype html></p>', 'tok'), /^<meta name="decklight-token" content="tok"><p>/);
+  assert.equal(withSessionMeta('<p>x</p>', null), '<p>x</p>', 'no token, no change');
+});
+
+test('gateRequest: Host, Origin and the session token, in that order', () => {
+  const PORT = 8788, S = 'session-token-session-token-0000', R = 'phone-token';
+  const OWN = `http://127.0.0.1:${PORT}`;
+  const req = (path, { method = 'GET', origin, host = `127.0.0.1:${PORT}`, token, addr = '127.0.0.1' } = {}) => ({
+    method, url: path, socket: { remoteAddress: addr },
+    headers: { ...(host === null ? {} : { host }), ...(origin === undefined ? {} : { origin }), ...(token === undefined ? {} : { 'x-decklight-token': token }) },
+  });
+  const routes = new Set(['GET /deck/ping', 'GET /deck/events', 'POST /deck/edit/agent', 'GET /deck/edit/history',
+    'POST /deck/review/submit', 'POST /deck/review/comments', 'GET /deck/review/comments', 'POST /deck/upstream/pull']);
+  const opts = { port: PORT, session: S, remote: null, lanHosts: [],
+    routed: (m, p) => routes.has(`${m} ${p}`) || p === '/deck/remote' || p.startsWith('/deck/remote/') };
+  const gate = (path, o) => gateRequest(req(path, o), opts);
+  const ok = (path, o, why) => assert.equal(gate(path, o).ok, true, why ?? `${path} ${JSON.stringify(o)}`);
+  const no = (path, o, why) => {
+    const g = gate(path, o);
+    assert.equal(g.ok, false, why ?? `${path} ${JSON.stringify(o)}`);
+    assert.equal(g.status, 403);
+    assert.equal(g.cors, undefined, 'a refusal grants no CORS');
+  };
+  const POST = { method: 'POST' };
+
+  // ── no Origin: the CLI, a test, a same-origin GET. The token decides.
+  ok('/deck/edit/history', { token: S });
+  ok('/deck/edit/agent', { ...POST, token: S });
+  no('/deck/edit/history', {}, 'missing token');
+  no('/deck/edit/agent', POST, 'missing token on a state-changing route');
+  no('/deck/edit/agent', { ...POST, token: 'x'.repeat(S.length) }, 'wrong token, right length');
+  no('/deck/edit/agent', { ...POST, token: S + 'x' }, 'wrong token, wrong length');
+  no('/deck/edit/agent', { ...POST, token: '' }, 'empty token');
+
+  // ── own origin, at any of this server's names: answered WITH the token only
+  for (const own of [OWN, `http://localhost:${PORT}`, `http://[::1]:${PORT}`]) {
+    ok('/deck/edit/agent', { ...POST, origin: own, token: S }, own);
+    no('/deck/edit/agent', { ...POST, origin: own }, `${own} without the token`);
+  }
+  // ── another loopback port: a different server's page, token or not
+  no('/deck/edit/agent', { ...POST, origin: 'http://127.0.0.1:5173', token: S });
+  no('/deck/edit/history', { origin: 'http://localhost:5173', token: S });
+  // ── `null`: a sandboxed frame (a presenter plugin) or a deck opened from disk
+  no('/deck/edit/agent', { ...POST, origin: 'null' });
+  no('/deck/edit/agent', { ...POST, origin: 'null', token: S }, 'even holding the token');
+  no('/deck/edit/history', { origin: 'null', token: S });
+  no('/deck.html', { origin: 'null' }, 'nor may it read the deck page, where the token is');
+  // ── foreign
+  no('/deck/edit/agent', { ...POST, origin: 'https://evil.example', token: S });
+  no('/deck/ping', { origin: 'https://evil.example' });
+  no('/deck.html', { origin: 'https://evil.example' });
+
+  // ── a bad Host is refused on every path, whatever else is right
+  for (const host of ['attacker.example:8788', 'attacker.example', '127.0.0.1:9999', '127.0.0.1', '', null, '127.0.0.1.evil.example:8788']) {
+    for (const [path, o] of [['/deck/ping', {}], ['/', {}], ['/deck.html', {}], ['/deck/edit/history', { token: S }],
+      ['/deck/edit/agent', { ...POST, origin: OWN, token: S }], ['/deck/remote', {}], ['/deck/remote/key', { ...POST, token: S }]]) {
+      no(path, { ...o, host }, `Host ${host} on ${path}`);
+    }
+  }
+  for (const host of ownHosts(PORT)) ok('/deck/edit/history', { host, token: S }, host);
+  ok('/deck/edit/history', { host: `LOCALHOST:${PORT}`, token: S }, 'a hostname is case-insensitive');
+  assert.deepEqual(ownHosts(80), ['127.0.0.1:80', 'localhost:80', '[::1]:80', '127.0.0.1', 'localhost', '[::1]'], 'port 80 is also named bare');
+
+  // ── what answers without a token: the deck, its files, and the ping
+  ok('/', {}); ok('/deck.html', {}); ok('/img/logo.png', { origin: OWN });
+  assert.equal(gate('/deck.html', {}).session, false);
+  // the ping: a deck opened from disk still learns a server is there (and is
+  // the only thing a `null` origin may read), but is not taken for the page
+  const disk = gate('/deck/ping', { origin: 'null' });
+  assert.equal(disk.ok, true);
+  assert.equal(disk.session, false);
+  assert.deepEqual(disk.cors, { 'access-control-allow-origin': 'null', vary: 'Origin' });
+  assert.equal(gate('/deck/ping', { origin: 'null', token: S }).session, false, 'a null origin is never the page, token or not');
+  assert.deepEqual(gate('/deck/ping', {}), { ok: true, url: new URL('http://x/deck/ping'), session: false, cors: {} });
+  assert.equal(gate('/deck/ping', { token: S }).session, true);
+  assert.equal(gate('/deck/ping', { origin: OWN, token: S }).session, true);
+  assert.equal(gate('/deck/ping', { origin: OWN, token: 'nope' }).session, false);
+  no('/deck/ping', { origin: 'http://127.0.0.1:5173' });
+  // …and only as a GET
+  no('/deck/ping', { method: 'OPTIONS', origin: 'null', host: 'attacker.example' });
+
+  // ── a GET may carry the token in the URL (an event stream, a frame, an image); a POST may not
+  ok(`/deck/events?t=${S}`, {});
+  no('/deck/events?t=wrong', {});
+  no(`/deck/edit/agent?t=${S}`, POST, 'a POST takes it in the header only');
+  no(`/deck/events?t=${S}`, { origin: 'null' });
+
+  // ── routes that act for a reader: this server's own page, never a bare caller
+  for (const path of ['/deck/review/submit', '/deck/review/comments', '/deck/upstream/pull']) {
+    ok(path, { ...POST, origin: OWN, token: S }, path);
+    no(path, { ...POST, token: S }, `${path} with no Origin`);
+    no(path, { ...POST, origin: OWN }, `${path} without the token`);
+    no(path, { ...POST, origin: 'null', token: S }, `${path} from a sandboxed frame`);
+    no(path, { ...POST, origin: 'http://127.0.0.1:9999', token: S }, `${path} from another loopback port`);
+  }
+  ok('/deck/review/comments', { token: S }, 'reading them is an ordinary route');
+
+  // ── the phone remote, on this machine: the same check as everything else
+  ok('/deck/remote', {}, 'the controller page is a navigation');
+  ok('/deck/remote/key', { ...POST, origin: OWN, token: S });
+  no('/deck/remote/key', { ...POST, origin: OWN }, 'own origin, no token');
+  no('/deck/remote/key', POST, 'no origin, no token');
+  no('/deck/remote/key', { ...POST, origin: 'http://127.0.0.1:5173', token: S }, 'another loopback page');
+  no('/deck/remote/key', { ...POST, origin: 'null', token: S });
+  no('/deck/remote/qr.svg', {}, 'the QR carries the phone\'s token');
+  ok(`/deck/remote/qr.svg?t=${S}`, {});
+  no('/deck/remote/pos', POST);
+
+  // ── with --remote: the phone, off this machine, with ITS token and the printed address
+  const far = { ...opts, remote: R, lanHosts: ['192.168.1.20:8788'] };
+  const phone = (path, o = {}) => gateRequest(req(path, { addr: '192.168.1.77', host: '192.168.1.20:8788', ...o }), far);
+  assert.equal(phone(`/deck/remote?t=${R}`).ok, true);
+  assert.equal(phone(`/deck/remote/key?t=${R}`, POST).ok, true);
+  assert.equal(phone('/deck/remote/key', { ...POST, token: R }).ok, true, 'or in the header');
+  assert.equal(phone(`/deck/remote/events?t=${R}`).ok, true);
+  assert.equal(phone('/deck/remote/key', POST).ok, false, 'no token');
+  assert.equal(phone(`/deck/remote/key?t=${S}`, POST).ok, false, 'the session is not the phone\'s token');
+  assert.equal(phone(`/deck/remote/qr.svg?t=${R}`).ok, false, 'the QR is the deck\'s');
+  assert.equal(phone(`/deck/remote/pos?t=${R}`, POST).ok, false, 'and so are position reports');
+  assert.equal(phone(`/deck/ping?t=${R}`).ok, false, 'nothing but the remote answers off this machine');
+  assert.equal(phone(`/deck.html?t=${R}`).ok, false);
+  assert.equal(phone(`/deck/remote/key?t=${R}`, { ...POST, host: 'attacker.example:8788' }).ok, false, 'a rebound name');
+  // the LAN address names the remote and nothing else, even from this machine
+  assert.equal(gateRequest(req('/deck/edit/history', { host: '192.168.1.20:8788', token: S }), far).ok, false);
+  // on this machine the phone's token works where the phone's would, and not for the deck's own
+  assert.equal(gateRequest(req(`/deck/remote/key?t=${R}`, POST), far).ok, true);
+  assert.equal(gateRequest(req(`/deck/remote/qr.svg?t=${R}`), far).ok, false);
+  // without --remote there is no phone token to match, and no LAN host
+  assert.equal(gateRequest(req('/deck/remote/key?t=', POST), opts).ok, false);
+
+  assert.equal(isOwnOrigin({ headers: {} }, PORT), false, 'an absent Origin is not this server\'s');
+});
+
+// http.request, not fetch: nothing here is added for the caller (no session
+// token, no Origin), so each test sends exactly the headers it names.
 function rawReq(base, { method = 'GET', path = '/deck/ping', headers = {}, body } = {}) {
   const u = new URL(base + path);
   return new Promise((resolve, reject) => {
@@ -1511,7 +1719,14 @@ test('a foreign web origin is refused at every /deck/edit/* route, with no CORS 
     headers: { origin: EVIL, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' },
   });
   assert.equal(pre.status, 403, 'the preflight itself is refused');
-  assert.notEqual(pre.headers['access-control-allow-origin'], '*');
+  assert.equal(pre.headers['access-control-allow-origin'], undefined);
+  // holding the session token changes none of it: the origin is refused first
+  const token = await sessionOf(base);
+  const held = await rawReq(base, {
+    method: 'POST', path: '/deck/edit/agent', body: JSON.stringify({ prompt: 'rm the repo' }),
+    headers: { origin: EVIL, 'content-type': 'application/json', 'x-decklight-token': token },
+  });
+  assert.equal(held.status, 403);
 
   // the deck on disk is untouched by any of it — and nothing was written next
   // to it either
@@ -1884,33 +2099,197 @@ test('POST /deck/edit/narration/record names the folder only — never the file,
   assert.deepEqual(readdirSync(dir).sort(), ['deck.html']);
 });
 
-test('the legitimate callers still get through — loopback, file://, and the CLI', async (t) => {
+test('a sandboxed frame (Origin: null) is refused at every route, with no CORS grant', async (t) => {
+  // What a presenter plugin's frame sends, and what any page's
+  // `<iframe sandbox="allow-scripts">` sends: Origin `null`.
   const dir = tmp(t);
   writeFileSync(path.join(dir, 'deck.html'), DECK);
   const { base } = await startEdit(t, dir, { env: { PATH: dir } });
+  const token = await sessionOf(base);
+  const json = { origin: 'null', 'content-type': 'application/json' };
 
-  // the deck this server serves, same-origin (a loopback web origin): echoed,
-  // never a wildcard
-  const same = await rawReq(base, { path: '/deck/ping', headers: { origin: base } });
-  assert.equal(same.status, 200);
-  assert.equal(same.headers['access-control-allow-origin'], base, 'the origin is echoed, not *');
+  for (const [path_, payload] of [
+    ['/deck/edit/agent', { prompt: 'x', agent: 'claude' }],
+    ['/deck/edit/element/content', { slide: 1, index: 0, html: '<h2>owned</h2>' }],
+    ['/deck/edit/slide/notes', { slide: 1, text: 'x' }],
+    ['/deck/edit/commit', {}], ['/deck/edit/commit/push', {}], ['/deck/edit/publish', {}],
+    ['/deck/edit/undo', undefined], ['/deck/edit/shutdown', undefined],
+    ['/deck/review/submit', undefined], ['/deck/review/comments', { slide: 1, text: 'x' }],
+    ['/deck/remote/key', { key: 'next' }], ['/deck/remote/pos', { i: 1, n: 2 }],
+  ]) {
+    // without the token, and (were it ever to leak) with it
+    for (const extra of [{}, { 'x-decklight-token': token }]) {
+      const r = await rawReq(base, { method: 'POST', path: path_, headers: { ...json, ...extra }, body: payload === undefined ? undefined : JSON.stringify(payload) });
+      assert.equal(r.status, 403, path_);
+      assert.equal(r.headers['access-control-allow-origin'], undefined, `${path_}: no CORS grant`);
+    }
+  }
+  // reads: the element's source, the history, the comments, the stream, the QR, the deck itself
+  for (const path_ of ['/deck/edit/element/source?slide=1&index=0', '/deck/edit/history', '/deck/review/comments',
+    '/deck/events', '/deck/remote/qr.svg', '/deck/remote/events', '/', '/deck.html']) {
+    const r = await rawReq(base, { path: path_, headers: { origin: 'null' } });
+    assert.equal(r.status, 403, path_);
+    assert.equal(r.headers['access-control-allow-origin'], undefined, `${path_}: no CORS grant`);
+  }
+  assert.equal(readFileSync(path.join(dir, 'deck.html'), 'utf8'), DECK, 'the deck is untouched');
+  // …and the server is still up: the shutdown was refused too
+  assert.equal((await rawReq(base, {})).status, 200);
+});
 
-  // a file://-opened deck probes with Origin: null — the SPEC'd double-click path
+test('no state-changing route answers without the session token, whatever the origin', async (t) => {
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const { base } = await startEdit(t, dir, { env: { PATH: dir } });
+  const token = await sessionOf(base);
+  assert.match(token, /^[A-Za-z0-9_-]{32}$/, 'the deck page carries it');
+  assert.doesNotMatch(readFileSync(path.join(dir, 'deck.html'), 'utf8'), /decklight-token/, 'the file never does');
+
+  const notes = (headers) => rawReq(base, {
+    method: 'POST', path: '/deck/edit/slide/notes', body: JSON.stringify({ slide: 1, text: 'said' }),
+    headers: { 'content-type': 'application/json', ...headers },
+  });
+  // no Origin (curl, a script), the deck's own origin, another loopback page: all refused without it
+  for (const headers of [{}, { origin: base }, { origin: base.replace('127.0.0.1', 'localhost') }, { origin: 'http://127.0.0.1:1' },
+    { 'x-decklight-token': '' }, { 'x-decklight-token': 'A'.repeat(token.length) }, { origin: base, 'x-decklight-token': token.slice(0, -1) }]) {
+    const r = await notes(headers);
+    assert.equal(r.status, 403, JSON.stringify(headers));
+    assert.equal(r.headers['access-control-allow-origin'], undefined);
+  }
+  assert.equal(readFileSync(path.join(dir, 'deck.html'), 'utf8'), DECK, 'nothing was written');
+  // a POST does not take it in the URL
+  assert.equal((await rawReq(base, { method: 'POST', path: `/deck/edit/undo?t=${token}` })).status, 403);
+  // reads that return the deck's content are behind it too
+  for (const path_ of ['/deck/edit/element/source?slide=1&index=0', '/deck/edit/history', '/deck/edit/config', '/deck/review/comments', '/deck/events']) {
+    assert.equal((await rawReq(base, { path: path_ })).status, 403, path_);
+  }
+
+  // with it, from the deck's own origin, it is answered as before
+  const ok = await notes({ origin: base, 'x-decklight-token': token });
+  assert.equal(ok.status, 200, ok.body);
+  assert.equal(JSON.parse(ok.body).ok, true);
+  assert.match(readFileSync(path.join(dir, 'deck.html'), 'utf8'), /<aside class="notes">/);
+  assert.equal(ok.headers['access-control-allow-origin'], undefined, 'same-origin needs no CORS, so none is granted');
+  const src = await rawReq(base, { path: '/deck/edit/element/source?slide=1&index=0', headers: { 'x-decklight-token': token } });
+  assert.equal(src.status, 200);
+});
+
+test('a request that does not name this server in Host is refused on every path', async (t) => {
+  // DNS rebinding: attacker.example now resolves to 127.0.0.1, so the
+  // attacker's page is same-origin with this server as the browser sees it.
+  // Its requests carry its own hostname.
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  writeFileSync(path.join(dir, 'notes.txt'), 'beside the deck');
+  const { base } = await startEdit(t, dir, { env: { PATH: dir } });
+  const token = await sessionOf(base);
+  const port = new URL(base).port;
+  for (const host of [`attacker.example:${port}`, 'attacker.example', `127.0.0.1.attacker.example:${port}`]) {
+    for (const [method, path_] of [['GET', '/'], ['GET', '/deck.html'], ['GET', '/notes.txt'], ['GET', '/deck/ping'],
+      ['GET', '/deck/edit/history'], ['GET', '/deck/events'], ['GET', '/deck/remote'], ['POST', '/deck/edit/undo'], ['POST', '/deck/remote/key']]) {
+      const r = await rawReq(base, { method, path: path_, headers: { host, 'x-decklight-token': token } });
+      assert.equal(r.status, 403, `${method} ${path_} as ${host}`);
+      assert.doesNotMatch(r.body, /decklight-token|beside the deck/);
+    }
+  }
+  // the same file, asked for by this server's own name
+  assert.equal((await rawReq(base, { path: '/notes.txt' })).body, 'beside the deck');
+  assert.equal((await rawReq(base, { path: '/notes.txt', headers: { host: `localhost:${port}` } })).status, 200);
+});
+
+test('the ping still answers a deck opened from disk, and tells it nothing of the deck', async (t) => {
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const { base } = await startEdit(t, dir, { env: { PATH: dir } });
+  const token = await sessionOf(base);
+
+  // a file://-opened deck probes with Origin: null — the double-click path
   const file = await rawReq(base, { path: '/deck/ping', headers: { origin: 'null' } });
   assert.equal(file.status, 200);
-  assert.equal(file.headers['access-control-allow-origin'], 'null');
-
-  // the CLI / port-conflict probe / curl send no Origin: still answered
+  assert.equal(file.headers['access-control-allow-origin'], 'null', 'it can read the answer');
+  assert.deepEqual(JSON.parse(file.body), { ok: true, name: 'deck.html', session: false });
+  // …and a second decklight asking who holds the port (no Origin, no token) gets the same
   const cli = await rawReq(base, { path: '/deck/ping' });
-  assert.equal(cli.status, 200);
-  assert.equal(JSON.parse(cli.body).ok, true);
-  // a preflight from the served deck is granted, echoing its origin
-  const pre = await rawReq(base, {
-    method: 'OPTIONS', path: '/deck/edit/slide/notes',
-    headers: { origin: base, 'access-control-request-method': 'POST' },
-  });
-  assert.equal(pre.status, 204);
-  assert.equal(pre.headers['access-control-allow-origin'], base);
+  assert.deepEqual(JSON.parse(cli.body), { ok: true, name: 'deck.html', session: false });
+  assert.equal(cli.headers['access-control-allow-origin'], undefined);
+  // the token does not make a `null` origin the page
+  const framed = await rawReq(base, { path: '/deck/ping', headers: { origin: 'null', 'x-decklight-token': token } });
+  assert.deepEqual(JSON.parse(framed.body), { ok: true, name: 'deck.html', session: false });
+
+  // the deck's own page gets the whole answer
+  const own = JSON.parse((await rawReq(base, { path: '/deck/ping', headers: { 'x-decklight-token': token } })).body);
+  assert.equal(own.session, true);
+  assert.equal(own.noTrust, false);
+  assert.ok(Array.isArray(own.agents) && own.review, 'the roster and the review block are the page\'s');
+
+  // another loopback server's page is not this deck's: not even the ping
+  assert.equal((await rawReq(base, { path: '/deck/ping', headers: { origin: 'http://127.0.0.1:1' } })).status, 403);
+  // and a preflight is granted to nobody: the deck's own page never sends one
+  for (const origin of [base, 'null']) {
+    const pre = await rawReq(base, { method: 'OPTIONS', path: '/deck/edit/slide/notes',
+      headers: { origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'x-decklight-token' } });
+    assert.notEqual(pre.status, 204, origin);
+    assert.equal(pre.headers['access-control-allow-origin'], undefined, origin);
+    assert.equal(pre.headers['access-control-allow-headers'], undefined, origin);
+  }
+});
+
+test('the phone remote on this machine: the deck\'s page may click, another tab may not', async (t) => {
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const { base } = await startEdit(t, dir, { env: { PATH: dir } });
+  const token = await sessionOf(base);
+  const key = (headers) => rawReq(base, { method: 'POST', path: '/deck/remote/key', body: '{"key":"next"}', headers: { 'content-type': 'application/json', ...headers } });
+
+  for (const headers of [{ origin: 'http://127.0.0.1:1' }, { origin: 'http://localhost:5173' }, { origin: 'null' }, { origin: 'https://evil.example' },
+    { origin: base }, {}]) {
+    const r = await key(headers);
+    assert.equal(r.status, 403, JSON.stringify(headers));
+    assert.equal(r.headers['access-control-allow-origin'], undefined, 'and no wildcard grant');
+  }
+  // another loopback page holding the token is still another page
+  assert.equal((await key({ origin: 'http://127.0.0.1:1', 'x-decklight-token': token })).status, 403);
+  const ok = await key({ origin: base, 'x-decklight-token': token });
+  assert.equal(ok.status, 200, ok.body);
+  assert.equal(JSON.parse(ok.body).key, 'next');
+  // the controller page, opened on this machine, is handed the session; its own calls then pass
+  const page = await rawReq(base, { path: '/deck/remote' });
+  assert.equal(page.status, 200);
+  assert.ok(page.body.includes(JSON.stringify(token)), 'the loopback controller carries the session');
+  assert.equal(page.headers['access-control-allow-origin'], undefined);
+});
+
+test('a second decklight stops the first with the token it left for it; a caller without it cannot', async (t) => {
+  // The clean takeover (port-conflict.mjs): the newcomer runs as the same
+  // user, so it reads the session from a file only that user can read.
+  const dir = tmp(t);
+  const home = mkdtempSync(path.join(tmpdir(), 'decklight-home-'));
+  t.after(() => rmTemp(home));
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const { base } = await startEdit(t, dir, { env: { PATH: dir, DECKLIGHT_HOME: home } });
+  const port = Number(new URL(base).port);
+  const file = path.join(home, 'run', `${port}.json`);
+
+  const left = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(left.token, await sessionOf(base), 'the token the page was served with');
+  if (process.platform !== 'win32') {
+    assert.equal(statSync(file).mode & 0o777, 0o600, 'readable by this user only');
+    assert.equal(statSync(path.dirname(file)).mode & 0o777, 0o700);
+  }
+  // not under the folder the server serves, and a dot-directory if it ever were
+  assert.equal((await rawReq(base, { path: `/run/${port}.json` })).status, 404);
+
+  // anyone else asking it to stop is refused, and it stays up
+  assert.equal((await rawReq(base, { method: 'POST', path: '/deck/edit/shutdown' })).status, 403);
+  assert.equal((await rawReq(base, { method: 'POST', path: '/deck/edit/shutdown', headers: { origin: 'null' } })).status, 403);
+  assert.equal((await rawReq(base, {})).status, 200);
+
+  const { shutdownEditServer } = await import('../cli/port-conflict.mjs');
+  const before = process.env.DECKLIGHT_HOME;
+  process.env.DECKLIGHT_HOME = home;
+  t.after(() => { if (before === undefined) delete process.env.DECKLIGHT_HOME; else process.env.DECKLIGHT_HOME = before; });
+  assert.equal(await shutdownEditServer(port), true, 'the newcomer stops it and the port is free');
+  for (let i = 0; i < 40 && existsSync(file); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(existsSync(file), false, 'and the token goes with the server');
 });
 
 // ── when to commit (#128): the policy, and the untrusted message ───────────

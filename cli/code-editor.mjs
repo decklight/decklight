@@ -15,6 +15,10 @@
 //
 //   { "editor": "vscode" | "cursor" | "zed" | "env" }
 //   { "editor": "custom", "template": "myedit --line {line} {file}" }
+//
+// A command of your own names a program, so it is set at the terminal only
+// (`decklight config editor`, cli/config.mjs): the page picks among the
+// editors this machine has, and the server refuses a command from it.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawn as nodeSpawn } from 'node:child_process';
@@ -175,8 +179,9 @@ export function locate(editor, { env = process.env, platform = process.platform,
 /**
  * What the chooser lists: the named editors this machine has, then what
  * $VISUAL or $EDITOR names (blocked, with the reason, when it cannot be
- * sent to a line), then a command of your own. `[{ id, label, note?,
- * blocked? }]`; nothing here is a path to run.
+ * sent to a line), then a command of your own, listed but never offered:
+ * it is set at the terminal. `[{ id, label, note?, blocked? }]`; nothing
+ * here is a path to run.
  */
 export function detectEditors({ env = process.env, platform = process.platform, exists = existsSync } = {}) {
   const out = [];
@@ -187,7 +192,8 @@ export function detectEditors({ env = process.env, platform = process.platform, 
   const own = envEditor(env);
   // its label names the program, never the variable's whole value: the page needs no more of the server's environment
   if (own) out.push({ id: 'env', label: own.label, ...(own.blocked ? { blocked: own.blocked } : {}) });
-  out.push({ id: 'custom', label: 'A command of your own…', note: 'with {file}, {line} and {column}' });
+  out.push({ id: 'custom', label: 'A command of your own', note: 'with {file}, {line} and {column}',
+    blocked: 'a command is set where decklight runs, with decklight config editor' });
   return out;
 }
 

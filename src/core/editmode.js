@@ -46,6 +46,7 @@ import { aiIcon } from './aiicon.js';
 import { createEditCommit } from './edit-commit.js';
 import { landing } from './outside-edit.js';
 import { clipReport, clipSentence } from './overflow.js';
+import { deckFetch, sessionToken, sessionUrl } from './session.js';
 import { sharedEventSource } from './shared-events.js';
 
 /** Wire the dev-server features to a deck. */
@@ -71,14 +72,14 @@ export function createEditMode({
   // Served by the edit server: the deck subscribes to /deck/events and
   // reloads whenever the file changes on disk (any editor works — the
   // #/slide/step hash restores the position). S opens a notes editor whose
-  // Save writes the current slide's aside back through the server. Decks
-  // opened via file:// probe the server at its default localhost port — the
-  // printed URL and a double-clicked file both work; config.edit.url overrides.
-  // A basename guard refuses to wire up against a server that's editing a
-  // DIFFERENT deck. Nothing here sends a token: the server authorizes on the
-  // request's Origin, which the browser stamps for us — a served deck's is its
-  // own loopback origin, a file:// deck's is `null`, and both are admitted
-  // while a foreign tab's fetch is refused server-side (#222, cli/serve.mjs).
+  // Save writes the current slide's aside back through the server. A deck
+  // opened via file:// still probes the server at its default localhost port
+  // (config.edit.url overrides), and learns only that one is running: it is
+  // told where the deck that can be edited is. A basename guard keeps a
+  // server that's serving a DIFFERENT deck out of it. Editing is the served
+  // page's: every request carries the session token the server wrote into
+  // that page (session.js), which a page from disk, another tab and a
+  // plugin's frame do not have (SPEC PRESENTING_EDITING, cli/serve.mjs).
   let editAvailable = false;
   let locked = false;     // the deck's lock (PRESENTING): the server's state, mirrored here
   let served = false;     // a server answered the probe, with trust or without
@@ -260,7 +261,7 @@ export function createEditMode({
     // server answered (see the note on editBase above).
     if (!editAvailable) return null;
     try {
-      const r = await fetch(editBase + '/deck/edit/commit');
+      const r = await deckFetch(editBase + '/deck/edit/commit');
       const j = await r.json();
       if (j?.ok) { commitNow = j; paintCommitChip(); return j; }
     } catch { /* the chip simply says nothing */ }
@@ -549,12 +550,13 @@ export function createEditMode({
         input.placeholder = text;
       });
       try {
-        let r = await fetch(editBase + '/deck/edit/commit/plan', { method: 'POST' });
-        let j = await r.json();
+        const asked = await withFolderTrust(() => deckFetch(editBase + '/deck/edit/commit/plan', { method: 'POST' }));
+        if (!asked) throw new Error('no agent runs in this folder until you say yes');
+        let { res: r, j } = asked;
         // a first commit cannot be cut against nothing: it is one subject
         if (j?.code === 'FIRST') {
-          r = await fetch(editBase + '/deck/edit/commit/subject', { method: 'POST' });
-          j = await r.json();
+          ({ res: r, j } = (await withFolderTrust(() => deckFetch(editBase + '/deck/edit/commit/subject', { method: 'POST' })))
+            ?? { res: r, j: { ok: false, error: 'no agent runs in this folder until you say yes' } });
           if (j?.ok) j = { ok: true, commits: j.subject ? [{ subject: j.subject, units: [] }] : [] };
         }
         if (!j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
@@ -623,12 +625,12 @@ export function createEditMode({
       go.textContent = 'committing…';
       try {
         const r = several
-          ? await fetch(editBase + '/deck/edit/commit/split', {
+          ? await deckFetch(editBase + '/deck/edit/commit/split', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ base: several.base, commits: several.commits.map((c) => ({ message: c.subject.trim(), units: c.units, skip: !c.take })) }),
           })
-          : await fetch(editBase + '/deck/edit/commit', {
+          : await deckFetch(editBase + '/deck/edit/commit', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ message }),
@@ -655,7 +657,7 @@ export function createEditMode({
       if (!name) { tagInput.focus(); return; }
       tagGo.textContent = 'tagging…';
       try {
-        const r = await fetch(editBase + '/deck/edit/commit/tag', {
+        const r = await deckFetch(editBase + '/deck/edit/commit/tag', {
           method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }),
         });
         const j = await r.json();
@@ -684,7 +686,7 @@ export function createEditMode({
       pushingNow = true;
       const stop = thinking((text) => { pushGo.textContent = text; }, { label: 'pushing' });
       try {
-        const r = await fetch(editBase + '/deck/edit/commit/push', {
+        const r = await deckFetch(editBase + '/deck/edit/commit/push', {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ tags: pushTagsOn() }),
         });
@@ -736,13 +738,24 @@ export function createEditMode({
     (async () => {
       for (const base of bases) {
         try {
-          const r = await fetch(base + '/deck/ping');
+          const r = await deckFetch(base + '/deck/ping');
           if (!r.ok) continue;
           const j = await r.json();
           if (!j?.ok) continue;
           const here = decodeURIComponent(location.pathname.split('/').pop() || '');
           if (here && j.name && here !== j.name) {
             debugLog('edit', `server edits ${j.name}, this deck is ${here} — not wiring up`);
+            continue;
+          }
+          // A server is running and this page is not the one it served: a
+          // deck opened from disk, or one another server handed out. It has
+          // no session token (session.js), so the server tells it that it is
+          // there and nothing else, and every route would refuse it. Say
+          // where the deck that can be edited is (SPEC PRESENTING_EDITING).
+          if (j.session === false) {
+            const at = base || 'the address decklight printed';
+            debugLog('edit', `a deck server is running at ${at}, and this page was not served by it — not wiring up`);
+            if (!/^https?:$/.test(location.protocol)) toast(`this deck is open from disk: to edit it, open ${at}`, 6000);
             continue;
           }
           // The one server in no-trust mode: nothing here edits, and the
@@ -806,7 +819,10 @@ export function createEditMode({
           es.onmessage = (ev) => fileChanged(ev.data);
           // the server gone (stopped, crashed, the laptop asleep): said at once,
           // because every save from here fails until it is back
-          es.onerror = () => { if (!offline && !offlineTimer) offlineTimer = setTimeout(() => { offlineTimer = 0; setOffline(true); }, OFFLINE_GRACE_MS); };
+          es.onerror = () => {
+            if (sessionEnded(es)) return;
+            if (!offline && !offlineTimer) offlineTimer = setTimeout(() => { offlineTimer = 0; setOffline(true); }, OFFLINE_GRACE_MS);
+          };
           es.onopen = () => {
             clearTimeout(offlineTimer);
             offlineTimer = 0;
@@ -1045,7 +1061,7 @@ export function createEditMode({
   async function toggleLock(want = !locked) {
     if (!served || noTrust) { toast('this deck is open without trust (--no-trust) — there is no lock to turn', 3000); return; }
     try {
-      const r = await fetch(editBase + '/deck/edit/lock', {
+      const r = await deckFetch(editBase + '/deck/edit/lock', {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ locked: want }),
       });
       const j = await r.json().catch(() => ({}));
@@ -1131,7 +1147,7 @@ export function createEditMode({
 
   async function postUpstream(path) {
     try {
-      const r = await fetch(deckBase + path, { method: 'POST' });
+      const r = await deckFetch(deckBase + path, { method: 'POST' });
       return await r.json();
     } catch { return { state: 'error', message: 'the presenting server did not answer' }; }
   }
@@ -1140,7 +1156,7 @@ export function createEditMode({
     if (upEl) return closeUpstream();
     let status;
     try {
-      const r = await fetch(deckBase + '/deck/upstream');
+      const r = await deckFetch(deckBase + '/deck/upstream');
       if (!r.ok) return toast('this deck is not a tracked file in a git clone — nothing to update from', 3400);
       status = await r.json();
     } catch { return toast('deck update: the presenting server did not answer', 3000); }
@@ -1166,7 +1182,7 @@ export function createEditMode({
 
   /** The clicker: the phone's taps arrive on the deck's stream, the position goes back. Either mode. */
   function wireClicker(base, es, j) {
-    instance.__remoteQr = j.phone ? `${base || location.origin}/deck/remote/qr.svg` : null;
+    instance.__remoteQr = j.phone ? sessionUrl(`${base || location.origin}/deck/remote/qr.svg`) : null;
     es.addEventListener('remote', (ev) => {
       try {
         const { key } = JSON.parse(ev.data);
@@ -1177,7 +1193,7 @@ export function createEditMode({
       } catch { /* malformed event */ }
     });
     const postPos = () => {
-      fetch(base + '/deck/remote/pos', {
+      deckFetch(base + '/deck/remote/pos', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         // `rec`: the beat the voice recorder is capturing, or null — the phone
@@ -1366,6 +1382,26 @@ export function createEditMode({
     }
   }
 
+  /**
+   * The stream was REFUSED, not dropped: the server answered, and not with a
+   * stream, so the browser has stopped retrying. That is a server started
+   * again while this page stayed open: it minted a new session and this page
+   * holds the old one, which no route accepts. The page it serves now carries
+   * the new one, so reload onto it (waiting for drafts, as any reload here
+   * does), once per token: a reload that changes nothing is not tried twice.
+   */
+  function sessionEnded(es) {
+    if (es.readyState !== 2) return false;
+    const token = sessionToken();
+    if (!token) return false;
+    try {
+      if (sessionStorage.getItem('decklight-session-reload') === token) return false;
+      sessionStorage.setItem('decklight-session-reload', token);
+    } catch { return false; }
+    reloadWhenSafe('the deck server was started again');
+    return true;
+  }
+
   async function wireRemote(base, j) {
     try {
       // H in no-trust mode. The routes only exist when the deck is a tracked
@@ -1375,6 +1411,7 @@ export function createEditMode({
       deckBase = base;
       presenting = true;
       const es = sharedEventSource(base + '/deck/events');
+      es.onerror = () => { sessionEnded(es); };
       // No `onmessage` handler: the unnamed `reload` message is write mode's,
       // and no-trust mode never sends one — it serves the audited bytes.
       wireClicker(base, es, j);
@@ -1469,7 +1506,7 @@ export function createEditMode({
     }
     if (inflight.size) await Promise.allSettled([...inflight]);
     try {
-      const res = await fetch(editBase + '/deck/edit/' + dir, { method: 'POST' });
+      const res = await deckFetch(editBase + '/deck/edit/' + dir, { method: 'POST' });
       const j = await res.json().catch(() => ({}));
       noteHistory(j);
       if (!res.ok) { toast(j.error || `${dir} failed`); return; }
@@ -1693,7 +1730,7 @@ export function createEditMode({
         pickedAgent = sel.value;
         preferredAgent = sel.value;
         paintModel();
-        fetch(editBase + '/deck/edit/agent/prefer', {
+        deckFetch(editBase + '/deck/edit/agent/prefer', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ agent: sel.value }),
@@ -1715,7 +1752,51 @@ export function createEditMode({
     const suggest = document.createElement('datalist');
     suggest.id = 'decklight-agent-models';
     model.setAttribute('list', suggest.id);
+    // What the picked agent is allowed to do, said under the field (SPEC
+    // PRESENTING_EDITING, agents), and the one switch that widens it: an
+    // agent that has an approve-everything mode runs in it only once this is
+    // ticked, and one with no narrower mode does not edit until it is.
+    const perm = document.createElement('div');
+    perm.className = 'agent-perm';
+    const permSays = document.createElement('span');
+    const wideBox = document.createElement('input');
+    wideBox.type = 'checkbox';
+    const wideLabel = document.createElement('label');
+    wideLabel.className = 'agent-perm-wide';
+    wideLabel.append(wideBox, ' run without asking');
+    perm.append(permSays, ' ', wideLabel);
+    function paintPerm() {
+      const a = editAgents.find((x) => x.name === pickedAgent);
+      const name = a?.label ?? 'the agent';
+      wideLabel.hidden = !a?.wide;
+      wideBox.checked = !!a?.unrestricted;
+      wideLabel.title = `${name} approves every command it decides on, and every file it writes, without asking`;
+      permSays.textContent = a?.unrestricted ? `${name} runs without asking: every command it decides on runs.`
+        : a?.allows ? `${name} ${a.allows}.`
+          : a?.needsOptIn ? `${name} has no mode that asks first: it edits only once allowed to run without asking.`
+            : '';
+      perm.classList.toggle('agent-perm-open', !!a?.unrestricted);
+    }
+    wideBox.addEventListener('change', async () => {
+      const a = editAgents.find((x) => x.name === pickedAgent);
+      if (!a) return;
+      const on = wideBox.checked;
+      try {
+        const res = await deckFetch(editBase + '/deck/edit/agent/unrestricted', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: a.name, on }),
+        });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || res.status);
+        a.unrestricted = !!j.unrestricted;
+        toast(`${a.label}: ${a.unrestricted ? 'runs without asking' : 'asks before anything it is not allowed'}`, 2200);
+      } catch (e) {
+        toast(`not saved: ${String(e.message || e)}`, 6000);
+      }
+      paintPerm();
+    });
+    wideBox.addEventListener('keydown', (e) => e.stopPropagation());
     function paintModel() {
+      paintPerm();
       const a = editAgents.find((x) => x.name === pickedAgent);
       const can = a?.takesModel !== false;
       model.disabled = !can;
@@ -1735,7 +1816,7 @@ export function createEditMode({
       if (!a || a.takesModel === false) return;
       const wanted = model.value.trim() || null;
       try {
-        const res = await fetch(editBase + '/deck/edit/agent/model', {
+        const res = await deckFetch(editBase + '/deck/edit/agent/model', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ agent: a.name, model: wanted }),
@@ -1762,6 +1843,15 @@ export function createEditMode({
       if (!prompt) return;
       if (agentBusy) { toast(`${agentBusy.agent} is still working on the last ask`, 2200); return; }
       try {
+        // The server runs its saved agent and refuses a request naming
+        // another: what this card shows is made the saved one first.
+        if (pickedAgent !== preferredAgent) {
+          const r = await deckFetch(editBase + '/deck/edit/agent/prefer', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: pickedAgent }),
+          });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+          preferredAgent = pickedAgent;
+        }
         // held for review unless Settings → Review agent asks is off (#907)
         const sent = await postAgentJob(editBase + '/deck/edit/agent', { prompt, agent: pickedAgent, slide: instance.state.slide, ...(askReviewOn() ? { review: true } : {}) });
         if (!sent) { ta.focus(); return; }   // the skill card closed: the ask stays typed
@@ -1814,7 +1904,7 @@ export function createEditMode({
       log.scrollTop = log.scrollHeight;
     };
     paintAsks();
-    card.append(empty, log, ta, actions, agentDock.foot(`${SAVE_CHORD_HINT} sends · Esc closes`, 'ed-foot'));
+    card.append(empty, log, ta, actions, perm, agentDock.foot(`${SAVE_CHORD_HINT} sends · Esc closes`, 'ed-foot'));
     if (agentKept) { ta.value = agentKept; agentKept = ''; }
     agentText = () => ta.value;
     unmountAgent = mountTypingCard(el, agentDock);
@@ -1890,16 +1980,70 @@ export function createEditMode({
    * posted again with the answer. Resolves to `{ res, j }`, or null when the
    * card was closed and nothing was sent.
    */
-  async function postAgentJob(url, body, send = fetch) {
+  async function postAgentJob(url, body, send = deckFetch) {
     const post = (extra) => send(url, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, ...extra }),
     });
-    let res = await post({ offer: true });
-    let j = await res.json().catch(() => ({}));
+    const first = await withFolderTrust(() => post({ offer: true }), send);
+    if (!first) return null;
+    let { res, j } = first;
     if (res.ok && j.choose === 'skill') {
       const place = await chooseSkillPlace(j);
       if (!place) return null;
       res = await post({ place });
+      j = await res.json().catch(() => ({}));
+    }
+    return { res, j };
+  }
+
+  /**
+   * The question an agent's first run in a folder asks (PRESENTING_EDITING,
+   * agents): the server answers `choose: 'folder'` until the user says yes
+   * to letting agents run where this deck is, a folder cloned from
+   * elsewhere, or one carrying agent configuration of its own. Resolves true
+   * for yes, which the server remembers for the folder.
+   */
+  function askFolderTrust({ cloned = false, files = [] } = {}, send = deckFetch) {
+    const shown = files.slice(0, 6).join(', ') + (files.length > 6 ? `, and ${files.length - 6} more` : '');
+    const lines = [
+      cloned ? 'This deck’s folder was cloned from somewhere else.' : 'This deck’s folder has agent configuration of its own.',
+      'An agent started here reads that folder’s own instructions and settings, and can act on them.',
+      ...(files.length ? [`Agent configuration here: ${shown}`] : []),
+    ];
+    const yes = choiceCard
+      ? new Promise((done) => {
+        choiceCard.open({
+          title: 'let agents run in this folder?',
+          lines,
+          rows: [
+            { value: 'yes', label: 'Yes, I trust this folder', note: 'remembered until its agent configuration changes' },
+            { value: 'no', label: 'Not now', note: 'no agent is started' },
+          ],
+          current: 'no',
+          onPick: (v) => done(v === 'yes'),
+          onCancel: () => done(false),
+        });
+      })
+      : Promise.resolve(false);
+    return yes.then(async (ok) => {
+      if (!ok) return false;
+      const r = await send(editBase + '/deck/edit/agent/trust-folder', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trust: true }),
+      });
+      return r.ok;
+    });
+  }
+  /**
+   * Run `request` (a function returning a fetch), and when the server says
+   * agents may not run in this folder yet, ask, and on a yes run it again.
+   * Resolves to `{ res, j }`, or null when the answer was no.
+   */
+  async function withFolderTrust(request, send = deckFetch) {
+    let res = await request();
+    let j = await res.json().catch(() => ({}));
+    if (j?.choose === 'folder') {
+      if (!(await askFolderTrust(j, send))) return null;
+      res = await request();
       j = await res.json().catch(() => ({}));
     }
     return { res, j };
@@ -3533,8 +3677,8 @@ export function createEditMode({
     // used to open on slide 1 and only then hear where to go, which never
     // mattered while every version opened on slide 1 — but a slide the
     // version REMOVED is shown from the one before it, at its old number
-    srcFor: (t) => `${editBase}/deck/edit/history/at?ref=${encodeURIComponent(t.doc)}&${previewQuery().replace(/^\?/, '')}`
-      + `${captionsOn() ? '&captions' : ''}#/${t.slide || 1}/${t.step || 0}`,
+    srcFor: (t) => sessionUrl(`${editBase}/deck/edit/history/at?ref=${encodeURIComponent(t.doc)}&${previewQuery().replace(/^\?/, '')}`
+      + `${captionsOn() ? '&captions' : ''}`) + `#/${t.slide || 1}/${t.step || 0}`,
     messageFor: (t) => ({ __decklightPreview: { goto: [t.slide, t.step || 0] } }),
   });
   // "Its last build" without knowing how many there are: the deck clamps a
@@ -3637,7 +3781,7 @@ export function createEditMode({
   let stopAt = 0;
   async function loadChanges(entry) {
     if (!changesOf.has(entry.hash)) {
-      changesOf.set(entry.hash, fetch(`${editBase}/deck/edit/history/changes?ref=${encodeURIComponent(entry.hash)}`)
+      changesOf.set(entry.hash, deckFetch(`${editBase}/deck/edit/history/changes?ref=${encodeURIComponent(entry.hash)}`)
         .then((r) => r.json()).then((j) => (j?.ok ? j : null)).catch(() => null)
         .then((j) => { changesOf.set(entry.hash, j); return j; }));
     }
@@ -3820,7 +3964,7 @@ export function createEditMode({
     let entries = [];
     let remote = null;
     try {
-      const r = await fetch(editBase + '/deck/edit/history');
+      const r = await deckFetch(editBase + '/deck/edit/history');
       const j = await r.json();
       if (!j.ok) return toast(`${label}: ${j.error}`, 3000);
       entries = j.entries || [];
@@ -4119,7 +4263,7 @@ export function createEditMode({
     }
     let schema, prov;
     try {
-      const r = await fetch(`${editBase}/deck/edit/wizard?engine=${encodeURIComponent(engine)}`);
+      const r = await deckFetch(`${editBase}/deck/edit/wizard?engine=${encodeURIComponent(engine)}`);
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j?.schema) { toast(j.error || `no wizard for ${engine}`, 3200); return; }
       // No provenance, no form (#232). Every string the schema itself puts on
@@ -4213,7 +4357,7 @@ export function createEditMode({
       save.disabled = true;
       status.textContent = 'checking…';
       try {
-        const r = await fetch(`${editBase}/deck/edit/wizard`, {
+        const r = await deckFetch(`${editBase}/deck/edit/wizard`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ engine: schema.engine, answers }),
@@ -4322,7 +4466,7 @@ export function createEditMode({
     } catch { /* storage unavailable */ }
     const revision = exportRevision;
     try {
-      const response = await fetch(editBase + '/deck/edit/export/status' + (id ? `?id=${encodeURIComponent(id)}` : ''),
+      const response = await deckFetch(editBase + '/deck/edit/export/status' + (id ? `?id=${encodeURIComponent(id)}` : ''),
         { cache: 'no-store' });
       if (!response.ok) return;
       const { job } = await response.json();
@@ -4374,7 +4518,7 @@ export function createEditMode({
     const job = running();
     if (!job) { toast('nothing is running'); return; }
     try {
-      const r = await fetch(editBase + job.path, { method: 'POST' });
+      const r = await deckFetch(editBase + job.path, { method: 'POST' });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || `the server said ${r.status}`);
       // The job's own row (or the agent's toast) says when it has stopped,
@@ -4398,7 +4542,7 @@ export function createEditMode({
     try {
       // in the theme on screen, which is what the export will bundle in
       const { theme } = renderTheme() ?? {};
-      const r = await fetch(editBase + '/deck/edit/export/estimate?kind=bundle' + (theme ? `&theme=${encodeURIComponent(theme)}` : '')
+      const r = await deckFetch(editBase + '/deck/edit/export/estimate?kind=bundle' + (theme ? `&theme=${encodeURIComponent(theme)}` : '')
         + (module != null ? `&module=${module}` : ''));
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || `the server said ${r.status}`);
@@ -4445,7 +4589,7 @@ export function createEditMode({
     (async () => {
       try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ ...resume, at: Date.now() })); } catch { /* no storage: marks, does not resume */ }
       try {
-        const r = await fetch(editBase + '/deck/edit/theme/mark', {
+        const r = await deckFetch(editBase + '/deck/edit/theme/mark', {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ ref: armed.ref, marked: true }),
         });
@@ -4503,7 +4647,7 @@ export function createEditMode({
     rememberExport(id);
     let j, status;
     try {
-      const r = await fetch(editBase + '/deck/edit/export?id=' + id, {
+      const r = await deckFetch(editBase + '/deck/edit/export?id=' + id, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           kind,
@@ -4633,12 +4777,13 @@ export function createEditMode({
     const run = progress(`${k.doing}: ${what}${k.with} — asking the agent… (${STOP_HOW})`);
     enhanceRun = { run, what, kind, passage: part };
     try {
-      const r = await fetch(editBase + (k.text ? '/deck/edit/rewrite' : '/deck/edit/enhance'), {
+      const asked = await withFolderTrust(() => deckFetch(editBase + (k.text ? '/deck/edit/rewrite' : '/deck/edit/enhance'), {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify(k.text ? { slides, tool: kind, instruction }
           : { slides, kind, ...(part ? { passage: { from: part.from, to: part.to, text: part.text } } : {}) }),
-      });
-      const j = await r.json().catch(() => ({}));
+      }));
+      if (!asked) throw new Error('no agent runs in this folder until you say yes');
+      const { res: r, j } = asked;
       if (!r.ok || !j.ok) throw new Error(j.error || `the server said ${r.status}`);
       enhanceRun.of = j.of;
       run.update(`${k.doing}: ${what} — ${j.label || j.agent} is ${k.drafting} (read-only)…`);
@@ -4689,7 +4834,7 @@ export function createEditMode({
   const readyListeners = new Set();
   async function loadReview() {
     try {
-      const j = await (await fetch(editBase + '/deck/edit/review')).json();
+      const j = await (await deckFetch(editBase + '/deck/edit/review')).json();
       if (j?.ok) review = { reviewed: !!j.reviewed, findings: Array.isArray(j.findings) ? j.findings : [], failed: j.failed ?? [], agent: j.agent };
     } catch { /* no server: no findings */ }
     return review;
@@ -4701,8 +4846,9 @@ export function createEditMode({
     const run = progress(`agent review: asking the agent… (${STOP_HOW})`);
     reviewRun = { run };
     try {
-      const r = await fetch(editBase + '/deck/edit/review', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-      const j = await r.json().catch(() => ({}));
+      const asked = await withFolderTrust(() => deckFetch(editBase + '/deck/edit/review', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
+      if (!asked) throw new Error('no agent runs in this folder until you say yes');
+      const { res: r, j } = asked;
       if (!r.ok || !j.ok) throw new Error(j.error || `the server said ${r.status}`);
       run.update(`agent review: ${j.label || j.agent} is reading the deck (read-only)…`);
       debugLog('review', `${j.of} batch(es) → ${j.agent}`);
@@ -4842,7 +4988,7 @@ export function createEditMode({
       ? 'publishing — pushing the deck…'
       : 'publishing — bundling the deck and pushing it…');
     try {
-      const r = await fetch(editBase + '/deck/edit/publish', {
+      const r = await deckFetch(editBase + '/deck/edit/publish', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         // the theme on screen is the one the published page opens on
         body: JSON.stringify(theme ? { theme } : {}),
@@ -4867,7 +5013,7 @@ export function createEditMode({
       return;
     }
     try {
-      const r = await fetch(editBase + '/deck/edit/publish/plan');
+      const r = await deckFetch(editBase + '/deck/edit/publish/plan');
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || `the server said ${r.status}`);
       // Never arm something that cannot happen: publish signs the deck and

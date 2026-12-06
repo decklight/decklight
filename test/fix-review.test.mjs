@@ -6,6 +6,7 @@
 // discard the candidate, called as functions over a temp deck, and the step
 // comparison the review view stops by (src/core/fixreview.js).
 
+import { fence } from '../tools/agent-fence.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -139,8 +140,9 @@ test('commitDraft names the slides that landed and puts the rejections in the bo
 
 test('adjustPrompt confines the agent to the one slide and carries the reviewer\'s words', () => {
   const p = adjustPrompt({ slide: 4, title: 'Agents' }, 'keep the stroke', 'fix: off-role on slide 4');
-  assert.match(p, /On slide 4 \("Agents"\)/);
-  assert.match(p, /keep the stroke/);
+  assert.match(p, /On slide 4, the reviewer asks for a change to it, in the comment below\./);
+  // the reviewer's words and the slide's title ride fenced, never as instructions
+  assert.ok(p.endsWith(fence('reviewer comment', 'The fix: fix: off-role on slide 4\nSlide title: Agents\nThe comment: keep the stroke')), p);
   assert.match(p, /leave every other slide exactly as it is/);
 });
 

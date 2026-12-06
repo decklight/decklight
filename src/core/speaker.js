@@ -348,16 +348,50 @@ export function openSpeakerView(instance) {
     if (lastSt) render(lastSt);
   };
   $('#script').onclick = () => window.__decklightSpeakerScript();
-  const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  // Deck text goes in as text, never as markup: a slide title, a transcript
+  // line, a build's label can all read as HTML (a talk about HTML, a shell
+  // here-document), and this window shares the deck's origin.
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  // Notes are the author's markup (emphasis, lists, code), so they keep their
+  // formatting, and only that: an element outside this list gives up its
+  // tag and keeps its words, and every attribute but class goes.
+  const NOTES_TAGS = new Set(['P', 'BR', 'EM', 'STRONG', 'B', 'I', 'U', 'S', 'CODE', 'PRE', 'KBD', 'SPAN', 'DIV',
+    'UL', 'OL', 'LI', 'MARK', 'SMALL', 'SUB', 'SUP', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
+  const NOTES_DROP = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'SVG', 'MATH']);
+  const scrub = (root) => {
+    for (const n of [...root.childNodes]) {
+      if (n.nodeType === 3) continue;
+      if (n.nodeType !== 1) { n.remove(); continue; }
+      const tag = n.tagName.toUpperCase();
+      if (NOTES_DROP.has(tag)) { n.remove(); continue; }
+      scrub(n);
+      if (!NOTES_TAGS.has(tag)) { n.replaceWith(...n.childNodes); continue; }
+      for (const a of [...n.attributes]) if (a.name !== 'class') n.removeAttribute(a.name);
+    }
+  };
+  const notesMarkup = (h) => {
+    const t = document.createElement('template');
+    t.innerHTML = h;
+    scrub(t.content);
+    return document.importNode(t.content, true);
+  };
   function renderScript(st) {
     const data = (api && api.transcript ? api.transcript() : []).filter((d) => d.segs.length);
-    $('#notes').innerHTML = data.map((d) => '<div class="sc-slide' + (d.n === st.slide ? ' now' : '') + '" data-n="' + d.n + '">'
-      + '<div class="sc-title">' + d.n + ' · ' + esc(d.title) + '</div>'
-      + d.segs.map((g) => '<p class="sc-seg">' + esc(g) + '</p>').join('') + '</div>').join('')
-      || '<p>this deck has no speaker notes</p>';
-    $('#notes').querySelectorAll('.sc-title').forEach((t) => {
-      t.onclick = () => api && api.goto(Number(t.parentNode.dataset.n));
-    });
+    const notes = $('#notes');
+    notes.replaceChildren(...data.map((d) => {
+      const slide = el('div', 'sc-slide' + (d.n === st.slide ? ' now' : ''));
+      slide.dataset.n = String(d.n);
+      const title = el('div', 'sc-title', d.n + ' · ' + d.title);
+      title.onclick = () => api && api.goto(Number(d.n));
+      slide.append(title, ...d.segs.map((g) => el('p', 'sc-seg', g)));
+      return slide;
+    }));
+    if (!data.length) notes.append(el('p', '', 'this deck has no speaker notes'));
     const now = $('#notes .sc-slide.now');
     if (now) now.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
@@ -413,13 +447,17 @@ export function openSpeakerView(instance) {
     if (script) { renderScript(st); } else {
     const segs = (mode === 'rehearse' && st.rehearseSegments) ? st.rehearseSegments : st.notesSegments;
     // Splitting on ⟨CLICK⟩ can cut through a paragraph, leaving fragments
-    // with dangling open tags that would swallow the following segments —
-    // re-serialize each fragment so every segment is balanced markup.
-    const bal = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.innerHTML; };
-    $('#notes').innerHTML = segs.map((s, i) => {
-      const cls = i < st.step ? 'said' : i === st.step ? 'now' : '';
-      return '<span class="seg ' + cls + '">' + bal(s) + '</span>' + (i < segs.length - 1 ? '<span class="cue">CLICK</span>' : '');
-    }).join('');
+    // with dangling open tags that would swallow the following segments, so
+    // each fragment is parsed on its own (balanced) in an inert template,
+    // where nothing loads or runs, and only its formatting is kept.
+    const notes = $('#notes');
+    notes.replaceChildren();
+    segs.forEach((s, i) => {
+      const seg = el('span', 'seg' + (i < st.step ? ' said' : i === st.step ? ' now' : ''));
+      seg.append(notesMarkup(s));
+      notes.append(seg);
+      if (i < segs.length - 1) notes.append(el('span', 'cue', 'CLICK'));
+    });
     // Keep the live segment on screen as builds land: rehearse mode centers
     // the current cue; prose just scrolls when the segment would otherwise
     // be out of view.
@@ -436,8 +474,8 @@ export function openSpeakerView(instance) {
       qr.hidden = true;
       qr.classList.remove('big');
     }
-    $('#steps').innerHTML = st.labels.map((l, i) =>
-      '<span class="step ' + (i === st.step - 1 ? 'now' : '') + '">' + (i + 1) + '. ' + l + '</span>').join('');
+    $('#steps').replaceChildren(...st.labels.map((l, i) =>
+      el('span', 'step' + (i === st.step - 1 ? ' now' : ''), (i + 1) + '. ' + l)));
   }
   // The opener assigns the bridge around the same moment this script runs
   // (document.write parsing is synchronous) — poll briefly instead of

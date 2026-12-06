@@ -18,22 +18,32 @@
 // reference — a JSON descriptor naming a binary you already installed and the
 // argv of its headless mode — never code decklight downloads and runs. That is
 // what keeps this list open without putting it in UNIT_PINNING's risk class:
-// the three shapes below (`-p …`, `exec --full-auto …`, `run -t …`) are a
+// the three shapes below (`-p …`, `exec --sandbox workspace-write …`, `run -t …`) are a
 // small, closed vocabulary, and a template expresses all of them.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path, { dirname, join } from 'node:path';
 import { configHome } from './marketplace.mjs';
 import { listUnits } from './units.mjs';
-import { unleashedEnv } from './supervise.mjs';
 
+// Permission (SPEC PRESENTING_EDITING, agents): each entry's `args` is the
+// NARROWEST headless mode its CLI documents that can still edit the deck,
+// and `allows` says in plain words what that mode lets it do; the agent card
+// shows it. `wide` is the CLI's approve-everything mode, used only for an
+// agent the user has said, once and in the card, may run without asking
+// (`setUnrestricted`). An entry whose `args` is null has no narrower mode
+// that can write: it does not edit until that opt-in is given. `askWide`
+// marks a CLI whose question run is just as unrestricted (its defaults ask
+// nothing), so a question needs the same opt-in. `env` names the variables
+// that are the CLI's own credentials and settings, the only ones beyond the
+// common allowlist it is started with (`agentEnv`).
 export const AGENTS = [
   {
     name: 'claude', label: 'Claude Code', bin: 'claude',
     // -p is print (headless) mode; acceptEdits lets it write the deck file
     // without an interactive approval it has no TTY to ask on. stream-json
-    // (which requires --verbose) narrates the run as it happens — each tool
-    // call is a line — so the deck's chip can say WHAT the agent is doing
+    // (which requires --verbose) narrates the run as it happens: each tool
+    // call is a line, so the deck's chip can say WHAT the agent is doing
     // instead of only how long it has been doing it.
     // --allowedTools: acceptEdits covers the file, not the shell, and the
     // skill asks the agent to render the deck (`npx decklight@latest pdf …`) to
@@ -49,6 +59,8 @@ export const AGENTS = [
       '--allowedTools', 'Bash(npx decklight:*)', 'Bash(npx decklight@latest:*)', 'Bash(decklight:*)',
       ...dirs.flatMap((d) => ['--add-dir', d]),
       '--output-format', 'stream-json', '--verbose'],
+    allows: 'edits files in this folder and runs only decklight commands',
+    wide: null,
     stream: 'claude-json',
     // no --permission-mode: an ASK is read-only by construction, and a
     // commit-message call has no business being able to edit the deck.
@@ -59,69 +71,117 @@ export const AGENTS = [
     model: (id) => ['--model', id],
     // what the card's model field offers; any other id can still be typed
     models: ['opus', 'sonnet', 'haiku'],
+    // its own credentials; the cloud ones only when it is set to use that cloud
+    env: ['ANTHROPIC_*', 'CLAUDE_*'],
+    envWhen: { CLAUDE_CODE_USE_BEDROCK: ['AWS_*'], CLAUDE_CODE_USE_VERTEX: ['GOOGLE_*', 'GCLOUD_*', 'CLOUDSDK_*', 'CLOUD_ML_REGION', 'VERTEX_*'] },
   },
   {
     name: 'codex', label: 'Codex CLI', bin: 'codex',
-    // exec is the non-interactive subcommand; --full-auto keeps it inside
-    // the workspace sandbox while allowing file writes.
-    args: (prompt) => ['exec', '--full-auto', prompt],
+    // exec is the non-interactive subcommand; the workspace-write sandbox
+    // lets it write inside this folder and nowhere else. (--full-auto, which
+    // it used to be started with, is the same sandbox under an older name.)
+    args: (prompt) => ['exec', '--sandbox', 'workspace-write', prompt],
+    allows: 'edits files in this folder; its commands run inside its sandbox',
+    wide: null,
     ask: (prompt) => ['exec', '--sandbox', 'read-only', prompt],
     model: (id) => ['-m', id],
+    env: ['OPENAI_*', 'CODEX_*'],
   },
   {
     name: 'bob', label: 'IBM Bob', bin: 'bob',
     // -p is Bob Shell's non-interactive prompt mode; --accept-license keeps
-    // it from hanging on the license prompt when there is no TTY.
-    args: (prompt) => ['-p', prompt, '--accept-license'],
+    // it from hanging on the license prompt when there is no TTY. It has no
+    // documented narrower mode: what it does headless is its own default.
+    args: null,
+    allows: null,
+    wide: (prompt) => ['-p', prompt, '--accept-license'],
     ask: (prompt) => ['-p', prompt, '--accept-license'],
+    askWide: true,
     model: null,
+    env: ['BOB_*', 'BOBSHELL_*'],
   },
   {
     name: 'gemini', label: 'Gemini CLI', bin: 'gemini',
-    args: (prompt) => ['--yolo', '-p', prompt],
+    // auto_edit approves its edit tools and nothing else; headless, a tool
+    // that would need approval (the shell) is denied.
+    args: (prompt) => ['--approval-mode', 'auto_edit', '-p', prompt],
+    allows: 'edits files in this folder; runs no commands',
+    wide: (prompt) => ['--approval-mode', 'yolo', '-p', prompt],
     ask: (prompt) => ['-p', prompt],
     model: (id) => ['-m', id],
+    env: ['GEMINI_*', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_APPLICATION_CREDENTIALS'],
   },
   {
     name: 'copilot', label: 'GitHub Copilot CLI', bin: 'copilot',
-    args: (prompt) => ['-p', prompt, '--allow-all-tools'],
+    // -p denies whatever is not allowed: `write` alone edits, and no shell
+    args: (prompt) => ['-p', prompt, '--allow-tool', 'write'],
+    allows: 'edits files in this folder; runs no commands',
+    wide: (prompt) => ['-p', prompt, '--allow-all-tools'],
     ask: (prompt) => ['-p', prompt],
     model: (id) => ['--model', id],
+    env: ['COPILOT_*', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_HOST'],
   },
   {
     name: 'opencode', label: 'OpenCode', bin: 'opencode',
-    args: (prompt) => ['run', prompt],
+    // `run` has no flag for its permissions, and its default allows every
+    // tool: no narrower mode to start it in.
+    args: null,
+    allows: null,
+    wide: (prompt) => ['run', prompt],
     ask: (prompt) => ['run', prompt],
+    askWide: true,
     // provider/model, e.g. anthropic/claude-sonnet-4
     model: (id) => ['-m', id],
+    env: ['OPENCODE_*', 'ANTHROPIC_*', 'OPENAI_*', 'OPENROUTER_*', 'GEMINI_*', 'GROQ_*', 'MISTRAL_*', 'DEEPSEEK_*', 'XAI_*'],
   },
   {
     name: 'goose', label: 'Goose', bin: 'goose',
-    args: (prompt) => ['run', '-t', prompt],
+    // `goose run` takes no permission flag and its default mode is fully
+    // autonomous: no narrower mode that can still edit.
+    args: null,
+    allows: null,
+    wide: (prompt) => ['run', '-t', prompt],
     ask: (prompt) => ['run', '-t', prompt],
+    askWide: true,
     // goose reads its model from its own config (GOOSE_MODEL), not argv
     model: null,
+    env: ['GOOSE_*', 'ANTHROPIC_*', 'OPENAI_*', 'OPENROUTER_*', 'GEMINI_*', 'GOOGLE_API_KEY', 'GROQ_*', 'OLLAMA_*', 'DATABRICKS_*'],
   },
   {
     name: 'aider', label: 'Aider', bin: 'aider',
     // aider wants the file on the command line; --no-auto-commits because
-    // dev's own autocommit (and the undo stack) owns history here.
-    args: (prompt, deck) => ['--yes-always', '--no-auto-commits', '--message', prompt, deck],
+    // dev's own autocommit (and the undo stack) owns history here. Its edit
+    // to a file it was given needs no confirmation; with shell suggestions,
+    // lint, test and URL fetching off there is nothing left to say yes to.
+    args: (prompt, deck) => ['--no-auto-commits', '--no-suggest-shell-commands', '--no-auto-lint', '--no-auto-test',
+      '--no-detect-urls', '--message', prompt, deck],
+    allows: 'edits the deck it is given; runs no commands',
+    wide: (prompt, deck) => ['--yes-always', '--no-auto-commits', '--message', prompt, deck],
     // no deck on the command line either: aider edits what it is given
-    ask: (prompt) => ['--yes-always', '--no-auto-commits', '--message', prompt],
+    ask: (prompt) => ['--no-auto-commits', '--no-suggest-shell-commands', '--no-auto-lint', '--no-auto-test', '--no-detect-urls', '--message', prompt],
     model: (id) => ['--model', id],
+    env: ['AIDER_*', 'ANTHROPIC_*', 'OPENAI_*', 'OPENROUTER_*', 'GEMINI_*', 'DEEPSEEK_*', 'GROQ_*', 'MISTRAL_*', 'XAI_*', 'OLLAMA_*'],
   },
   {
     name: 'cursor', label: 'Cursor CLI', bin: 'cursor-agent',
-    args: (prompt) => ['-p', prompt, '--force'],
+    // print mode writes and runs commands only with --force, and no flag
+    // scopes that: no narrower mode that can still edit.
+    args: null,
+    allows: null,
+    wide: (prompt) => ['-p', prompt, '--force'],
     ask: (prompt) => ['-p', prompt],
     model: (id) => ['--model', id],
+    env: ['CURSOR_*'],
   },
   {
     name: 'qwen', label: 'Qwen Code', bin: 'qwen',
-    args: (prompt) => ['--yolo', '-p', prompt],
+    // auto-edit (hyphenated, unlike gemini's) approves edits and nothing else
+    args: (prompt) => ['--approval-mode', 'auto-edit', '-p', prompt],
+    allows: 'edits files in this folder; runs no commands',
+    wide: (prompt) => ['--approval-mode', 'yolo', '-p', prompt],
     ask: (prompt) => ['-p', prompt],
     model: (id) => ['-m', id],
+    env: ['QWEN_*', 'OPENAI_*', 'DASHSCOPE_*'],
   },
 ];
 
@@ -158,7 +218,15 @@ export function installedAgents(home = configHome()) {
         label: typeof d.label === 'string' && d.label ? d.label : unit.name,
         bin: d.bin,
         installed: true,
-        args: (prompt, deck) => expandArgs(d.args, prompt, deck),
+        // A unit names its own argv, and nothing here can tell a narrow one
+        // from an approve-everything one: it runs only once the user has
+        // said, in the agent card, that it may run without asking.
+        args: null,
+        allows: null,
+        wide: (prompt, deck) => expandArgs(d.args, prompt, deck),
+        askWide: true,
+        // optional: the names (or `PREFIX_*`) of its own credentials
+        env: Array.isArray(d.env) ? d.env.filter((v) => typeof v === 'string' && /^[A-Za-z_][A-Za-z0-9_]*\*?$/.test(v)) : [],
         // optional: `"model": ["--model", "{model}"]`, a template like `args`
         model: Array.isArray(d.model) && d.model.every((a) => typeof a === 'string')
           ? (id) => d.model.map((a) => a.replaceAll('{model}', id)) : null,
@@ -317,6 +385,96 @@ export function setPreferredAgent(name, home = configHome()) {
   return writeAgentConfig({ preferred: name ?? null }, home);
 }
 
+// ── running without asking: the opt-in (SPEC PRESENTING_EDITING) ───────────
+
+/** The agents the user has said may run without asking, by name. */
+export function unrestrictedAgents(home = configHome()) {
+  const saved = readAgentConfig(home).unrestricted;
+  return saved && typeof saved === 'object' && !Array.isArray(saved)
+    ? Object.keys(saved).filter((k) => saved[k] === true) : [];
+}
+
+/** Say once, for `name`, that it may (or may no longer) run without asking. */
+export function setUnrestricted(name, on, home = configHome()) {
+  const all = { ...(readAgentConfig(home).unrestricted ?? {}) };
+  if (on) all[name] = true; else delete all[name];
+  return writeAgentConfig({ unrestricted: all }, home);
+}
+
+/**
+ * What `agent` is started with, for the agent card: `{ allows, wide, needsOptIn,
+ * unrestricted }`. `allows` is its narrow mode in plain words (null when it has
+ * none), `wide` whether it has an approve-everything mode at all, `needsOptIn`
+ * whether it cannot edit until that is allowed, `unrestricted` whether it is.
+ */
+export function agentPermission(agent, home = configHome()) {
+  const unrestricted = !!agent.wide && unrestrictedAgents(home).includes(agent.name);
+  return {
+    allows: agent.allows ?? null,
+    wide: !!agent.wide,
+    needsOptIn: !agent.args,
+    unrestricted,
+  };
+}
+
+/** The argv builder an edit uses, or null when the agent may not edit yet. */
+function editArgs(agent, home) {
+  if (agent.wide && unrestrictedAgents(home).includes(agent.name)) return agent.wide;
+  return agent.args ?? null;
+}
+
+/** The argv builder a question uses, or null when even a question needs the opt-in. */
+function askArgs(agent, home) {
+  const build = agent.ask ?? null;
+  if (agent.askWide || !build) return agent.wide && unrestrictedAgents(home).includes(agent.name) ? (build ?? agent.wide) : null;
+  return build;
+}
+
+// ── the environment an agent gets ───────────────────────────────────────────
+// An allowlist, never the server's whole environment: what any program needs
+// to find itself, its home, its language and the network, plus the variables
+// that are the agent's OWN credentials and settings (`env` in its entry).
+// Everything else, the voice engines' keys, a cloud's credentials, a GitHub
+// or npm token, stays behind. Matched without case on Windows, where `Path`
+// and `PATH` are one variable.
+
+const COMMON_ENV = [
+  'PATH', 'PATHEXT', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TERM', 'COLORTERM', 'NO_COLOR', 'FORCE_COLOR', 'TZ',
+  'LANG', 'LANGUAGE', 'LC_*', 'TMPDIR', 'TMP', 'TEMP',
+  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+  // Windows: what a process needs to start at all, and where a user's things are
+  'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC',
+  'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'COMMONPROGRAMFILES', 'NUMBER_OF_PROCESSORS',
+  'PROCESSOR_ARCHITECTURE', 'OS',
+  // decklight's own, for the `decklight` commands the agent runs: where its
+  // config lives and which Chrome renders
+  'DECKLIGHT_HOME', 'CHROME',
+];
+
+const envMatch = (pattern, name) => {
+  const p = pattern.toUpperCase();
+  const n = name.toUpperCase();
+  return p.endsWith('*') ? n.startsWith(p.slice(0, -1)) : n === p;
+};
+
+/**
+ * The environment `agent` is spawned with: `env` cut to the common allowlist
+ * and the agent's own variables. Pure, so a test can hold the built command.
+ */
+export function agentEnv(env = process.env, agent = null) {
+  const keep = [...COMMON_ENV, ...(agent?.env ?? [])];
+  for (const [flag, more] of Object.entries(agent?.envWhen ?? {})) {
+    const v = Object.entries(env).find(([k]) => k.toUpperCase() === flag)?.[1];
+    if (v && v !== '0' && v.toLowerCase() !== 'false') keep.push(...more);
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (v !== undefined && keep.some((p) => envMatch(p, k))) out[k] = v;
+  }
+  return out;
+}
+
 // ── the model it runs on (#918) ─────────────────────────────────────────────
 // Decklight's own choice, for decklight's runs only: passed as the agent's
 // model flag, so the user's own default (`"model"` in ~/.claude/settings.json)
@@ -408,6 +566,12 @@ export function agentUnavailable(name, roster, home = configHome(),
   // Found but not runnable is its own answer, and it names the reason rather
   // than the symptom: telling someone their agent "is not on PATH" while
   // `where claude` prints a path is how #307 stayed invisible.
+  // known and runnable, but it has no mode that asks first and nobody has
+  // said it may run without asking
+  if (!entry.args && entry.wide && !unrestrictedAgents(home).includes(name) && spec(entry.bin, { env, platform, exists })) {
+    return `${entry.label ?? name} has no mode that asks before it acts: it runs every command it decides on. `
+      + 'Allow it to run without asking in the agent card, or pick another agent';
+  }
   const where = whichBin(entry.bin, env, platform, exists);
   if (where && !spec(entry.bin, { env, platform, exists })) {
     return `"${name}" is installed at ${where}, but decklight cannot run it as a program: `
@@ -447,8 +611,10 @@ export function agentAsk(name, prompt, { env = process.env, hasBin = canRun, hom
   const wanted = name ?? preferredAgent(home);
   const agent = wanted ? roster.find((a) => a.name === wanted) : roster[0];
   if (!agent) return null;
+  // a CLI whose question run asks nothing either waits for the same opt-in
+  const build = askArgs(agent, home);
+  if (!build) return null;
   const how = spec(agent.bin, { env }) ?? { bin: agent.bin, prefix: [] };
-  const build = agent.ask ?? agent.args;
   const m = modelFlag(agent, 'ask', { env, home, model });
   return {
     bin: how.bin,
@@ -457,8 +623,10 @@ export function agentAsk(name, prompt, { env = process.env, hasBin = canRun, hom
     name: agent.name,
     model: m.model,
     modelUnsupported: m.unsupported,
-    readOnly: !!agent.ask,
-    env: unleashedEnv(env),
+    readOnly: !!agent.ask && !agent.askWide,
+    // the allowlist, never the server's own (agentEnv): which also leaves
+    // `open`'s leash behind, or every decklight command it runs exits at once (#901)
+    env: agentEnv(env, agent),
   };
 }
 
@@ -475,6 +643,10 @@ export function agentCommand(name, instruction, deck, { env = process.env, hasBi
   const wanted = name ?? preferredAgent(home);
   const agent = wanted ? roster.find((a) => a.name === wanted) : roster[0];
   if (!agent) return null;
+  // its narrow mode, or the approve-everything one the user allowed for it;
+  // an agent with no narrow mode and no opt-in does not edit (agentUnavailable says why)
+  const build = editArgs(agent, home);
+  if (!build) return null;
   const prompt = `Edit the Decklight deck file "${deck}" — a single-file HTML presentation ` +
     '(one top-level <section> per slide; see SPEC.md or the decklight skill if present). ' +
     // Prevention, paired with the server's detection: a track is minutes of a
@@ -508,7 +680,9 @@ export function agentCommand(name, instruction, deck, { env = process.env, hasBi
   const m = modelFlag(agent, 'edit', { env, home, model });
   return {
     bin: how.bin,
-    args: [...how.prefix, ...agent.args(prompt, deck, { dirs }), ...m.flag],
+    args: [...how.prefix, ...build(prompt, deck, { dirs }), ...m.flag],
+    // whether this run approves everything, which the user opted into for it
+    unrestricted: build === agent.wide,
     label: agent.label,
     name: agent.name,
     // the model it was told to run on, or null for its own default; and one
@@ -519,9 +693,10 @@ export function agentCommand(name, instruction, deck, { env = process.env, hasBi
     // parser keys off it, and agents without one still get the generic
     // last-line clue
     stream: agent.stream ?? null,
-    // what to spawn it with: the server's environment minus `open`'s leash,
+    // what to spawn it with: the allowlist and its own credentials, never
+    // the server's whole environment (agentEnv), and so never `open`'s leash,
     // or every decklight command the agent runs exits at once (#901)
-    env: unleashedEnv(env),
+    env: agentEnv(env, agent),
   };
 }
 

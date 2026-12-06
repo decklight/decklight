@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { tmp as scratch, childEnv, stop, wait } from './helpers.mjs';
 import { staticFindings } from '../cli/check.mjs';
 import { quickFixes, offBrandTarget, renameRoles, fixSubject, BATCH_RULES } from '../cli/check-fixes.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(here, '../cli/decklight.mjs');

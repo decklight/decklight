@@ -35,6 +35,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { escapeHtml } from '../tools/escape.mjs';
+import { SVG_PICTURE_HEADERS } from './svg-picture.mjs';
 import { DESIGN_SYSTEM_API_VERSION, ASSET_EXTENSIONS, tokenPrefixOf } from '../tools/design-system-format.mjs';
 import { pendingMigrations, composeRenames, findRenamed, majorOf, applyRenames, RENAME_KINDS } from '../tools/design-system-migrations.mjs';
 import { configBlock, isDeck } from './runtime-link.mjs';
@@ -590,9 +591,8 @@ export function designSystemAsset(rel, home = configHome()) {
   try { real = realpathSync(join(r.dir, ...path)); root = realpathSync(r.dir); } catch { return null; }
   if (!real.startsWith(root + sep)) return null;
   try { if (!statSync(real).isFile()) return null; } catch { return null; }
-  const headers = { 'x-content-type-options': 'nosniff' };
   // an SVG is a document; one served same-origin to the deck must not script
-  if (ext === 'svg') headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'";
+  const headers = ext === 'svg' ? { ...SVG_PICTURE_HEADERS } : { 'x-content-type-options': 'nosniff' };
   return { file: real, type: DS_MIME[ext], headers };
 }
 

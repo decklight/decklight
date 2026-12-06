@@ -121,7 +121,7 @@ itself (`<script src="decklight/dist/decklight.js">` and a
   the palette for the slide) opens the deck file in VS Code, Cursor, Zed or a
   command of your own at that element's or that slide's line, for the edit
   the browser does not offer; it asks once which editor, and Settings changes
-  it. Drop a picture and drag its corners to size it, give
+  it (a command of your own is set at the terminal: `decklight config editor`). Drop a picture and drag its corners to size it, give
   it alt text, a caption, or make it the slide's background. A chart's
   numbers are a grid in the inspector's Data tab. In a diagram, drag a shape
   to move it, its corners to resize it, and from a dot on its side to another
@@ -298,6 +298,7 @@ serve it. To hand it over, `bundle`: one file, and nothing else to copy.
 
 Every commit needs a DCO sign-off (`git commit -s`). The rest of the process,
 including how the agent loops work, is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
+To report a security problem, see [`SECURITY.md`](SECURITY.md); never open a public issue for one.
 
 ## License
 

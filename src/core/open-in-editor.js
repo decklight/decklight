@@ -39,16 +39,10 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
     return chosen ?? null;
   }
 
-  /** A command of your own, typed once: its words, with {file}, {line} and {column} filled in by the server. */
-  function askTemplate() {
-    const was = chosen?.editor === 'custom' ? chosen.template : 'myeditor --goto {file}:{line}:{column}';
-    const typed = window.prompt?.('Your editor\'s command. Decklight fills in {file}, {line} and {column}, and runs it without a shell:', was);
-    return typeof typed === 'string' && typed.trim() ? typed.trim() : null;
-  }
-
   /**
    * The chooser: the editors this machine has, a terminal one dimmed with
-   * the reason, and a command of your own. Resolves to the choice saved, or
+   * the reason, and a command of your own dimmed too: that one is set where
+   * decklight runs, never from the page. Resolves to the choice saved, or
    * null when the card closed without one or the server refused it.
    */
   async function choose(known = null) {
@@ -66,13 +60,8 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
         current: chosen?.editor ?? null,
         onCancel: () => resolve(null),
         onPick: async (id) => {
-          const body = { editor: id };
-          if (id === 'custom') {
-            body.template = askTemplate();
-            if (!body.template) { resolve(null); return; }
-          }
           try {
-            const j = await call('/deck/edit/editor', body);
+            const j = await call('/deck/edit/editor', { editor: id });
             if (!j.ok) { toast(`that editor was not kept: ${j.error || j.status}`, 6000); resolve(null); return; }
             toast(`code editor: ${j.chosen.label}`, 2200);
             resolve(j.chosen);

@@ -4,7 +4,13 @@
 // The deck's own channel (SPEC PRESENTING): what every served deck gets,
 // whichever way it was opened, and the one place it is implemented.
 //
-//   GET /deck/ping     the one probe every served deck makes: `noTrust` says
+//   GET /deck/ping     the one probe every served deck makes, and the one
+//                      route that answers without the session token
+//                      (session.mjs). A caller without it (a deck opened
+//                      from disk, a second decklight asking who holds the
+//                      port) learns that a server is here and which file it
+//                      serves, `session: false`, and nothing else. The
+//                      deck's own page gets the rest: `noTrust` says
 //                      which mode answered, `locked` whether anything writes
 //                      right now, `review` what a page needs to know before it
 //                      comments (review-routes.mjs), and then whatever the
@@ -50,9 +56,9 @@ export function createDeckRoutes(deckPath, { noTrust, locked = null, review, ext
 
   /** `METHOD /path` → handler({ req, res, url, json, CORS }), the same shape as the server's own table. */
   const routes = new Map([
-    // CORS on both: a deck opened from disk probes the default port
-    // cross-origin, and the phone's origin differs from the deck's
-    ['GET /deck/ping', async ({ json, CORS }) => json(200, await ping(), CORS)],
+    // CORS is the gate's to grant (serve.mjs): only a deck opened from disk
+    // gets any, and only here, for an answer that says nothing of the deck
+    ['GET /deck/ping', async ({ json, CORS, session }) => json(200, session ? { ...(await ping()), session: true } : { ok: true, name, session: false }, CORS)],
     ['GET /deck/events', ({ req, res, CORS }) => { channel.add(req, res, CORS); }],
   ]);
 

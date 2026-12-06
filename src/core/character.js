@@ -32,6 +32,7 @@
 import { DEFAULT_CHARACTER_SVG, VISEMES } from './character-art.js';
 import { readJson, writeJson } from './prefs.js';
 import { faceLayout, FACE_CORNER } from '../../tools/face-layout.mjs';
+import { deckFetch, sessionUrl } from './session.js';
 import { faceKeyParams, validFaceCrop } from '../../tools/face-key.mjs';
 import { timelineFits } from '../../tools/viseme-fit.mjs';
 import { mouthTimeline, wavSamples } from '../../tools/mouth.mjs';
@@ -167,8 +168,10 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   filmedSettingsFor = async () => null, showFilmed = () => true, onModeChange = () => {} }) {
   const cfg = config.narration?.character ?? {};
   // Same origin by convention (#520), like the voice bridge: `open` proxies
-  // `/deck/lipsync/*` to the lip-sync bridge it started; from disk, the bridge's
-  // own default port. `narration.character.bridgeUrl` overrides both.
+  // `/deck/lipsync/*` to the lip-sync bridge it started. From disk, the bridge's
+  // own default port, which answers no page directly (SPEC PRESENTING_VOICE),
+  // so the character there is the recorded track's. `narration.character.bridgeUrl`
+  // overrides both.
   const BRIDGE = cfg.bridgeUrl
     ?? (/^https?:$/.test(location.protocol) ? `${location.origin}/deck/lipsync` : 'http://127.0.0.1:8789');
   const FALLBACK = cfg.fallback ?? 'voice';
@@ -201,7 +204,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   const videoKey = (key) => `${key}|${engine}|${portrait}`;
   // the still under the video: the same head crop the bridge renders clips from
   let stillEl = null;
-  const showStill = () => { if (stillEl && beforeCamera === null) stillEl.src = `${BRIDGE}/portrait?name=${encodeURIComponent(portrait)}`; };
+  // an image cannot set a header: the session rides the address (session.js)
+  const showStill = () => { if (stillEl && beforeCamera === null) stillEl.src = sessionUrl(`${BRIDGE}/portrait?name=${encodeURIComponent(portrait)}`); };
 
   function persist() {
     writeJson(storeKey, { mode: beforeCamera ?? mode, engine, portrait, solo });
@@ -351,7 +355,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     } else {
       overlay.innerHTML = DEFAULT_CHARACTER_SVG;
       if (cfg.svg) {
-        fetch(cfg.svg).then((r) => r.ok ? r.text() : null).then((art) => {
+        deckFetch(cfg.svg).then((r) => r.ok ? r.text() : null).then((art) => {
           if (art && stillCurrent()) overlay.innerHTML = art;
         }).catch(() => { /* keep default */ });
       }
@@ -563,7 +567,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     }
     return voiceReads.get(key);
   }
-  const fetchBytes = (url) => () => fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null));
+  const fetchBytes = (url) => () => deckFetch(url).then((r) => (r.ok ? r.arrayBuffer() : null));
   /** When no timeline came for `key`, the one read from its audio. */
   function voiceFor(key, bytes) {
     readFromVoice(key, bytes)
@@ -643,7 +647,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
         const clip = await clipPromise;
         if (!clip) return null;
         const t0 = Date.now();
-        const res = await fetch(`${BRIDGE}/viseme?text=${encodeURIComponent(text ?? '')}`, {
+        const res = await deckFetch(`${BRIDGE}/viseme?text=${encodeURIComponent(text ?? '')}`, {
           method: 'POST',
           headers: { 'content-type': 'audio/wav' },
           body: clip.blob,
@@ -665,7 +669,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
         const clip = await clipPromise;
         if (!clip) return null;
         const t0 = Date.now();
-        const res = await fetch(`${BRIDGE}/video?engine=${engine}&portrait=${encodeURIComponent(portrait)}`, {
+        const res = await deckFetch(`${BRIDGE}/video?engine=${engine}&portrait=${encodeURIComponent(portrait)}`, {
           method: 'POST',
           headers: { 'content-type': 'audio/wav' },
           body: clip.blob,
@@ -756,7 +760,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     // GET, not HEAD — `decklight <deck>` answers HEAD 405 — and the body
     // dropped the moment the status is in.
     if (!sidecars.has(url)) {
-      sidecars.set(url, fetch(url).then((r) => { r.body?.cancel?.().catch?.(() => {}); return r.ok; }).catch(() => true));
+      sidecars.set(url, deckFetch(url).then((r) => { r.body?.cancel?.().catch?.(() => {}); return r.ok; }).catch(() => true));
     }
     return sidecars.get(url);
   }
@@ -768,7 +772,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   function fileVideo(audioUrl) {
     const key = `rec|${audioUrl}`;
     if (videoCache.has(videoKey(key))) return ensureVideo(key, Promise.resolve(null));
-    return ensureVideo(key, fetch(audioUrl).then((r) => (r.ok ? r.blob() : null)).then((blob) => blob && { blob }));
+    return ensureVideo(key, deckFetch(audioUrl).then((r) => (r.ok ? r.blob() : null)).then((blob) => blob && { blob }));
   }
   /**
    * What is about to play on a recorded track, warmed ahead the way the live
@@ -799,7 +803,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       (async () => {
         const inline = document.querySelector(`script[data-decklight-visemes="${stem}"]`);
         if (inline) return JSON.parse(inline.textContent);
-        const res = await fetch(`${set.dir}/${stem}.visemes.json`);
+        const res = await deckFetch(`${set.dir}/${stem}.visemes.json`);
         if (!res.ok) throw new Error(String(res.status));
         return res.json();
       })()
@@ -870,7 +874,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   }
   async function probe() {
     try {
-      const r = await fetch(BRIDGE + '/ping');
+      const r = await deckFetch(BRIDGE + '/ping');
       bridgeInfo = r.ok ? await r.json() : null;
     } catch { bridgeInfo = null; }
     return bridgeInfo;

@@ -24,6 +24,8 @@ import {
   PREREQUISITE, REQUIRE_KINDS, unmetRequirements, requirementLine,
   restrictFile, protectionOf, aclGrantees, STORAGE_NOTE, qualifiedUser,
 } from '../cli/wizard.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');

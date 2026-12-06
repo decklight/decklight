@@ -1468,6 +1468,22 @@
         <ul data-build><li>first</li><li>second</li><li>third</li></ul>
         <aside class="notes"><p>Intro.</p><p>[click]</p><p>One.</p><p>[click]</p><p>Two.</p><p>[click]</p><p>Three.</p></aside>`;
     }
+    // speaker: slide 4 is a talk about markup. A build whose words are a tag,
+    // a terminal whose commands hold < and >, notes that mix formatting with
+    // a tag of the kind notes have no use for; the speaker view shows the
+    // words as words.
+    if (HARNESS_MODE === 'speaker') {
+      const cast = { decklightCast: 1, meta: { shell: 'zsh', cols: 80, rows: 10, prompt: '$ ' }, steps: [
+        { cmd: 'cat <<EOF', output: [[0, 'ok']], exit: 0 },
+        { cmd: 'echo <b>hi</b>', output: [[0, 'hi']], exit: 0 },
+        { cmd: `printf '%s' <<< "${'z'.repeat(80)}"`, output: [[0, 'z']], exit: 0 },
+      ] };
+      document.querySelectorAll('.decklight > section')[3].innerHTML = `<h2>Four &lt;b&gt;</h2>
+        <p data-build>&lt;img src="x" class="spk-planted"&gt; and &lt;b&gt;bold&lt;/b&gt;</p>
+        <div class="terminal" data-cast-inline="#spk-cast" data-mode="step"></div>
+        <script type="application/json" id="spk-cast">${JSON.stringify(cast).replace(/</g, '\\u003c')}<\/script>
+        <aside class="notes"><p>Say <em>this</em> &lt;b&gt;plainly&lt;/b&gt;.</p><p>[click]</p><p>Then <img src="x" class="spk-planted"> <strong>that</strong>.</p></aside>`;
+    }
     if (HARNESS_MODE === 'skeys' || HARNESS_MODE === 'notesbuilds') {
       document.querySelectorAll('.decklight > section')[2].innerHTML = `<h2>Three</h2>
         <ul data-build><li>first</li><li>second</li></ul>
@@ -11333,6 +11349,56 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         return;
       }
 
+      if (mode === 'speaker') {
+        // the previews inside the speaker view load this page again: they
+        // are the deck, not the harness
+        if (params.has('embedded')) return;
+        // The speaker view (PRESENTING) is written into a window the deck
+        // opens; here that window is a frame, with the deck as its opener.
+        const frame = document.createElement('iframe');
+        frame.style.cssText = 'position:fixed;left:0;top:0;width:1100px;height:700px;visibility:hidden';
+        document.body.append(frame);
+        frame.contentWindow.opener = window;
+        window.open = () => frame.contentWindow;
+        await settle();
+        deck.goto(4, 0);
+        await settle();
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', altKey: true, bubbles: true, cancelable: true }));
+        const pop = () => frame.contentDocument;
+        await until(() => pop()?.querySelectorAll('#steps .step').length >= 4);
+        const steps = pop()?.querySelector('#steps');
+        const labels = [...(steps?.children ?? [])].map((n) => n.textContent);
+        r.popupWritten = !!steps;
+        // every step is a span of text, and nothing else
+        r.stepsAreOnlySpans = !!steps && steps.children.length === 4
+          && [...steps.children].every((n) => n.tagName === 'SPAN' && n.classList.contains('step') && n.children.length === 0);
+        r.noTagInTheSteps = !!steps && !steps.querySelector('img, b');
+        r.markupReadsAsText = labels[0] === '1. <img src="x" class="spk-planted"> and <b>bold</b>';
+        r.commandWhole = labels[1] === '2. $ cat <<EOF' && labels[2] === '3. $ echo <b>hi</b>';
+        // a recorded command is cut where an element's text is
+        r.longCommandCut = labels[3] === `4. ${`$ printf '%s' <<< "${'z'.repeat(80)}"`.slice(0, 60)}`;
+        // the notes keep their formatting and lose the tag they had no use for
+        const notes = pop()?.querySelector('#notes');
+        r.notesKeepFormatting = !!notes?.querySelector('.seg em') && !!notes?.querySelector('.seg strong')
+          && /Say this <b>plainly<\/b>\./.test(notes?.textContent ?? '');
+        r.notesDropTheImage = !!notes && !notes.querySelector('img');
+        r.notesCueBetween = notes?.querySelectorAll(':scope > .cue').length === 1;
+        // the step on now is marked as the deck steps
+        press('ArrowRight');
+        await settle();
+        r.nowFollowsTheDeck = pop()?.querySelector('#steps .step.now')?.textContent?.startsWith('1. ') === true;
+        // the script view: every slide's title and notes, as text
+        frame.contentWindow.__decklightSpeakerScript(true);
+        await settle();
+        const sc = [...(pop()?.querySelectorAll('#notes .sc-title') ?? [])].map((n) => n.textContent);
+        r.scriptTitleAsText = sc.includes('4 · Four <b>') && !pop()?.querySelector('#notes .sc-title b');
+        r.scriptNoImage = !pop()?.querySelector('#notes img');
+        r.PASS = r.popupWritten && r.stepsAreOnlySpans && r.noTagInTheSteps && r.markupReadsAsText && r.commandWhole && r.longCommandCut
+          && r.notesKeepFormatting && r.notesDropTheImage && r.notesCueBetween && r.nowFollowsTheDeck && r.scriptTitleAsText && r.scriptNoImage;
+        sink.textContent = 'DECKLIGHT-ENGINE-RESULTS ' + JSON.stringify(r);
+        return;
+      }
+
       if (mode === 'skeys') {
         const nosrv = params.has('nosrv');   // skeys&nosrv: no edit server behind the deck
         // S opens this slide's notes in the notes editor — authoring's key; the
@@ -13627,7 +13693,12 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const c2 = clip('paste', pd);
         await settle(); await settle();
         const sent = posts('/deck/edit/element/paste').pop();
-        r.pasteSentAfterTheSelection = c2.prevented && sent?.slide === 1 && sent?.index === 1 && sent?.html.startsWith(EP_SOURCE[1]) && !sent?.html.includes('decklight:element');
+        // the page cleans the clip before it sends it (the server cleans it again): the script never leaves
+        r.pasteSentAfterTheSelection = c2.prevented && sent?.slide === 1 && sent?.index === 1 && sent?.html.startsWith('<p class="ep-p" data-build') && !sent?.html.includes('decklight:element');
+        r.pageCleansTheClip = typeof sent?.html === 'string' && !/<script/i.test(sent.html) && sent.html.includes('Words to <b>copy</b>');
+        // a clip with nothing to clean is sent exactly as it was copied
+        r.cleanClipSentAsCopied = sent?.html !== undefined && deck._clipboard.clean(EP_SOURCE[3]) === EP_SOURCE[3]
+          && deck._clipboard.clean('<p>a</p><img src="x.png" onerror="e()">') === '<p>a</p><img src="x.png">';
         const pasted = sec.children[2];
         r.shownAndSelected = sec.children.length === before + 1 && pasted?.matches('p.ep-p') && deck._selection()?.top === pasted;
 

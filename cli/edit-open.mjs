@@ -5,7 +5,7 @@
 // screen to its place in the deck FILE, in the author's code editor.
 //
 //   GET  /deck/edit/editor   the saved choice and what this machine offers
-//   POST /deck/edit/editor   { editor, template? }: remember the choice
+//   POST /deck/edit/editor   { editor }: remember one of the editors offered
 //   POST /deck/edit/open     { slide, index?, path?, tag? }: open the deck
 //                            at that slide's <section>, or at that element
 //
@@ -20,7 +20,10 @@
 // choice, the file is always the deck being served, and it is started as an
 // argument array without a shell (cli/code-editor.mjs). The two POSTs answer
 // this server's own page only (isOwnOrigin): a plugin's sandboxed frame or
-// another loopback page cannot set a command, nor start one.
+// another loopback page cannot choose an editor, nor start one. And the page
+// itself chooses only among the editors this machine has: a command of your
+// own names a program, so it is set at the terminal (`decklight config
+// editor`) and never by a request.
 
 import { locateSlide } from '../tools/deck-html.mjs';
 import { locateElement, nodeAt, checkPath } from './edit-address.mjs';
@@ -80,10 +83,13 @@ export function registerOpenRoutes(routes, {
     return json(200, { ok: true, ...state() });
   }
 
-  /** `POST /deck/edit/editor` `{ editor, template? }`: remember it; `{ editor: null }` forgets it. */
+  /** `POST /deck/edit/editor` `{ editor }`: remember it; `{ editor: null }` forgets it. */
   function editorSaveRoute({ req, body, json }) {
     if (refuseForeign(req, json)) return;
     const asked = JSON.parse(body || '{}');
+    if (asked?.editor === 'custom' || (asked && typeof asked === 'object' && 'template' in asked)) {
+      return json(403, { ok: false, error: 'a command of your own is set where decklight runs: decklight config editor \'<command>\'' });
+    }
     if (asked?.editor === null) {
       saveEditorChoice(null, env);
       log('  editor: choice forgotten');

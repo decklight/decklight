@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { rmTemp, tmp, stop } from './helpers.mjs';
+import { rmTemp, tmp, stop, bridgeFetch as fetch, bridgeEnv } from './helpers.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hashOf, parseHash } from '../src/core/engine.js';
@@ -74,7 +74,7 @@ async function startBridge(t, home, engine = 'azure-tts') {
     // on disk now, so without this a second run of this file answers from the
     // developer's real ~/.cache and asserts on 'cached on disk' instead of the
     // engine's own usage note — a suite that passes once and then never again.
-    env: { ...process.env, DECKLIGHT_HOME: home, XDG_CACHE_HOME: path.join(home, 'cache') },
+    env: { ...process.env, DECKLIGHT_HOME: home, XDG_CACHE_HOME: path.join(home, 'cache'), ...bridgeEnv },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(() => stop(child));

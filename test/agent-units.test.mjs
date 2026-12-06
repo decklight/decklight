@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import {
   AGENTS, agentCommand, detectAgents, installedAgents, expandArgs,
   preferredAgent, setPreferredAgent, agentUnavailable, agentConfigPath,
-  shimTarget, spawnSpec, whichBin, claudeActivity,
+  shimTarget, spawnSpec, whichBin, claudeActivity, setUnrestricted,
 } from '../cli/agents.mjs';
 import { validateManifest, REFERENCE_ONLY, INSTALL_HINT } from '../cli/marketplace.mjs';
 import { listUnits, unitPath } from '../cli/units.mjs';
@@ -119,8 +119,15 @@ test('an installed agent joins the roster and builds a real spawn', () => {
     const roster = detectAgents({ hasBin: (b) => b === 'my-agent', home });
     assert.deepEqual(roster.map((a) => a.name), ['my-agent']);
 
+    // a unit's argv may approve everything, and nothing here can tell: it
+    // does not run until the user has said it may run without asking
+    assert.equal(agentCommand('my-agent', 'centre slide 2', 'deck.html', { hasBin: (b) => b === 'my-agent', home }), null);
+    assert.match(agentUnavailable('my-agent', roster, home, { spec: () => ({ bin: 'my-agent', prefix: [] }), exists: () => true }),
+      /no mode that asks before it acts/);
+    setUnrestricted('my-agent', true, home);
     const cmd = agentCommand('my-agent', 'centre slide 2', 'deck.html',
       { hasBin: (b) => b === 'my-agent', home });
+    assert.equal(cmd.unrestricted, true);
     assert.equal(cmd.bin, 'my-agent');
     assert.equal(cmd.args[0], '-p');
     assert.match(cmd.args[1], /centre slide 2/, 'the instruction reaches the prompt');
@@ -166,7 +173,7 @@ test('a preferred agent is remembered, and survives a restart', () => {
     assert.equal(cmd.name, 'codex', 'A reaches for the remembered one, not the first detected');
 
     // an explicit name still wins over the preference
-    assert.equal(agentCommand('bob', 'x', 'd.html', { hasBin: () => true, home }).name, 'bob');
+    assert.equal(agentCommand('gemini', 'x', 'd.html', { hasBin: () => true, home }).name, 'gemini');
 
     setPreferredAgent(null, home);
     assert.equal(preferredAgent(home), null);

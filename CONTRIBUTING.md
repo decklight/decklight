@@ -4,6 +4,8 @@ Thanks for your interest in contributing! Decklight is free and open source
 under the [Apache License 2.0](LICENSE), and contributions of all kinds are
 welcome: bug reports, themes, docs, and code.
 
+A security problem is the exception: report it privately, as [`SECURITY.md`](SECURITY.md) says, and never as an issue.
+
 ## Development setup
 
 Decklight is plain JavaScript (ESM) with no runtime dependencies.
@@ -123,6 +125,12 @@ One leg reaches across releases: it installs a **published** decklight from npm,
 scaffolds a deck with it, and upgrades that deck with the build under test: the
 only check that `upgrade` does what it exists for, since everything else in the
 repo tests one version against itself.
+
+Once a release is on npm, `node tools/released-runtimes.mjs` adds its runtime's
+hash to `cli/released-runtimes.json` (`--check` says whether one is missing).
+That list is how the next version knows a deck bundled by this one is
+decklight's and opens it without asking (SPEC `PRESENTING_MODES`); a release
+left off it makes every deck it bundled ask on open.
 
 It runs on macOS, Linux and (**written but never executed**) Windows: the
 platform decisions live in `test/soak-platform.mjs`, pure over an injected
@@ -358,6 +366,42 @@ the ticket, and never makes a test pass by weakening it.
 > with a browser. Giving *that* trigger a shell and a push token would let a
 > stranger's comment steer a commit into the repo. `fix-it` costs write access to
 > apply. The schedule has no hands; the hands have no schedule.
+
+### Tokens, pushes and release tags
+
+The loops that change code (ready-to-dev, pr-fix, claude-rebase) never push
+from the runner the agent worked on. The agent commits in a checkout that holds
+no credentials. Its commits leave that job as a git bundle, and a second job, on
+a fresh runner that ran no agent, clones the repository, takes the commits from
+the bundle, checks each one for a sign-off, and pushes. Only commits cross
+over: no git hook, git config or other file from the agent's checkout is ever
+run where a token is present. A check after the agent step also fails the run,
+and nothing is pushed, if the checkout's git hooks or git config changed while
+the agent worked.
+
+A token reaches git as an HTTP header, never inside a remote URL or a
+command-line argument.
+
+**`CI_NUDGE_PAT`** is the one long-lived token the loops use. It exists so that
+their pushes and PRs start CI, which GitHub does not do for `GITHUB_TOKEN`. It
+is read only by the jobs that push, never by a job an agent runs in. Keep it:
+
+- a fine-grained token, limited to this repository alone;
+- with **Contents** and **Pull requests** at read and write, and nothing else
+  (no Actions, Administration, Environments, Secrets or Workflows);
+- with an expiry date. Check the scope again each time you rotate it.
+
+**Release tags.** A `v*.*.*` tag starts the npm release, so only maintainers
+create, move or delete `v*` tags: a tag ruleset on the repository enforces it.
+The publish job also runs in the `release` environment, which waits for a
+maintainer's approval, so a tag on its own never ships a package.
+
+**Third-party actions are pinned to a commit** (`owner/action@<full sha> # vX.Y.Z`),
+because a tag can be moved by whoever owns the action and a commit cannot.
+GitHub's own `actions/*` keep their major tag: they come from the same vendor
+as the runner, so a pin there buys no trust the job does not already extend.
+A CI step fails a workflow that names a third-party action by tag or branch,
+and Dependabot opens one grouped PR a week to move the pins.
 
 ### Label reference
 

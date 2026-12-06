@@ -117,6 +117,7 @@ const ENGINE_GROUPS = {
     'marketplaces',
     'skeys',
     'skeys&nosrv',
+    'speaker',
   ],
   narration: [
     'narration',

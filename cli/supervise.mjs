@@ -33,8 +33,9 @@ export const onLeash = (env = process.env) => env[LEASH] === '1';
 export const leashEnv = (env = process.env) => ({ ...env, [LEASH]: '1' });
 
 /**
- * The environment for a process that is NOT on `open`'s leash: an agent the
- * edit server starts, or a tool it runs. Without this they inherit the
+ * The environment for a process that is NOT on `open`'s leash: a tool the
+ * edit server runs. (An agent it starts gets less still: `agentEnv` in
+ * cli/agents.mjs, an allowlist, which leaves the leash behind too.) Without this they inherit the
  * server's own, and every `decklight` command an agent runs arms a leash on
  * its shell's stdin, which is at EOF at once: `decklight pdf` exits 0 while
  * Chrome is still launching, and DECKLIGHT_BANNER has hidden even the version

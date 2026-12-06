@@ -59,6 +59,7 @@
 import { wordDiff, diffCounts, refineRuns, diffHunks, punctuationOnly } from './worddiff.js';
 import { notesSegments } from './speaker.js';
 import { readPref, writePref } from './prefs.js';
+import { deckFetch, sessionUrl } from './session.js';
 
 /** The element's place under `root`, as child indexes. */
 const pathOf = (root, el) => {
@@ -390,7 +391,7 @@ const ALL_BUILDS_PREF = 'decklight-review-all-builds';
 
 export function createFixReview({
   root, overlays, toast = () => {}, base = () => '', previewQuery = () => '?embedded',
-  captionsOn = () => false, toggleCaptions = null, writeFetch = fetch, speak = null,
+  captionsOn = () => false, toggleCaptions = null, writeFetch = deckFetch, speak = null,
   // the commit window, opened with a draft, on the page the apply's reload brings up
   commitKey = 'decklight-fix-commit:' + location.pathname,
 }) {
@@ -418,8 +419,8 @@ export function createFixReview({
     return e;
   };
   const frames = () => (el ? [...el.querySelectorAll('.fr-pane iframe')] : []);
-  const srcOf = (side, pos) => `${base()}/deck/edit/candidate/at?id=${encodeURIComponent(cand.id)}&side=${side}&rev=${cand.rev}`
-    + `&${previewQuery().replace(/^\?/, '')}${captionsOn() ? '&captions' : ''}#/${pos?.slide ?? 1}/${pos?.step ?? 0}`;
+  const srcOf = (side, pos) => sessionUrl(`${base()}/deck/edit/candidate/at?id=${encodeURIComponent(cand.id)}&side=${side}&rev=${cand.rev}`
+    + `&${previewQuery().replace(/^\?/, '')}${captionsOn() ? '&captions' : ''}`) + `#/${pos?.slide ?? 1}/${pos?.step ?? 0}`;
 
   /** The deck instance inside a pane, once it has booted; null after `ms`. */
   async function instanceOf(frame, ms = 15000) {
@@ -465,7 +466,7 @@ export function createFixReview({
     if (el) teardown();
     let j;
     try {
-      const r = await fetch(`${base()}/deck/edit/candidate${id ? `?id=${encodeURIComponent(id)}` : ''}`);
+      const r = await deckFetch(`${base()}/deck/edit/candidate${id ? `?id=${encodeURIComponent(id)}` : ''}`);
       j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error || r.status);
     } catch (e) { toast(`nothing to review — ${String(e.message || e)}`, 3000); return; }
@@ -999,7 +1000,7 @@ export function createFixReview({
     adjusting = null;
     if (!d.ok) { toast(`the agent left ${placeOf(key)} as it was`, 3000); paintDecision(); paintRail(); return; }
     try {
-      const r = await fetch(`${base()}/deck/edit/candidate?id=${encodeURIComponent(cand.id)}`);
+      const r = await deckFetch(`${base()}/deck/edit/candidate?id=${encodeURIComponent(cand.id)}`);
       const j = await r.json();
       if (!j.ok) throw new Error(j.error);
       cand = j;

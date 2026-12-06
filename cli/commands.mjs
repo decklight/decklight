@@ -71,6 +71,7 @@ export const COMMANDS = {
   'report-bug': { module: './report-bug.mjs', main: 'reportBugMain' },
   doctor: { module: './doctor.mjs', main: 'doctorMain' },
   trust: { module: './trust.mjs', main: 'trustMain' },
+  config: { module: './config.mjs', main: 'configMain' },
   check: { module: './check.mjs', main: 'checkMain' },
 };
 
@@ -340,6 +341,9 @@ Commands:
   trust    list the decks whose script you said you trust, or forget one so decklight <deck> asks again
            EXAMPLE: decklight trust list
            EXAMPLE: decklight trust forget talk.html   (the next open asks again)
+  config   this machine's settings that are yours to make at the terminal: the code editor
+           "Open in your editor" starts, by name or as a command of your own
+           EXAMPLE: decklight config editor 'subl {file}:{line}:{column}'   (no argument: what is set)
   report-bug  gather the version + environment facts a Decklight bug report needs, and the issue URL
            EXAMPLE: decklight report-bug   (prints and exits — nothing is sent anywhere)
   doctor   what this machine can do — Chrome, ffmpeg, git, the optional deps, the agents on PATH —

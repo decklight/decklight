@@ -46,6 +46,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makeFail, scriptSafe, runMain } from './util.mjs';
 import { inlineRuntime, packageAsset, PKG, THEMES_DIR } from './pkg.mjs';
+import { containment, placeOf } from './bundle-contain.mjs';
 import { configBlock, configTheme, firstExecutableScript, hasEmbeddedRuntime, hasRuntime, linkRuntime, withDoctype } from './runtime-link.mjs';
 import { addedThemeStyle, markedRefs, markedShipped, markedSources, resolveThemeRef, stillValid } from './theme-refs.mjs';
 import { bundleDesignSystem, designSystemRefs, packageVerdict, resolveDesignSystemRef } from './design-system-refs.mjs';
@@ -202,22 +203,33 @@ function mergeDecks(jobs, baseDir, notices) {
  * their new names. Every other option applies to each file alike.
  */
 async function bundleLanguages(argv, at, opts) {
-  const { knownLanguages, languageFiles } = await import('./translate-files.mjs');
+  const { knownLanguages, languageFiles, tagProblem } = await import('./translate.mjs');
   const { withAlternates } = await import('./translate-core.mjs');
   const { withConfigKeys } = await import('./runtime-link.mjs');
   const { deckLang } = await import('../tools/deck-html.mjs');
   const spec = argv[at + 1];
   if (!spec || spec.startsWith('-')) fail('--languages takes all, or the languages to carry: --languages fr,es');
   const rest = [...argv.slice(0, at), ...argv.slice(at + 2)];
-  const valueFlags = new Set(['-o', '--themes', '--theme', '--transform', '--title', '--module']);
+  const valueFlags = new Set(['-o', '--themes', '--theme', '--transform', '--title', '--module', '--allow-outside']);
   const inputs = rest.filter((a, i) => !a.startsWith('-') && !valueFlags.has(rest[i - 1]) && !(rest[i - 1] === '--audio' && AUDIO_CHOICES.includes(a)));
   if (inputs.length !== 1 || rest.includes('--all')) fail('--languages bundles one deck and its languages: give the source deck alone');
   const source = path.resolve(inputs[0]);
   if (!fs.existsSync(source)) fail(`deck not found: ${source}`);
   const sourceHtml = fs.readFileSync(source, 'utf8');
-  const known = knownLanguages(source, sourceHtml).filter((l) => fs.existsSync(languageFiles(source, l).deck));
-  const langs = spec === 'all' ? known : spec.split(',').map((s) => s.trim()).filter(Boolean);
-  for (const l of langs) if (!fs.existsSync(languageFiles(source, l).deck)) fail(`no ${path.basename(languageFiles(source, l).deck)} beside ${path.basename(source)} — decklight translate ${path.basename(source)} --to ${l}`);
+  const candidates = spec === 'all' ? knownLanguages(source, sourceHtml) : spec.split(',').map((s) => s.trim()).filter(Boolean);
+  const roots = rest.flatMap((arg, i) => arg === '--allow-outside' && rest[i + 1] ? [rest[i + 1]] : []);
+  const dir = path.dirname(source);
+  const checkDeck = containment(dir, { roots });
+  const langs = candidates.filter((lang) => {
+    const problem = tagProblem(lang);
+    if (problem) fail(problem);
+    const file = path.basename(languageFiles(source, lang).deck);
+    const checked = checkDeck(file);
+    if (!checked.ok) fail('the translation ' + file + ' is not bundled: ' + checked.why);
+    if (fs.existsSync(checked.abs)) return true;
+    if (spec !== 'all') fail(`no ${file} beside ${path.basename(source)} — decklight translate ${path.basename(source)} --to ${lang}`);
+    return false;
+  });
   if (!langs.length) fail(`${path.basename(source)} has no translations to carry — decklight translate ${path.basename(source)} --to fr`);
   const oi = rest.indexOf('-o');
   const out = path.resolve(oi >= 0 ? rest[oi + 1] : path.join(path.dirname(source), `${path.basename(source, '.html')}-standalone.html`));
@@ -319,6 +331,12 @@ Options:
                    bundle even when a font the deck references cannot be read
                    on this machine: it is left out, and the theme's own font
                    stack shows wherever the file opens
+  --allow-outside <dir>
+                   also carry files the deck references from <dir>, a folder
+                   outside the deck's own (shared assets one level up, say).
+                   Repeatable. Without it a bundle reads only files inside the
+                   deck's folder, and a reference that leaves it, or names a
+                   hidden file, stops the bundle
 `);
   return 0;
 }
@@ -327,6 +345,7 @@ const inputs = [];
 let outPath = null, themesSel = 'current', all = false, mergedTitle = null, sign = false, deckFile = false, openOn = null;
 let allowMissingSystems = false;
 let allowMissingFonts = false;
+const allowOutside = [];
 let audioChoice = null;
 let moduleWant = null;
 const transformNames = [];
@@ -349,6 +368,13 @@ for (let i = 0; i < argv.length; i++) {
   }
   else if (a === '--allow-missing-design-systems') allowMissingSystems = true;
   else if (a === '--allow-missing-fonts') allowMissingFonts = true;
+  else if (a === '--allow-outside') {
+    const dir = argv[++i];
+    if (dir == null || dir.startsWith('-')) fail('--allow-outside takes a folder');
+    const abs = path.resolve(dir);
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) fail(`--allow-outside: no such folder: ${dir} (${abs})`);
+    allowOutside.push(abs);
+  }
   // `--audio` alone is the files as recorded; a codec after it re-encodes them
   else if (a === '--audio') audioChoice = AUDIO_CHOICES.includes(argv[i + 1]) ? argv[++i] : 'original';
   else if (a === '--no-audio') audioChoice = null;
@@ -364,10 +390,32 @@ if (!fs.existsSync(firstPath)) fail(`deck not found: ${firstPath}`);
 const deckDir = path.dirname(firstPath);
 const notices = [];
 
+// What the bundle may read (SPEC PRESENTING_OUTPUT, cli/bundle-contain.mjs):
+// the deck's folder, the folders named on this command line, the installed
+// runtime and themes. Every read below goes through `inside`, and a reference
+// it refuses stops the bundle with the reference and its slide named, the way
+// a missing file does: a bundle is what gets sent, and a deck's say-so is not
+// enough to put a file in it.
+const insideDeck = containment(deckDir, {
+  // decks named on the command line are the user's choice, and their folders with them
+  roots: [...allowOutside, ...(inputs.length > 1 ? inputs.map((p) => path.dirname(path.resolve(p))) : [])],
+});
+let authored = '';   // the deck as written, for naming where a refused reference is
+const inside = (what, rel, base = deckDir) => {
+  const v = insideDeck(rel, base);
+  if (!v.ok) {
+    fail(`${what} ${JSON.stringify(rel)}${placeOf(authored, rel)} is not bundled: ${v.why}.\n`
+      + `  A bundle carries only files inside the deck's folder (${deckDir}).`
+      + (/outside/.test(v.why) ? '\n  If it is a shared folder you mean to send, name it: --allow-outside <dir>' : ''));
+  }
+  return v.abs;
+};
+
 // Build the job list (merge mode when --all or several inputs).
 let jobs = null;
 if (all) {
   const src = fs.readFileSync(firstPath, 'utf8');
+  authored = src;
   const modules = parsePlaylist(src);
   if (!modules.length) fail('--all: the deck has no parseable playlist ({ title, href } modules)');
   if (moduleWant != null) {
@@ -379,7 +427,7 @@ if (all) {
       : '--module bundles one chapter of a single deck; --all merges a playlist — use one or the other');
   }
   jobs = modules.map((m) => {
-    const p = path.resolve(deckDir, m.href);
+    const p = inside('the playlist module', m.href);
     if (!fs.existsSync(p)) fail(`playlist module not found: ${m.href} (${p})`);
     return { path: p, title: m.title };
   });
@@ -422,8 +470,8 @@ if (jobs) {
 // What went into the file and where each piece came from, said once at the end
 // as two lines — the runtime and the themes — rather than a note per file.
 const fromInstall = new Set();   // decklight.js / decklight.css read from the installed package
-const read = (rel) => {
-  const p = path.resolve(deckDir, rel);
+const read = (rel, what) => {
+  const p = inside(what, rel);
   if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8');
   // A deck that LINKS the runtime ships no decklight.js beside itself: the
   // servers answer it from the installed package, and so does this (#517) —
@@ -462,6 +510,7 @@ if (transformNames.length) {
 // check below reads THIS: the runtime's own source says `playlist:` too, and
 // matching the inlined page flagged every deck that links the runtime.
 const sourceHtml = html;
+authored = html;
 
 // A deck as data (#520) carries no runtime at all: the servers reference it
 // on the way out, and so does this — the same references, added by the same
@@ -507,7 +556,7 @@ const themesDir = path.resolve(deckDir, path.dirname(themeHref));
 // folder on disk wins, per theme and for the `all` listing alike.
 const themeFile = (name) => {
   const own = path.join(themesDir, `${name}.css`);
-  if (fs.existsSync(own)) return own;
+  if (fs.existsSync(own)) return inside('the theme', path.relative(deckDir, own).split(path.sep).join('/') || own);
   const shipped = path.join(THEMES_DIR, `${name}.css`);
   return fs.existsSync(shipped) ? shipped : null;
 };
@@ -687,13 +736,13 @@ html = html.replace(
   (tag, href) => {
     if (/^(https?:)?\/\//.test(href)) { notices.push(`external stylesheet kept as link: ${href}`); return tag; }
     if (/themes\/[\w-]+\.css/.test(href)) return tag; // already handled
-    return `<style>\n${read(href)}\n</style>`;
+    return `<style>\n${read(href, 'the stylesheet')}\n</style>`;
   });
 
 // -------------------------------------------------------------------- images
 
-const imageDataUri = (rel) => {
-  const p = path.resolve(deckDir, rel);
+const imageDataUri = (rel, what) => {
+  const p = inside(what, rel);
   if (!fs.existsSync(p)) return null;
   const ext = path.extname(p).slice(1).toLowerCase();
   const mime = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[ext] || 'application/octet-stream';
@@ -704,7 +753,7 @@ html = html.replace(
   /<img\b([^>]*)\bsrc=["']([^"']+)["']/gi,
   (tag, pre, src) => {
     if (/^(data:|https?:|\/\/)/.test(src)) return tag;
-    const uri = imageDataUri(src);
+    const uri = imageDataUri(src, 'the image');
     if (!uri) { notices.push(`image not found, left as-is: ${src}`); return tag; }
     return `<img${pre}src="${uri}"`;
   });
@@ -716,7 +765,7 @@ html = html.replace(
   /\b(data-background-image|data-background-poster)=["']([^"']+)["']/gi,
   (tag, attr, src) => {
     if (/^(data:|https?:|\/\/)/.test(src)) return tag;
-    const uri = imageDataUri(src);
+    const uri = imageDataUri(src, attr === 'data-background-poster' ? 'the background poster' : 'the background image');
     if (!uri) { notices.push(`background image not found, left as-is: ${src}`); return tag; }
     return `${attr}="${uri}"`;
   });
@@ -739,7 +788,7 @@ html = html.replace(
     // configuration block has no init call for the audit and upgrade to
     // locate the engine by, so the mark is how they find it
     const marked = /\bdata-decklight-runtime\s*=\s*["']js["']/i.test(pre + post) ? ' data-decklight-runtime="js"' : '';
-    return `<script${marked}>\n${inlineRuntime(read(src))}\n</script>`;
+    return `<script${marked}>\n${inlineRuntime(read(src, 'the script'))}\n</script>`;
   });
 
 // ------------------------------------------------------------------- casts
@@ -752,7 +801,7 @@ html = html.replace(
     const m = attrs.match(/\bdata-cast=["']([^"']+)["']/);
     if (!m) return tag; // data-cast-inline (or no cast) passes through
     const id = `bundled-cast-${++castN}`;
-    const json = scriptSafe(read(m[1]));
+    const json = scriptSafe(read(m[1], 'the terminal cast'));
     embeds.push(`<script type="application/json" id="${id}">\n${json}\n</script>`);
     return tag.replace(m[0], `data-cast-inline="#${id}"`);
   });
@@ -773,6 +822,8 @@ const cameraManifests = new Map();
   for (const d of narrDirs) {
     const abs = path.resolve(deckDir, d);
     if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) continue;
+    inside('the narration folder', d);
+    inside('the narration manifest', `${d}/manifest.json`);
     const track = readManifest(abs);
     if (Array.isArray(track?.slides) && (track.slides.some((s) => s?.face) || faceKeyParams(track.faceKey))) {
       // A directory track only needs the key and which slides were filmed.
@@ -801,8 +852,9 @@ const cameraManifests = new Map();
           continue;
         }
         seen.add(vm[1]);
+        const file = inside('the narration folder', `${d}/${f}`);
         embeds.push(`<script type="application/json" data-decklight-visemes="${vm[1]}">\n`
-          + `${scriptSafe(fs.readFileSync(path.join(abs, f), 'utf8'))}\n</script>`);
+          + `${scriptSafe(fs.readFileSync(file, 'utf8'))}\n</script>`);
       } else if (/^slide-\d+\.mp4$/.test(f)) mp4s++;
     }
     if (mp4s && chapter) {
@@ -837,7 +889,7 @@ const cameraManifests = new Map();
       notices.push(`narration manifest: ${rel} not found — the bundle will fetch it at runtime`);
       continue;
     }
-    let text = fs.readFileSync(abs, 'utf8');
+    let text = fs.readFileSync(inside('the narration manifest', rel), 'utf8');
     if (chapter) {
       // the manifest is indexed by slide: cut it to the chapter's
       try { text = JSON.stringify(sliceManifest(JSON.parse(text), chapter), null, 1); } catch { /* not JSON: inlined as it is */ }
@@ -864,7 +916,7 @@ const cameraManifests = new Map();
 // files it left out or took in.
 let audioEstimate = null;
 {
-  const { found, remote, folders } = narrationAudio(html, deckDir, chapter);
+  const { found, remote, folders } = narrationAudio(html, deckDir, chapter, inside);
   if (estimate) {
     if (found.size) audioEstimate = { ...(await estimateAudio(found)), folders };
   } else if (found.size && audioChoice) {

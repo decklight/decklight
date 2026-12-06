@@ -26,20 +26,33 @@ test('the probe says the mode, the lock, the review block and then the mode\'s e
   let n = 0;
   const d = createDeckRoutes('/tmp/talk.html', { noTrust: false, locked: () => locked, review, extras: async () => ({ undo: ++n }) });
   assert.equal(d.name, 'talk.html');
-  const first = await call(d.routes.get('GET /deck/ping'));
+  // `session`: the gate's word that the caller is the deck's own page (serve.mjs)
+  const first = await call(d.routes.get('GET /deck/ping'), { session: true });
   assert.equal(first.code, 200);
-  assert.deepEqual(first.obj, { ok: true, name: 'talk.html', noTrust: false, locked: false, review: review.ping(), undo: 1 });
-  assert.equal(first.headers['access-control-allow-origin'], 'null', 'a deck opened from disk probes cross-origin');
+  assert.deepEqual(first.obj, { ok: true, name: 'talk.html', noTrust: false, locked: false, review: review.ping(), undo: 1, session: true });
   locked = true;
-  const second = await call(d.routes.get('GET /deck/ping'));
+  const second = await call(d.routes.get('GET /deck/ping'), { session: true });
   assert.equal(second.obj.locked, true, 'the lock is read when asked, not when the routes were made');
   assert.equal(second.obj.undo, 2, 'and so are the extras');
 });
 
 test('no trust answers locked whatever is passed, with its own extras', async () => {
   const d = createDeckRoutes('/x/deck.html', { noTrust: true, review, extras: () => ({ remote: true }) });
-  const { obj } = await call(d.routes.get('GET /deck/ping'));
-  assert.deepEqual(obj, { ok: true, name: 'deck.html', noTrust: true, locked: true, review: review.ping(), remote: true });
+  const { obj } = await call(d.routes.get('GET /deck/ping'), { session: true });
+  assert.deepEqual(obj, { ok: true, name: 'deck.html', noTrust: true, locked: true, review: review.ping(), remote: true, session: true });
+});
+
+test('a caller that is not the deck\'s page learns a server is here, which file it serves, and nothing else', async () => {
+  // a deck opened from disk, a second decklight asking who holds the port
+  let asked = 0;
+  const d = createDeckRoutes('/tmp/talk.html', { noTrust: false, locked: () => false, review, extras: async () => ({ undo: ++asked, agents: ['claude'] }) });
+  for (const extra of [{}, { session: false }]) {
+    const out = await call(d.routes.get('GET /deck/ping'), extra);
+    assert.equal(out.code, 200);
+    assert.deepEqual(out.obj, { ok: true, name: 'talk.html', session: false });
+    assert.equal(out.headers['access-control-allow-origin'], 'null', 'with the CORS the gate granted, so a deck opened from disk can read it');
+  }
+  assert.equal(asked, 0, 'the mode\'s extras are not even computed for it');
 });
 
 test('the stream is the channel every tab joins, and broadcast reaches it', async () => {

@@ -21,9 +21,10 @@ import { escapeHtml, isLoopback, sseChannel } from './serve.mjs';
  * readout says which beat. Self-contained by necessity: the phone is
  * off-loopback, and every asset it could reference is one more thing the token
  * would have to guard. It carries the token it was opened with into both its
- * POSTs and its SSE subscription.
+ * POSTs and its SSE subscription. Opened on the deck's own machine it is
+ * handed the deck's session instead (`session`), which a phone never is.
  */
-export function remoteControllerHtml(deckName) {
+export function remoteControllerHtml(deckName, session = '') {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -64,7 +65,7 @@ export function remoteControllerHtml(deckName) {
   </main>
   <footer id="state">connecting…</footer>
 <script>
-  var t = new URLSearchParams(location.search).get('t') || '';
+  var t = new URLSearchParams(location.search).get('t') || ${JSON.stringify(String(session))};
   var q = t ? '?t=' + encodeURIComponent(t) : '';
   var pos = document.getElementById('pos');
   var rec = document.getElementById('rec');
@@ -110,9 +111,15 @@ export function remoteControllerHtml(deckName) {
  *   remoteUrl   () => the LAN URL the QR encodes (port known only after bind)
  *   relayToDeck (event, data) => broadcast into the deck's own SSE stream
  *   deckCount   () => how many decks are listening (the /deck/remote/key echo)
- *   CORS        the mounting server's CORS headers
+ *   session     the deck's session token, written into the controller page
+ *               for a caller on this machine and no other
+ *
+ * Who may call which route is the mounting server's gate (serve.mjs
+ * `gateRequest`); nothing here grants CORS, the controller being same-origin
+ * with the server that serves it.
  */
-export function createRemoteRelay({ deckName, token, remoteUrl, relayToDeck, deckCount, CORS }) {
+export function createRemoteRelay({ deckName, token, remoteUrl, relayToDeck, deckCount, session = '' }) {
+  const CORS = {};
   const phones = sseChannel();  // phones watching /deck/remote/events
   let lastPos = null;           // the last position the deck reported
   const pushPos = () => { if (lastPos) phones.raw(`event: pos\ndata: ${JSON.stringify(lastPos)}\n\n`); };
@@ -125,7 +132,7 @@ export function createRemoteRelay({ deckName, token, remoteUrl, relayToDeck, dec
       };
       if (req.method === 'GET' && url.pathname === '/deck/remote') {
         res.writeHead(200, { ...CORS, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
-        res.end(remoteControllerHtml(deckName));
+        res.end(remoteControllerHtml(deckName, isLoopback(req.socket?.remoteAddress) ? session : ''));
         return true;
       }
       if (req.method === 'GET' && url.pathname === '/deck/remote/qr.svg') {

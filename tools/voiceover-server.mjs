@@ -32,8 +32,9 @@
 // bridge can actually speak — which for ElevenLabs means asking the account
 // first, so /ping and /voices await that lookup rather than guessing.
 //
-// CORS is wide open (decks run on file://, origin "null") — the server binds
-// 127.0.0.1 only. Responses are cached in memory AND on disk (tools/tts-cache.mjs)
+// It answers the deck server's proxy (`/deck/tts`) and decklight's own tools,
+// with the run's session token, and no web page directly (tools/bridge.mjs,
+// SPEC PRESENTING_VOICE). Responses are cached in memory AND on disk (tools/tts-cache.mjs)
 // by (engine, model, format, voice, style, text), so stepping back through
 // slides replays instantly, a restarted bridge replays for free, and
 // `decklight narrate` reuses whatever this bridge already said.
@@ -68,7 +69,7 @@ export function openVoiceSettings(exec = execFile, platform = process.platform) 
 import { resolveEngine, engineBlocker, engineMenu, engineStatus, ENGINES, listVoiceIdentities, resolveTtsVoice } from './tts-engines.mjs';
 import { loadTtsConfig, runSetupWizard, ttsConfigPath } from './tts-setup.mjs';
 import { argReader, isMain, parsePort, badPort } from './args.mjs';
-import { corsHeaders, readBody } from './bridge.mjs';
+import { readBody, gateBridge, refuse, bridgeSession, JSON_MAX } from './bridge.mjs';
 import { forEngine } from './sentences.mjs';
 import { installedVoices } from '../cli/units.mjs';
 import { readyLine } from '../cli/banner.mjs';
@@ -150,6 +151,8 @@ export async function ttsMain(args) {
   const { opt } = argReader(args);
   const port = parsePort(opt('--port', 8787));
   if (port === null) { console.error(`decklight tts: ${badPort('--port', opt('--port'))}`); process.exitCode = 1; return; }
+  // the run's session (tools/bridge.mjs): handed over by `decklight <deck>`, or minted
+  const { session, record } = bridgeSession();
   const saved = loadTtsConfig();
   const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const engineName = opt('--engine') ?? saved?.engine ?? 'gemini';
@@ -333,19 +336,21 @@ export async function ttsMain(args) {
     voice: opt('--voice') ?? savedFor?.voice, dataDir: opt('--data-dir') ?? savedFor?.dataDir, lang: opt('--lang') ?? saved?.lang,
   });
 
-  // the player reads the cost estimate for its debug window
-  const CORS = corsHeaders('x-tts-cost, x-tts-tokens, x-tts-cached, x-tts-take');
   let totalCost = 0;
   let totalChars = 0;
 
   const sendJson = (res, status, body) => {
-    res.writeHead(status, { ...CORS, 'content-type': 'application/json' });
+    res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body));
   };
   const server = createServer(async (req, res) => {
-    if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
+    // Who may call (tools/bridge.mjs, SPEC PRESENTING_VOICE): the deck
+    // server's proxy and decklight's own tools, with the session token. Asked
+    // before anything else, the body and the engine included.
+    const gate = gateBridge(req, { port: server.address()?.port, session });
+    if (!gate.ok) return refuse(res, gate);
     // routes by PATH: `?engine=` rides the query (the edit server forwards it)
-    const url = new URL(req.url, 'http://127.0.0.1');
+    const { url } = gate;
     const asked = url.searchParams.get('engine') || null;
     if (req.method === 'GET' && url.pathname === '/tts/ping') {
       try { return sendJson(res, 200, await describe(await engineFor(asked))); }
@@ -363,10 +368,10 @@ export async function ttsMain(args) {
         console.log(process.platform === 'win32'
           ? '  voices: opened Settings → Accessibility → Narrator (add natural voices, then restart me)'
           : '  voices: opened System Settings → Accessibility (download a Siri voice, then restart me)');
-        res.writeHead(200, { ...CORS, 'content-type': 'application/json' });
+        res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ ok: true }));
       } catch (e) {
-        res.writeHead(500, { ...CORS, 'content-type': 'application/json' });
+        res.writeHead(500, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ ok: false, error: String(e?.message ?? e) }));
       }
     }
@@ -390,7 +395,7 @@ export async function ttsMain(args) {
       }
       // an engine this bridge already holds is ready by definition — it speaks
       for (const e of menu) if (held.has(e.name)) Object.assign(e, { ready: true, reason: 'ok' });
-      res.writeHead(200, { ...CORS, 'content-type': 'application/json' });
+      res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ ok: true, engine: mine, engines: menu }));
     }
     // Makes an engine the DEFAULT — what a request naming none gets. Kept for
@@ -399,7 +404,7 @@ export async function ttsMain(args) {
     // this, so no tab can switch another's voice (see `held` above).
     if (req.method === 'POST' && url.pathname === '/tts/engine') {
       let name;
-      try { ({ engine: name } = JSON.parse((await readBody(req)).toString())); }
+      try { ({ engine: name } = JSON.parse((await readBody(req, { max: JSON_MAX })).toString())); }
       catch { name = null; }
       if (typeof name !== 'string' || !name) return sendJson(res, 400, { ok: false, error: 'name the engine' });
       let h;
@@ -427,7 +432,7 @@ export async function ttsMain(args) {
     }
     if (req.method === 'POST' && url.pathname === '/tts/voices/library/add') {
       try {
-        const { engine: wanted, owner, id, name } = JSON.parse((await readBody(req)).toString());
+        const { engine: wanted, owner, id, name } = JSON.parse((await readBody(req, { max: JSON_MAX })).toString());
         const h = await engineFor(wanted || asked);
         if (!h.engine.addLibraryVoice) return sendJson(res, 404, { ok: false, error: `${h.engine.name} has no voice library — ElevenLabs does` });
         const added = await h.engine.addLibraryVoice({ owner, id, name });
@@ -457,7 +462,7 @@ export async function ttsMain(args) {
     }
     if (req.method === 'POST' && url.pathname === '/tts') {
       try {
-        const { text: said, voice: picked, voiceId: requestedId, style, engine: wanted } = JSON.parse((await readBody(req)).toString());
+        const { text: said, voice: picked, voiceId: requestedId, style, engine: wanted } = JSON.parse((await readBody(req, { max: JSON_MAX })).toString());
         // the engine THIS tab speaks with — never whichever another tab last chose
         let h;
         try { h = await engineFor(wanted || asked); }
@@ -466,7 +471,7 @@ export async function ttsMain(args) {
         // an audio tag is direction for a voice that can act on it and is
         // never read aloud by one that cannot (SPEC `PRESENTING`)
         const text = forEngine(engine, said);
-        if (!text?.trim()) { res.writeHead(400, CORS); return res.end('no text'); }
+        if (!text?.trim()) { res.writeHead(400); return res.end('no text'); }
         const { request: voice, id } = await resolveTtsVoice(engine, {
           voice: picked, voiceId: requestedId ?? refIds.get(picked),
         });
@@ -520,7 +525,6 @@ export async function ttsMain(args) {
         }
         const { wav, usage } = cache.get(key);
         res.writeHead(200, {
-          ...CORS,
           // mp3 is an ElevenLabs opt-in; every other path is a real WAV
           'content-type': engine.synth.mimeType ?? 'audio/wav',
           // cost is charged once, at synthesis — cache replays are free.
@@ -537,11 +541,11 @@ export async function ttsMain(args) {
         return res.end(wav);
       } catch (e) {
         console.error(`  tts error: ${String(e).slice(0, 120)}`);
-        if (!res.headersSent) res.writeHead(502, CORS);
+        if (!res.headersSent) res.writeHead(502);
         return res.end(String(e));
       }
     }
-    res.writeHead(404, CORS);
+    res.writeHead(404);
     res.end();
   });
 
@@ -590,6 +594,7 @@ export async function ttsMain(args) {
     // "pick a free one", and printing the 0 back made the one line telling a
     // presenter where their bridge is into an unusable URL.
     const bound = server.address()?.port ?? port;
+    record(bound);
     // `cost` is optional (SPEC ENGINE_UNITS) — an installed engine that
     // quotes no list price says nothing here rather than "(undefined)".
     const price = engine.cost ? ` (${engine.cost})` : '';

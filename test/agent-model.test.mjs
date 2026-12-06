@@ -13,7 +13,7 @@ import { rmTemp, tmp } from './helpers.mjs';
 
 import {
   AGENTS, agentAsk, agentCommand, agentConfigPath, agentModel, applyModelFlags, installedAgents,
-  preferredAgent, rememberedModels, setAgentModel, setPreferredAgent, takesModel, MODEL_ENV,
+  preferredAgent, rememberedModels, setAgentModel, setPreferredAgent, setUnrestricted, takesModel, MODEL_ENV,
 } from '../cli/agents.mjs';
 import { unitPath } from '../cli/units.mjs';
 import { agentChipText } from '../src/core/devmode.js';
@@ -102,6 +102,8 @@ test('an agent with no model flag says it could not take one, rather than ignori
   const home = tmp('agent-model-unsupported');
   try {
     setAgentModel('goose', 'gpt-5', { home });
+    // goose has no mode that asks first: it runs only once allowed to run without asking
+    setUnrestricted('goose', true, home);
     const goose = AGENTS.find((a) => a.name === 'goose');
     assert.equal(takesModel(goose), false);
     const cmd = agentCommand('goose', 'x', 'd.html', { hasBin: all, home, env: ENV });

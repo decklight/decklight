@@ -585,7 +585,8 @@ class TerminalController {
     }
     Decklight.registerBuildProvider(this.el, {
       count: steps.length - poster,
-      label: i => steps[poster + i] ? `${this.prompt}${steps[poster + i].cmd || '▶ recording'}` : '',
+      // i is 1-based, as stepLabels asks every provider (the first step is 1)
+      label: i => steps[poster + i - 1] ? `${this.prompt}${steps[poster + i - 1].cmd || '▶ recording'}` : '',
       apply: i => this.applyStep(poster + Math.max(0, Math.min(i, steps.length - poster))),
     });
   }

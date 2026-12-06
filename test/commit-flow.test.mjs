@@ -18,18 +18,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { stop } from './helpers.mjs';
+import { stop, tmp } from './helpers.mjs';
 import {
   NAG_AFTER_LINES, NAG_AFTER_MS, WIP_REF, deckDirty, nagText, planNag, snapshotWip, wipLine,
 } from '../cli/commit-flow.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 // A URL pathname is not a filesystem path (it percent-encodes, and on Windows
 // it leads with a slash) — the repo has a test that says so.
 const EDIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../cli/edit.mjs');
 
 function repo(t, { deckDir = '' } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-flow-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tmp('commit-flow', t);
   const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
   g('init', '-q');
   g('config', 'user.name', 'T');
@@ -378,8 +379,7 @@ test('open survives a deck git has never seen, with commit-messages on', async (
 test('a repository with no commits yet still gets the deck as its first commit', async (t) => {
   // The one opening commit that stays: with no HEAD there is nothing for the
   // snapshot to parent on, so committing is the only way the deck is kept.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-flow-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dir = tmp('commit-flow', t);
   const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
   g('init', '-q');
   g('config', 'user.name', 'T');

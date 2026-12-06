@@ -35,8 +35,8 @@
 # `claude/*` · `ticket/*` branches, which exist solely because a gated loop
 # (ready-to-dev, collaborator-only) created them. `gh pr list --head` never
 # matches a fork's branch, so a stranger's code can never enter here. And still
-# the agent gets no token: it rebases inside a credential-less checkout and the
-# push lives in a later shell step — the same shape as bug-repro and spec-refine.
+# the agent gets no token: it rebases inside a credential-less checkout, and
+# the push lives in a separate job on a fresh runner — the same shape as pr-fix.
 name: claude-rebase
 
 on:
@@ -50,14 +50,9 @@ on:
         description: PR number to rebase (skip the search, do this one)
         required: false
 
-permissions:
-  contents: write # force-push the rebased branch
-  pull-requests: write # mark draft, comment
-  # the action exchanges an OIDC token even when it authenticates with an API key;
-  # without this it dies before it ever reads the prompt:
-  #   "Could not fetch an OIDC token. Did you remember to add id-token: write?"
-  id-token: write
-  actions: read
+# Each job names its own permissions. The job the agent works in cannot write
+# the repository; the job that can write it runs no agent (see the push job).
+permissions: {}
 
 # one rebase at a time. A merge that lands mid-rebase queues behind it rather
 # than cancelling it: a busy merge queue would otherwise never let one finish.
@@ -70,6 +65,21 @@ jobs:
     name: rebase the oldest stale-but-green PR onto main
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      # the action exchanges an OIDC token even when it authenticates with an API key;
+      # without this it dies before it ever reads the prompt:
+      #   "Could not fetch an OIDC token. Did you remember to add id-token: write?"
+      id-token: write
+      actions: read
+    outputs:
+      found: ${{ steps.pick.outputs.found }}
+      number: ${{ steps.pick.outputs.number }}
+      branch: ${{ steps.pick.outputs.branch }}
+      base: ${{ steps.pick.outputs.base }}
+      head: ${{ steps.gitstate.outputs.head }}
+      clean: ${{ steps.tripwire.outputs.clean }}
     steps:
       - name: find a conflicting PR
         id: pick
@@ -134,14 +144,32 @@ jobs:
         with:
           ref: ${{ steps.pick.outputs.branch }}
           fetch-depth: 0 # a rebase onto main needs the whole history; so does the DCO check
-          # NO credentials in the tree the agent gets a shell in — the push step
-          # below builds its own authenticated remote for one command and never
-          # persists it. (Same reasoning as pr-fix / bug-repro.)
+          # NO credentials in the tree the agent gets a shell in. The agent's
+          # commits leave this job as a bundle, and the push job pushes them
+          # from a clean clone. (Same reasoning as pr-fix.)
           persist-credentials: false
+
+      # What git would run in this checkout, fingerprinted before the agent
+      # gets a shell in it (and the branch tip the force-push will lease on).
+      - name: note the checkout's git hooks and config
+        id: gitstate
+        if: steps.pick.outputs.found == '1'
+        run: |
+          set -euo pipefail
+          # Every config entry from every scope, less the keys a commit, a
+          # checkout or a fetch sets on its own (none of them runs anything),
+          # then every file in the hooks directory that is not a sample.
+          gitstate() {
+            git config --list --show-scope --includes 2>/dev/null \
+              | grep -Ev '^[a-z]+[[:space:]]+(user\.(name|email)|branch\.[^=]+|remote\.[^.=]+\.(url|fetch)|http\.[^=]*extraheader)=' || true
+            find .git/hooks ! -type d ! -name '*.sample' 2>/dev/null | sort || true
+          }
+          echo "sum=$(gitstate | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: rebase onto main
         if: steps.pick.outputs.found == '1'
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@d1f58ad5e6f4d2b79547e63e37c2116064135896 # v1.0.277
         with:
           # A subscription token (`claude setup-token`), not a metered API key —
           # see ready-to-dev for the two ways a prepaid balance killed a loop. Only
@@ -201,28 +229,115 @@ jobs:
             Do NOT push, force-push, comment, label, or touch the PR — the next
             step holds the token and does all of that with your result.
 
-      - name: push the rebase or hand it back
-        if: steps.pick.outputs.found == '1'
+      # A tripwire, not the control: the push happens on another runner, from
+      # a clean clone, whatever this says. It fails the run, and the push job
+      # refuses to push, when what git would run here changed during the agent.
+      - name: the checkout's git hooks and config are as they were
+        id: tripwire
+        if: always() && steps.gitstate.outputs.sum != ''
         env:
-          GH_TOKEN: ${{ github.token }}
-          # The PAT enters here and nowhere else, a shell step after the agent's
-          # turn. A force-push with GITHUB_TOKEN lands but leaves CI dark; the
-          # PAT makes GitHub willing to re-run it (and re-arm auto-merge).
-          NUDGE_PAT: ${{ secrets.CI_NUDGE_PAT }}
-          REPO: ${{ github.repository }}
-          N: ${{ steps.pick.outputs.number }}
-          BRANCH: ${{ steps.pick.outputs.branch }}
+          BEFORE: ${{ steps.gitstate.outputs.sum }}
         run: |
           set -euo pipefail
-          verdict=$(head -c 64 rebase-verdict.txt 2>/dev/null | tr -d '[:space:]' || true)
-          report=$([ -s rebase-report.md ] && cat rebase-report.md || echo "_No report was produced — see the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})._")
+          gitstate() {
+            git config --list --show-scope --includes 2>/dev/null \
+              | grep -Ev '^[a-z]+[[:space:]]+(user\.(name|email)|branch\.[^=]+|remote\.[^.=]+\.(url|fetch)|http\.[^=]*extraheader)=' || true
+            find .git/hooks ! -type d ! -name '*.sample' 2>/dev/null | sort || true
+          }
+          if [ "$(gitstate | sha256sum | cut -d' ' -f1)" != "$BEFORE" ]; then
+            echo "::error::git hooks or git config in the checkout changed while the agent worked; nothing from this run will be pushed"
+            exit 1
+          fi
+          echo "clean=true" >> "$GITHUB_OUTPUT"
+
+      # The agent's commits leave this runner as a git bundle: objects and one
+      # ref, nothing else. No hook, config or file from this tree travels with
+      # them, and no git command runs here at all unless the tripwire passed.
+      - name: hand the commits, the verdict and the report to the push job
+        if: always() && steps.pick.outputs.found == '1'
+        env:
+          CLEAN: ${{ steps.tripwire.outputs.clean }}
+          BASE: ${{ steps.pick.outputs.base }}
+          OUT: ${{ runner.temp }}/agent-out
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT"
+          for f in rebase-verdict.txt rebase-report.md; do
+            if [ -f "$f" ]; then cp "$f" "$OUT/$f"; fi
+          done
+          [ "${CLEAN:-}" = true ] || exit 0
+          if [ "$(git rev-list --count "origin/$BASE..HEAD")" -gt 0 ]; then
+            git bundle create "$OUT/commits.bundle" HEAD --not "origin/$BASE"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.pick.outputs.found == '1'
+        with:
+          name: claude-rebase-agent-out
+          path: ${{ runner.temp }}/agent-out/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # The only job that can write the repository, on a fresh runner the agent
+  # never touched. It clones clean, takes the agent's commits from the bundle,
+  # checks the DCO, and force-pushes with a lease on the tip the agent started
+  # from. The token reaches git through the checkout's credential header,
+  # never in a URL or an argument.
+  push:
+    needs: rebase
+    if: needs.rebase.result == 'success' && needs.rebase.outputs.found == '1'
+    name: push the rebase or hand it back
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # force-push the rebased branch
+      pull-requests: write # mark draft, comment
+    steps:
+      - uses: actions/download-artifact@v8
+        continue-on-error: true # an agent job that died early uploaded nothing
+        with:
+          name: claude-rebase-agent-out
+          path: ${{ runner.temp }}/agent-out
+
+      # A force-push with GITHUB_TOKEN lands but leaves CI dark; CI_NUDGE_PAT
+      # makes GitHub willing to re-run it (and re-arm auto-merge). The PAT
+      # enters this job and no other.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.rebase.outputs.branch }}
+          fetch-depth: 0 # the bundle's prerequisites, and the DCO check, need history
+          token: ${{ secrets.CI_NUDGE_PAT || github.token }}
+
+      - name: push the rebase or hand it back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_PAT: ${{ secrets.CI_NUDGE_PAT != '' }}
+          CLEAN: ${{ needs.rebase.outputs.clean }}
+          REPO: ${{ github.repository }}
+          N: ${{ needs.rebase.outputs.number }}
+          BRANCH: ${{ needs.rebase.outputs.branch }}
+          BASE: ${{ needs.rebase.outputs.base }}
+          BEFORE: ${{ needs.rebase.outputs.head }}
+          OUT: ${{ runner.temp }}/agent-out
+        run: |
+          set -euo pipefail
+          verdict=$(head -c 64 "$OUT/rebase-verdict.txt" 2>/dev/null | tr -d '[:space:]' || true)
+          report=$([ -s "$OUT/rebase-report.md" ] && cat "$OUT/rebase-report.md" || echo "_No report was produced — see the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})._")
 
           case "$verdict" in
             rebased)
+              if [ "${CLEAN:-}" != true ] || [ ! -s "$OUT/commits.bundle" ]; then
+                echo "::error::no trusted commits from the agent job — not pushing"
+                gh pr comment "$N" -R "$REPO" --body "🤖 **rebase** — the run could not show that the git hooks and git config in its checkout were left as they were, so its commits were not trusted and nothing was pushed; the branch is untouched. See the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+                exit 1
+              fi
+              git bundle verify --quiet "$OUT/commits.bundle"
+              git fetch --quiet --no-tags "$OUT/commits.bundle" HEAD
+              new=$(git rev-parse FETCH_HEAD)
               # The DCO gate rejects the whole PR for one unsigned commit, so
               # never push what it would reject — every commit past the base
               # must still carry a Signed-off-by.
-              unsigned=$(git log "origin/${{ steps.pick.outputs.base }}..HEAD" --format='%H' | while read -r sha; do
+              unsigned=$(git log "origin/$BASE..$new" --format='%H' | while read -r sha; do
                 git log -1 "$sha" --format='%(trailers:key=Signed-off-by,valueonly)' | grep -q . || echo "$sha"
               done)
               if [ -n "$unsigned" ]; then
@@ -230,20 +345,14 @@ jobs:
                 gh pr comment "$N" -R "$REPO" --body "🤖 **rebase** — the rebase dropped a DCO sign-off, so nothing was pushed; the branch is untouched. See the [run log](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
                 exit 1
               fi
-              # --force-with-lease needs an EXPLICIT expected value here: the push
-              # goes to an inline authenticated URL, not `origin`, so git has no
-              # remote-tracking ref to lease against and a bare --force-with-lease
-              # dies with "! [rejected] (stale info)". Pin the lease to the branch's
-              # current remote tip, fetched fresh — a concurrent push still aborts
-              # safely (the lease won't match), which is the whole point.
-              git fetch --quiet origin "$BRANCH"
-              lease="$BRANCH:$(git rev-parse FETCH_HEAD)"
-              if [ -n "${NUDGE_PAT:-}" ]; then
-                git push --force-with-lease="$lease" "https://x-access-token:${NUDGE_PAT}@github.com/${REPO}.git" "HEAD:$BRANCH"
-                note="Rebased onto \`${{ steps.pick.outputs.base }}\` and force-pushed — CI is running again, and auto-merge re-arms when it goes green."
+              # The lease is the tip the agent started from: a push to the
+              # branch while the agent worked makes this one fail rather than
+              # overwrite it.
+              git push --force-with-lease="refs/heads/$BRANCH:$BEFORE" origin "$new:refs/heads/$BRANCH"
+              if [ "$HAS_PAT" = true ]; then
+                note="Rebased onto \`$BASE\` and force-pushed — CI is running again, and auto-merge re-arms when it goes green."
               else
-                git push --force-with-lease="$lease" "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:$BRANCH"
-                note="Rebased onto \`${{ steps.pick.outputs.base }}\` and force-pushed. ⚠️ This push used \`GITHUB_TOKEN\`, so **CI will not re-run on its own** — nudge it with \`gh pr close $N && gh pr reopen $N\`, or set a \`CI_NUDGE_PAT\` secret."
+                note="Rebased onto \`$BASE\` and force-pushed. ⚠️ This push used \`GITHUB_TOKEN\`, so **CI will not re-run on its own** — nudge it with \`gh pr close $N && gh pr reopen $N\`, or set a \`CI_NUDGE_PAT\` secret."
               fi
               # The push alone does not reliably re-enqueue a PR that already
               # had auto-merge armed from before the rebase — the auto-merge
@@ -261,7 +370,7 @@ jobs:
               # A draft is excluded from this loop and from auto-merge, so it
               # cannot spin — it waits for the human the conflict needs.
               gh pr ready "$N" -R "$REPO" --undo || true
-              printf '🤖 **rebase** — this branch conflicts with \`%s\` in a way I will not guess at, so I have marked it **draft** and left it untouched. A human decision is needed; once resolved, mark it ready for review again.\n\n%s\n' "${{ steps.pick.outputs.base }}" "$report" \
+              printf '🤖 **rebase** — this branch conflicts with \`%s\` in a way I will not guess at, so I have marked it **draft** and left it untouched. A human decision is needed; once resolved, mark it ready for review again.\n\n%s\n' "$BASE" "$report" \
                 | gh pr comment "$N" -R "$REPO" --body-file -
               ;;
             clean)

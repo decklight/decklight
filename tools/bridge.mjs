@@ -1,52 +1,90 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-// The bits every localhost bridge repeats. A file://-opened deck probes these
-// servers directly (origin "null"), so they answer wide-open CORS — but bind
-// 127.0.0.1 only, so "open" means "open to this machine". The tts bridge, the
-// lipsync bridge, and the edit live-reload server each carried their own copy.
+// The bits every localhost bridge repeats: who may call it, and how much of a
+// body it reads.
+//
+// Who may call a bridge (SPEC PRESENTING_VOICE): binding 127.0.0.1 keeps out
+// other machines, not the user's own browser, where any open tab can reach a
+// loopback port. So a bridge answers the deck server's proxy (`/deck/tts`,
+// `/deck/lipsync/`) and the user's own tools, and nothing else: every route
+// goes through the deck server's own gate (cli/serve.mjs `gateRequest`) and
+// asks for the run's session token (cli/session.mjs). A bridge grants no CORS
+// at all. The deck reaches it on its own origin, through that proxy, so there
+// is no cross-origin caller left to grant anything to.
+
+import { gateRequest } from '../cli/serve.mjs';
+import { takeSession, writeRunFile, removeRunFile } from '../cli/session.mjs';
+
+/** A JSON request to a bridge: a sentence and its voice, an engine's name. */
+export const JSON_MAX = 64 * 1024;
+/** A slide's narration as WAV: about 22 minutes of 16-bit mono at 24 kHz. */
+export const AUDIO_MAX = 64 * 1024 * 1024;
 
 /**
- * CORS headers for a bridge. `expose` is the comma-list of response headers the
- * player is allowed to read (cost estimates, cache flags); omit it when there
- * are none.
+ * The bridge's session: the one `decklight <deck>` handed it, or its own.
+ * `record(port)` writes it under the port it bound, readable by this user
+ * only, so the deck server of this run or a later one can reach the bridge;
+ * the file goes when the bridge exits.
  */
-export const corsHeaders = (expose = '') => ({
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-allow-headers': 'content-type',
-  ...(expose ? { 'access-control-expose-headers': expose } : {}),
-});
+export function bridgeSession(env = process.env) {
+  const session = takeSession(env);
+  return {
+    session,
+    record(port) {
+      writeRunFile(port, session, env);
+      process.once('exit', () => removeRunFile(port, env));
+    },
+  };
+}
 
 /**
- * Read a request body to a Buffer. Call it INSIDE the route's try: a client
+ * May this request reach a bridge route? The deck server's gate, with every
+ * path a route: the socket on this machine, `Host` naming this bridge, no
+ * cross-origin `Origin` (`null` included), and the session token, in the
+ * `x-decklight-token` header or, on a GET, `?t=`. Pure, and run before the
+ * body is read. Returns `{ ok: true, url }` or `{ ok: false, status, message }`.
+ */
+export function gateBridge(req, { port, session }) {
+  const gate = gateRequest(req, { port, session });
+  if (!gate.ok) return gate;
+  // the deck server's ping answers a page without the token; a bridge has no
+  // such route, and answers nothing without it
+  if (!gate.session) return { ok: false, status: 403, message: 'forbidden: this bridge answers the deck server and decklight\'s own tools, with the session token' };
+  return { ok: true, url: gate.url };
+}
+
+/** Write a gate's refusal: a status and a line, and no CORS grant. */
+export function refuse(res, gate) {
+  res.writeHead(gate.status, { 'content-type': 'text/plain; charset=utf-8' });
+  res.end(gate.message);
+}
+
+/**
+ * The whole request body, as bytes. Call it INSIDE the route's try: a client
  * abort mid-request rejects the stream, and unguarded that would crash the
  * whole bridge. Callers that want text `.toString()` the result.
- */
-/**
- * The whole request body, as bytes.
  *
- * `max` is opt-in, and which callers set it is the design. The lipsync bridge
- * receives a slide's WAV here and the TTS bridge a sentence; neither has a
- * size a cap could sensibly name. The phone remote in cli/edit.mjs does:
- * it is the one route reachable from OFF this machine under --remote, its
- * payloads are a few dozen bytes of "go to slide 7", and a body past 4 KB is
- * not a bigger request, it is someone probing. So that caller passes `max`,
- * and past it the socket is destroyed — no response, no 413 to time against,
- * exactly what present.mjs did with its own reader before this shared one
- * could — and the caller gets an error it can recognise and drop.
+ * `max` caps it, and every bridge route passes one (`JSON_MAX`, `AUDIO_MAX`).
+ * Past it the socket is destroyed: no response, no 413 to time against, and
+ * nothing more is buffered. A body that DECLARES a length past the cap is
+ * refused the same way before a byte of it is read. The caller gets an error
+ * it can recognise (`code: 'E2BIG'`) and drop.
  */
 export async function readBody(req, { max = Infinity } = {}) {
+  const tooBig = () => {
+    req.destroy();
+    const err = new Error(`request body past ${max} bytes`);
+    err.code = 'E2BIG';
+    return err;
+  };
+  const declared = Number(req.headers?.['content-length']);
+  if (Number.isFinite(declared) && declared > max) throw tooBig();
   const chunks = [];
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > max) {
-      req.destroy();
-      const err = new Error(`request body past ${max} bytes`);
-      err.code = 'E2BIG';
-      throw err;
-    }
+    if (size > max) throw tooBig();
     chunks.push(c);
   }
   return Buffer.concat(chunks);

@@ -16,6 +16,7 @@
 import { escapeHtml } from './escape.js';
 import { closeOnBackdrop } from './overlay.js';
 import { thinking } from './thinking.js';
+import { deckFetch } from './session.js';
 
 /** What to ask MediaRecorder for, best first: mp4 is what every tool reads; webm is Chrome's own. */
 export const TYPES = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
@@ -48,7 +49,7 @@ export function createFilmRecorder({
   root, bridge, debugLog = () => {}, onUse = () => {},
   seconds = 8, name = 'filmed',
   getUserMedia = (c) => navigator.mediaDevices.getUserMedia(c),
-  fetchFn = (...a) => fetch(...a),
+  fetchFn = (...a) => deckFetch(...a),
   createRecorder = (stream, opts) => new MediaRecorder(stream, opts),
   countdownMs = 700,
 }) {

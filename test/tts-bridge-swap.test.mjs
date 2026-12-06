@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { rmTemp, stop } from './helpers.mjs';
+import { rmTemp, stop, bridgeFetch as fetch, bridgeEnv } from './helpers.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,7 +34,7 @@ async function startBridge(t, { engine = 'chirp', env = {} } = {}) {
   const cache = mkdtempSync(path.join(tmpdir(), 'dl-swap-cache-'));
   t.after(() => rmTemp(cache));
   const child = spawn(process.execPath, [CLI, 'tts', '--port', '0', '--engine', engine], {
-    env: { ...process.env, GOOGLE_CLOUD_PROJECT: PROJECT, XDG_CACHE_HOME: cache, ...env },
+    env: { ...process.env, GOOGLE_CLOUD_PROJECT: PROJECT, XDG_CACHE_HOME: cache, DECKLIGHT_HOME: cache, ...bridgeEnv, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   t.after(() => stop(child));

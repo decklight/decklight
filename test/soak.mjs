@@ -64,6 +64,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { dumpDom } from './harness.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 import { findChrome } from '../tools/chrome.mjs';
 // The reviewer's anchor, computed the way the BROWSER computes it. Deliberately
 // the repo's own function against the INSTALLED cli: if the two ever disagree

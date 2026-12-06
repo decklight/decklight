@@ -20,6 +20,7 @@
 
 import { closeOnBackdrop } from './overlay.js';
 import { createEditCommit } from './edit-commit.js';
+import { deckFetch } from './session.js';
 
 /** The corners a logo can sit in (DECK_ANATOMY). */
 export const LOGO_CORNERS = [['bottom-left', 'bottom left'], ['top-left', 'top left'], ['top-right', 'top right'], ['bottom-right', 'bottom right']];
@@ -87,7 +88,7 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
 
   const base = () => editmode()?.base?.() ?? '';
   async function upload(file) {
-    const res = await fetch(base() + '/deck/edit/asset', { method: 'POST', headers: { 'content-type': file.type, 'x-decklight-name': file.name }, body: file });
+    const res = await deckFetch(base() + '/deck/edit/asset', { method: 'POST', headers: { 'content-type': file.type, 'x-decklight-name': file.name }, body: file });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.error || String(res.status));
     return j.src;
@@ -109,7 +110,7 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
     closeOnBackdrop(el, close);
     root.appendChild(el);
     try {
-      const res = await fetch(base() + '/deck/edit/config');
+      const res = await deckFetch(base() + '/deck/edit/config');
       const j = await res.json();
       if (!res.ok || j.ok === false) throw new Error(j.error || String(res.status));
       if (!el) return;

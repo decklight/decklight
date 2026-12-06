@@ -26,6 +26,7 @@
 
 import { escapeHtml } from './escape.js';
 import { closeOnBackdrop, selectInList } from './overlay.js';
+import { deckFetch } from './session.js';
 
 const KINDS = [['design-system', 'design system', 'design systems'], ['theme', 'theme', 'themes'], ['font', 'font', 'fonts']];
 
@@ -142,7 +143,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
   const card = () => el?.querySelector('.narr-card');
 
   async function call(method, path, body) {
-    const r = await fetch(`${base()}${path}`, method === 'GET' ? {} : {
+    const r = await deckFetch(`${base()}${path}`, method === 'GET' ? {} : {
       method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}),
     });
     const j = await r.json().catch(() => ({}));

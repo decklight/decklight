@@ -55,6 +55,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # A third-party action is named by commit, never by tag or branch: a tag
+      # moves when its owner moves it, a commit does not. GitHub's own
+      # `actions/*` and local `./` actions keep their major tag. Dependabot
+      # (.github/dependabot.yml) keeps the pins current.
+      - name: third-party actions are pinned to a commit
+        run: |
+          bad=$(grep -nE '^[[:space:]-]*uses:[[:space:]]' .github/workflows/*.yml \
+            | grep -vE 'uses:[[:space:]]+(actions/|\./|docker://)' \
+            | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::pin these to a full commit SHA, with the version in a trailing comment:"
+            echo "$bad"
+            exit 1
+          fi
+
       - uses: actions/setup-node@v6
         with:
           node-version: 20 # the floor in package.json engines — test what we promise
@@ -65,7 +80,7 @@ jobs:
 
       # the render harnesses drive a real headless browser; without one they exit
       # 1 rather than pretending to pass
-      - uses: browser-actions/setup-chrome@v2
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         id: chrome
         with:
           chrome-version: stable
@@ -92,7 +107,7 @@ jobs:
 
       - run: npm ci --omit=optional
 
-      - uses: browser-actions/setup-chrome@v2
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         id: chrome
         with:
           chrome-version: stable
@@ -306,7 +321,7 @@ jobs:
 
       - run: npm ci --omit=optional
 
-      - uses: browser-actions/setup-chrome@v2
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
         id: chrome
         with:
           chrome-version: stable

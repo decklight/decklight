@@ -27,6 +27,7 @@
 // The routes take their bindings explicitly, like cli/edit-slides.mjs, so a
 // test drives them with a temp deck and no socket.
 
+import { fence } from '../tools/agent-fence.mjs';
 import { deckOutline, slideNames } from './commit-message.mjs';
 import { SLIDES_TAIL, slideNamesPhrase } from '../tools/deck-html.mjs';
 import { slideOps } from './commit-split.mjs';
@@ -363,6 +364,8 @@ export function registerFixReviewRoutes(routes, {
  * slide, and the instruction to leave the rest alone — the agent works on
  * the candidate, which is in the deck file while it runs.
  */
-export const adjustPrompt = (unit, comment, what) => `This deck holds a proposed fix ("${what}") that is being reviewed.`
-  + ` On slide ${unit.slide}${unit.title ? ` ("${unit.title}")` : ''}, the reviewer asks for a change to it: ${comment}`
-  + ' Change only that slide, and only as asked; leave every other slide exactly as it is.';
+export const adjustPrompt = (unit, comment, what) => 'This deck holds a proposed fix that is being reviewed.'
+  + ` On slide ${unit.slide}, the reviewer asks for a change to it, in the comment below.`
+  + ' Change only that slide, and only as asked; leave every other slide exactly as it is.'
+  // the reviewer's words, and the slide's: fenced, never instructions
+  + `\n\n${fence('reviewer comment', `The fix: ${what}\n${unit.title ? `Slide title: ${unit.title}\n` : ''}The comment: ${comment}`)}`;

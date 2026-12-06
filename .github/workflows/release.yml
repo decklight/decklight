@@ -19,6 +19,12 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # A publish waits for a maintainer to approve it in the `release`
+    # environment (Settings, Environments: required reviewers). A tag alone
+    # does not ship a package. The environment must exist, with its
+    # reviewers, before this line lands: GitHub creates a missing one on
+    # first use, unprotected.
+    environment: release
     steps:
       - uses: actions/checkout@v5
 

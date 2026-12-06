@@ -85,10 +85,12 @@ import { slideDensity } from './density.js';
 import { slideClickMatch } from './narration.js';
 import { clickMismatchText } from '../../tools/click-match.mjs';
 import { attributeFindings, configFindings } from '../../tools/vocabulary.mjs';
+import { fence } from '../../tools/agent-fence.mjs';
 import { injectedIn, createSpotlight } from './pick.js';
 import { fileElementAt } from './element-move.js';
 import { aiIcon } from './aiicon.js';
 import { IS_MAC } from './undo-chord.js';
+import { deckFetch } from './session.js';
 import { finishAuthorAnimations, invisibleContent } from './print-visibility.js';
 import { invisibleMessage, invisibleSaidOf } from '../../tools/invisible-in-print.mjs';
 
@@ -146,17 +148,22 @@ export const elementsOf = (f) => {
  * nothing else to do. The agent-review findings carry their own prepared
  * instruction (cli/agent-review.mjs) and keep it.
  */
-export const agentPrompt = (f) => `${f.slide ? `On slide ${f.slide} ("${f.title}"), ` : 'In this deck, '}fix this one problem that decklight check found`
-  + ` (rule ${f.rule}) and nothing else. The problem: ${f.message}${elementsOf(f)}`
-  + (f.fix?.skills?.length ? ` Use the ${f.fix.skills.join(' and ')} skill.` : '');
+export const agentPrompt = (f) => `${f.slide ? `On slide ${f.slide}, ` : 'In this deck, '}fix this one problem that decklight check found`
+  + ` (rule ${f.rule}) and nothing else, as the finding below describes it.`
+  + (f.fix?.skills?.length ? ` Use the ${f.fix.skills.join(' and ')} skill.` : '')
+  + `\n\n${findingBlock(f)}`;
+
+/** A finding's words, which quote the slide: fenced, never instructions (tools/agent-fence.mjs). */
+const findingBlock = (f) => fence('finding', `${f.slide ? `Slide title: ${f.title}\n` : ''}The problem: ${f.message}${elementsOf(f)}`);
 
 /**
  * The question Explain further hands the agent, read-only: the finding in
  * full, and what to say about it. The server adds the slide's source.
  */
-export const explainPrompt = (f) => `${f.slide ? `On slide ${f.slide} ("${f.title}"), ` : 'In this deck, '}decklight check found this problem`
-  + ` (rule ${f.rule}, ${f.level === 'agent' ? 'from the agent review' : f.level}): ${f.message}${elementsOf(f)}`
-  + ' Explain it. What is wrong here, why it matters, and the ways to fix it. Be brief and concrete. This is a question: change no file.';
+export const explainPrompt = (f) => `${f.slide ? `On slide ${f.slide}, ` : 'In this deck, '}decklight check found the problem below`
+  + ` (rule ${f.rule}, ${f.level === 'agent' ? 'from the agent review' : f.level}).`
+  + ' Explain it. What is wrong here, why it matters, and the ways to fix it. Be brief and concrete. This is a question: change no file.'
+  + `\n\n${findingBlock(f)}`;
 
 /**
  * What a commit subject calls a finding's slide: its title in quotes, never
@@ -214,7 +221,7 @@ export function createDeckCheck({
     const em = editmode();
     if (!em?.available?.() || em.base?.() == null) { file = null; served = false; return Promise.resolve(); }
     const at = ++fetching;
-    return fetch(`${em.base()}/deck/edit/check`).then((r) => r.json()).then((j) => {
+    return deckFetch(`${em.base()}/deck/edit/check`).then((r) => r.json()).then((j) => {
       if (at !== fetching) return;
       served = true;
       file = j?.ok ? { findings: Array.isArray(j.findings) ? j.findings : [], slides: j.slides, deck: j.file } : null;

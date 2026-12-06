@@ -67,6 +67,7 @@ import {
 // What Add and the New slide kinds put in: the server's own closed set
 import { insertStarter, insertBlock, insertSlideOfKind, SLIDE_KINDS } from '../tools/starters.mjs';
 import { escapeHtml } from '../tools/escape.mjs';
+import { svgNotAPicture } from './svg-picture.mjs';
 
 /**
  * Is `src` a path this deck can carry? Relative, and only relative.
@@ -1149,14 +1150,15 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    * one, then the stream itself — because a limit that buffers 2 GB before
    * announcing it is a limit that costs more than it saves.
    *
-   * SVG is accepted and NOTHING is stripped from it. A saved file is the
+   * SVG is accepted as a picture, and NOTHING is stripped from it. A saved file is the
    * author's bytes, and an editor that silently rewrote them would be lying
    * about what is on the slide; if that SVG is ever inlined into the deck,
    * `decklight --no-trust --audit` names its scripts like any other block, which
    * is the mechanism that exists for this (SPEC PRESENTING, the ingredients
-   * label). What is refused is an SVG that arrives with a script already in
-   * it — that is not an author's picture, and saving it would be putting a
-   * payload one `<object>` away from the deck under the author's own hand.
+   * label). What is refused is an SVG that arrives able to run anything (a
+   * script, a handler, a script URL, a foreignObject: `svgNotAPicture`): that
+   * is not an author's picture. The server sends every SVG with a no-script
+   * policy as well (svg-picture.mjs), for the URL opened on its own.
    */
   async function assetRoute({ req, json }) {
     const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
@@ -1176,9 +1178,9 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
     }
     if (!size) return json(400, { ok: false, error: 'no image in the request body' });
     const buf = Buffer.concat(chunks);
-    // latin1, not utf8: the needle is ASCII, and decoding byte-for-byte cannot
-    // turn a stray sequence into a replacement character that hides it.
-    if (ext === 'svg' && /<script/i.test(buf.toString('latin1'))) {
+    // latin1, not utf8: every needle is ASCII, and decoding byte-for-byte
+    // cannot turn a stray sequence into a replacement character that hides it.
+    if (ext === 'svg' && svgNotAPicture(buf.toString('latin1'))) {
       return json(400, { ok: false, error: 'an SVG with a script is not an image' });
     }
 

@@ -20,6 +20,8 @@ import {
 } from '../cli/design-system-refs.mjs';
 import { createHistory, describeReload, reportText } from '../cli/edit.mjs';
 import { placedSkill, skillPlaceAnswer } from '../cli/skills.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(here, '../cli/decklight.mjs');

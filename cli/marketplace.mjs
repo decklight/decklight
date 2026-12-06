@@ -496,7 +496,7 @@ const ENTRY_SHAPES = {
   // An agent entry is a DESCRIPTOR (SPEC AGENT_UNITS): the binary you already
   // installed, and the argv of its headless mode. Deliberately not code — the
   // three shapes the built-in roster already covers (`-p …`, `exec
-  // --full-auto …`, `run -t …`) are a small closed vocabulary a template
+  // --sandbox workspace-write …`, `run -t …`) are a small closed vocabulary a template
   // expresses completely, so teaching decklight a new agent never means
   // downloading and running someone's module (which is why `agent` is in
   // REFERENCE_ONLY below and carries no `sha256`).

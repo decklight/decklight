@@ -22,6 +22,7 @@
 import { imageFiles } from './authoring.js';
 import { innerPath } from './editbar.js';
 import { pastedWords } from './list-edit.js';
+import { deckFetch } from './session.js';
 
 /** The comment a copied element starts with in the clipboard's html: no new attribute, and a paste knows it is ours. */
 export const ELEMENT_MARK = '<!--decklight:element-->';
@@ -40,7 +41,42 @@ export function ownClip(html) {
   const rest = String(html).slice(m.index + m[0].length)
     .replace(/<!--\s*EndFragment\s*-->[\s\S]*$/i, '')
     .replace(/<\/body>\s*<\/html>\s*$/i, '');
-  return { mark: m[1], html: rest.trim() };
+  return { mark: m[1], html: cleanClip(rest.trim()) };
+}
+
+// What a paste never sends (PRESENTING_EDITING, the clipboard). The server
+// rebuilds every paste from its allowlist whatever arrives (cli/paste.mjs),
+// and that is the check that counts; this one keeps markup that would run
+// from ever leaving the page.
+const CLIP_DROPPED = 'script, style, iframe, frame, frameset, object, embed, applet, param, base, link, meta, form, input, select, textarea, noscript, template, xmp, plaintext, noembed, noframes';
+const CLIP_URL_ATTR = /^(?:href|src|srcset|action|formaction|data|poster|background|cite|longdesc|usemap|codebase|ping|icon|manifest|archive|classid|lowsrc|dynsrc|profile)$|[-:](?:href|src|url|image|video|poster|background|iframe)$/;
+const clipAttrRuns = (name, value) => {
+  const n = name.toLowerCase();
+  const v = String(value ?? '').replace(/[\u0000-\u0020]/g, '').toLowerCase();
+  if (n.startsWith('on') || n === 'srcdoc') return true;
+  if (n === 'style') return /url\(["']?(?:javascript|vbscript):|expression\(|-moz-binding|behavior:/.test(v);
+  if (/^(?:javascript|vbscript|livescript):/.test(v)) return true;
+  if (/^(?:values|to|from|by)$/.test(n) && /(?:javascript|vbscript|livescript):|(?:^|;)data:/.test(v)) return true;
+  return CLIP_URL_ATTR.test(n) && v.startsWith('data:') && !/^data:(?:image\/(?!svg)|video\/|audio\/|font\/)/.test(v);
+};
+
+/**
+ * A clip's markup with what would run taken out, read by the browser's own
+ * parser into an inert `<template>`: the same string when nothing had to go
+ * (so a copy pastes byte for byte), the cleaned markup otherwise.
+ */
+export function cleanClip(html) {
+  if (typeof document === 'undefined' || !html) return html;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  let changed = false;
+  for (const el of [...tpl.content.querySelectorAll(CLIP_DROPPED)]) { el.remove(); changed = true; }
+  for (const el of tpl.content.querySelectorAll('*')) {
+    for (const a of [...el.attributes]) {
+      if (clipAttrRuns(a.name, a.value)) { el.removeAttribute(a.name); changed = true; }
+    }
+  }
+  return changed ? tpl.innerHTML : html;
 }
 
 /**
@@ -127,7 +163,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
       try {
         const parts = await Promise.all(shapes.map(async (x) => {
           const q = new URLSearchParams({ slide: String(x.slide), index: String(x.index), path: (innerPath(x) ?? []).join('.'), tag: x.node.tagName.toLowerCase() });
-          const res = await fetch(`${editmode.base?.() ?? ''}/deck/edit/element/source?${q}`);
+          const res = await deckFetch(`${editmode.base?.() ?? ''}/deck/edit/element/source?${q}`);
           const j = await res.json().catch(() => ({}));
           if (!res.ok || typeof j.html !== 'string') throw new Error('no source');
           return j.html;
@@ -143,7 +179,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
       held = mine;
       try {
         const parts = await Promise.all(many.map(async (x) => {
-          const res = await fetch(`${editmode.base?.() ?? ''}/deck/edit/element/source?slide=${x.slide}&index=${x.index}`);
+          const res = await deckFetch(`${editmode.base?.() ?? ''}/deck/edit/element/source?slide=${x.slide}&index=${x.index}`);
           const j = await res.json().catch(() => ({}));
           if (!res.ok || typeof j.html !== 'string') throw new Error('no source');
           return j.html;
@@ -158,7 +194,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
     held = mine;
     try {
       const q = new URLSearchParams({ slide: String(t.slide), index: String(t.index), ...(path?.length ? { path: path.join('.'), tag } : {}) });
-      const res = await fetch(`${editmode.base?.() ?? ''}/deck/edit/element/source?${q}`);
+      const res = await deckFetch(`${editmode.base?.() ?? ''}/deck/edit/element/source?${q}`);
       const j = await res.json().catch(() => ({}));
       if (held === mine && res.ok && typeof j.html === 'string') mine.html = j.html;
     } catch { /* the copy says it is not ready */ }
@@ -175,7 +211,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
     const mine = { slide: n, html: null };
     slideHeld = mine;
     try {
-      const res = await fetch(`${editmode.base?.() ?? ''}/deck/edit/slide/source?slide=${n}`);
+      const res = await deckFetch(`${editmode.base?.() ?? ''}/deck/edit/slide/source?slide=${n}`);
       const j = await res.json().catch(() => ({}));
       if (slideHeld === mine && res.ok && typeof j.html === 'string') mine.html = j.html;
     } catch { /* the copy says it is not ready */ }
@@ -317,6 +353,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
   return {
     classify: classifyClipboard,
     copy: () => run('copy'), cut: () => run('cut'), paste: pasteFromMenu,
+    clean: cleanClip,
     /** Copy slide `n` (Slide ▸ Copy slide): its source read already when the menu opened. */
     copySlide: (n) => { wantSlide = n; if (!run('copy')) { wantSlide = null; toast('the browser keeps the clipboard from a menu: choose the slide in the overview and press ⌘C', 3600); } },
     holdSlide,

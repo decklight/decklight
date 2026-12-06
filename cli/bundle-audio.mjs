@@ -60,11 +60,14 @@ export const sizeLabel = (n) => (n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `
  * With `mod` (`bundle --module`, cli/bundle-module.mjs) only that chapter's
  * files are found, each under the slide number it has in the chapter.
  */
-export function narrationAudio(html, deckDir, mod = null) {
+export function narrationAudio(html, deckDir, mod = null, inside = null) {
   const found = new Map();
   const where = new Map();
+  // `inside` (cli/bundle-contain.mjs) refuses a file outside the deck's folder:
+  // it throws, naming the reference, before anything is read
   const add = (key, abs) => {
     if (found.has(key) || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) return;
+    if (inside) abs = inside('the narration audio', path.relative(deckDir, abs) || abs);
     found.set(key, abs);
     const folder = path.posix.dirname(key);
     where.set(folder, (where.get(folder) ?? 0) + 1);
@@ -83,6 +86,7 @@ export function narrationAudio(html, deckDir, mod = null) {
   // `manifest: '…'` in a boot call, `"manifest": "…"` in a configuration block
   for (const rel of new Set([...html.matchAll(/\bmanifest["']?\s*:\s*['"]([^'"]+)['"]/g)].map((m) => m[1]))) {
     const abs = path.resolve(deckDir, rel);
+    if (inside && fs.existsSync(abs)) inside('the narration manifest', rel);
     let data = null;
     try { data = JSON.parse(fs.readFileSync(abs, 'utf8')); } catch { continue; }
     const clean = rel.replace(/[?#].*$/, '');

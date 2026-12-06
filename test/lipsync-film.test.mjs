@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { lipsyncMain } from '../tools/lipsync-server.mjs';
-import { winShellSkip as winSkip, rmTemp } from './helpers.mjs';
+import { winShellSkip as winSkip, rmTemp, bridgeFetch as fetch, BRIDGE_TOKEN } from './helpers.mjs';
 
 let ffmpeg = false;
 try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); execFileSync('ffprobe', ['-version'], { stdio: 'ignore' }); ffmpeg = true; } catch { /* skip */ }
@@ -39,6 +39,9 @@ echo "[\${out#,}]"
   film = path.join(dir, 'take.webm');
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=30:duration=3',
     '-c:v', 'libvpx', '-b:v', '500k', film]);
+  // the run's session, as `decklight <deck>` hands it over (tools/bridge.mjs)
+  process.env.DECKLIGHT_SESSION = BRIDGE_TOKEN;
+  process.env.DECKLIGHT_HOME = path.join(dir, 'home');
   server = await lipsyncMain(['--port', '0', '--rhubarb', path.join(dir, 'no-rhubarb'), '--cache-dir', path.join(dir, 'cache'),
     '--wav2lip-dir', w2l, '--wav2lip-ckpt', path.join(w2l, 'ckpt.pth'), '--python', python]);
   await new Promise((r) => server.on('listening', r));

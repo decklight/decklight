@@ -17,6 +17,7 @@ import {
   loadEditorChoice, saveEditorChoice, editorConfigPath, checkChoice,
 } from '../cli/code-editor.mjs';
 import { tmp } from './helpers.mjs';
+import { configMain } from '../cli/config.mjs';
 
 const DECK = `<!doctype html>
 <html><body>
@@ -290,20 +291,42 @@ test('POST /deck/edit/editor and /open answer this server\'s own page only', asy
   assert.equal(spawned.length, 0);
 });
 
-test('POST /deck/edit/editor: refuses what this machine cannot run, keeps a template, forgets on null', async (t) => {
+test('POST /deck/edit/editor: refuses what this machine cannot run, and forgets on null', async (t) => {
   const { routes, env } = harness(t, { env: { EDITOR: 'vim' } });
   const missing = await call(routes, 'POST /deck/edit/editor', { body: { editor: 'zed' } });
   assert.deepEqual([missing.code, missing.body.error], [400, 'Zed is not on this machine']);
   const vim = await call(routes, 'POST /deck/edit/editor', { body: { editor: 'env' } });
   assert.equal(vim.code, 400);
   assert.match(vim.body.error, /vim runs in a terminal/);
-  assert.equal((await call(routes, 'POST /deck/edit/editor', { body: { editor: 'custom', template: 'x' } })).code, 400);
-  const own = await call(routes, 'POST /deck/edit/editor', { body: { editor: 'custom', template: 'code -g {file}:{line}' } });
-  assert.deepEqual([own.code, own.body.chosen.editor, own.body.chosen.label], [200, 'custom', 'your command (code)']);
-  const state = await call(routes, 'GET /deck/edit/editor', { req: { headers: {} } });
-  assert.equal(state.body.chosen.template, 'code -g {file}:{line}');
+  await call(routes, 'POST /deck/edit/editor', { body: { editor: 'vscode' } });
   await call(routes, 'POST /deck/edit/editor', { body: { editor: null } });
   assert.equal(loadEditorChoice(env), null);
+});
+
+test('POST /deck/edit/editor: a command of your own is never set by a request, even from the page itself', async (t) => {
+  // a command names a program, so it is set where decklight runs (decklight
+  // config editor); the page chooses among the editors this machine has
+  const { routes, env, spawned, deck } = harness(t);
+  for (const body of [{ editor: 'custom', template: 'code -g {file}:{line}' }, { editor: 'custom' }, { editor: 'vscode', template: 'x {file}' }]) {
+    const r = await call(routes, 'POST /deck/edit/editor', { body });
+    assert.equal(r.code, 403, JSON.stringify(body));
+    assert.match(r.body.error, /decklight config editor/);
+  }
+  assert.equal(loadEditorChoice(env), null, 'nothing was saved');
+  // the chooser still lists the detected editors, and a command of your own only as not offered here
+  const state = await call(routes, 'GET /deck/edit/editor', { req: { headers: {} } });
+  const custom = state.body.editors.find((e) => e.id === 'custom');
+  assert.ok(state.body.editors.some((e) => e.id === 'vscode'));
+  assert.match(custom.blocked, /decklight config editor/);
+  // one set at the terminal is the saved choice, and opens the deck at the line
+  const said = [];
+  assert.equal(await configMain(['editor', 'code -g {file}:{line}:{column}'], { env, log: (l) => said.push(l), err: (l) => said.push(l) }), 0, said.join('\n'));
+  assert.deepEqual(loadEditorChoice(env), { editor: 'custom', template: 'code -g {file}:{line}:{column}' });
+  const r = await call(routes, 'POST /deck/edit/open', { body: { slide: 2 } });
+  assert.deepEqual([r.code, r.body.line], [200, 11]);
+  assert.deepEqual(spawned.at(-1).args, ['-g', `${deck}:11:5`]);
+  // and the terminal refuses what the page would: a command with no {file}
+  assert.equal(await configMain(['editor', 'code -g'], { env, log: () => {}, err: () => {} }), 1);
 });
 
 test('POST /deck/edit/open: an editor that is gone, or does not start, is a 422 the page can say', async (t) => {

@@ -40,6 +40,7 @@ import { pathFrom } from './colorpicker.js';
 import { imageFiles } from './authoring.js';
 import { createEditCommit } from './edit-commit.js';
 import { createResizeHandles, CORNERS, contentWidth, dragWidth as dragAny } from './resize-handles.js';
+import { deckFetch } from './session.js';
 
 /** Picture ▸ Fit: the whole picture, or a frame of one of four shapes that it fills (cli/edit.mjs PICTURE_VALUES). */
 const FITS = [['', 'Whole picture'], ['16 / 9', 'Fill a 16:9 frame'], ['4 / 3', 'Fill a 4:3 frame'], ['3 / 2', 'Fill a 3:2 frame'], ['1 / 1', 'Fill a square frame']];
@@ -106,7 +107,7 @@ export function createPictures({
   /** A picture file to the deck's assets/, through the drop's own route: its path beside the deck. */
   async function upload(file) {
     if (!imageFiles([file]).length) throw new Error('that is not a picture: PNG, JPEG, GIF, WebP, SVG or AVIF');
-    const res = await fetch(base() + '/deck/edit/asset', {
+    const res = await deckFetch(base() + '/deck/edit/asset', {
       method: 'POST', headers: { 'content-type': file.type, 'x-decklight-name': file.name }, body: file,
     });
     const j = await res.json().catch(() => ({}));

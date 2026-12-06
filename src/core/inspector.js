@@ -48,6 +48,7 @@ import {
   parseColor, contrastRatio, aaFloor, hex, tokenFor, stageBox, shareOf,
   fontLine, clock, effectiveBackground,
 } from './inspect-facts.js';
+import { deckFetch } from './session.js';
 
 /**
  * The theme's own colour tokens (themes/*.css), tried first when naming a
@@ -876,7 +877,7 @@ export function createInspector({
     const em = editmode();
     if (fileFacts.slide !== n && em?.available?.()) {
       fileFacts = { slide: n, data: null };
-      fetch(`${em.base()}/deck/edit/inspect?slide=${n}`)
+      deckFetch(`${em.base()}/deck/edit/inspect?slide=${n}`)
         .then((r) => r.json())
         .then((j) => {
           if (fileFacts.slide !== n || !j?.ok) return;

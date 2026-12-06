@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { rmTemp, stop } from './helpers.mjs';
 import { spawn } from 'node:child_process';
 import { parseDeckSource, cloneDeck, findDeck, deckFromUrl } from '../cli/clone-deck.mjs';
+// a request under /deck/ carries the session token, as the deck's own page does
+import { sessionFetch as fetch } from './helpers.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(here, '../cli/decklight.mjs');

@@ -12,6 +12,8 @@
 // Pure and location-injected so it is node-testable (the parseBackground
 // idiom); the engine passes the real `location`.
 
+import { deckFetch } from './session.js';
+
 const CMD = 'npx decklight';
 
 /**
@@ -223,7 +225,7 @@ export function stalledMessage(ms = FETCH_TIMEOUT_MS) {
  * other failure, and any answer, passes through untouched. A caller's own
  * `signal` in `init` still wins — it is honored alongside the timer.
  */
-export function boundedFetch(url, init = {}, { ms = FETCH_TIMEOUT_MS, fetchFn = fetch } = {}) {
+export function boundedFetch(url, init = {}, { ms = FETCH_TIMEOUT_MS, fetchFn = deckFetch } = {}) {
   const ctl = new AbortController();
   let stalled = false;
   const timer = setTimeout(() => { stalled = true; ctl.abort(); }, ms);

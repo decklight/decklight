@@ -37,6 +37,7 @@ import {
 import { UNDO_CHORD } from './undo-chord.js';
 import { TONES, cutNote } from '../../tools/tone-cue.mjs';
 import { clickMismatch, clickCounts, clickCountsShort, clickCause } from '../../tools/click-match.mjs';
+import { deckFetch } from './session.js';
 
 /**
  * Should the "this deck has a voice-over" pill show on this load?
@@ -700,8 +701,10 @@ export function createNarration({
   // Same origin by convention (#520): a deck never spells a port. Served by
   // `open`, `/deck/tts` (and the sibling routes derived below) is proxied to the
   // voice bridge author started; opened from disk there is no origin to speak
-  // of, and the bridge's own default port is the one thing left to assume.
-  // `narration.liveUrl` in the config still overrides both.
+  // of, and the bridge's own default port is the one thing left to assume. A
+  // bridge answers no page directly (SPEC PRESENTING_VOICE), so from disk the
+  // probe finds none and the deck plays its recorded tracks or the browser's
+  // own voice. `narration.liveUrl` in the config still overrides both.
   const LIVE_URL = config.narration?.liveUrl
     ?? (/^https?:$/.test(location.protocol) ? `${location.origin}/deck/tts` : 'http://127.0.0.1:8787/tts');
   // keep in sync with tools/gemini-tts.mjs GEMINI_VOICES
@@ -739,7 +742,7 @@ export function createNarration({
     if (voice) query.set('voice', voice);
     if (voiceId) query.set('voiceId', voiceId);
     if (roster) query.set('roster', '1');
-    const r = await fetch(forEngine(`${TTS}/voice?${query}`, engine));
+    const r = await deckFetch(forEngine(`${TTS}/voice?${query}`, engine));
     const answer = await r.json().catch(() => null);
     if (!r.ok || !answer) throw new Error(answer?.error ?? 'the voice bridge could not identify the voice');
     return answer;
@@ -812,11 +815,11 @@ export function createNarration({
     // a voice saved on the browser's engine is not one to ask a bridge for
     const want = narrSet?.live && liveCfg.engine !== BROWSER_ENGINE ? liveCfg.engine : null;
     try {
-      const r = await fetch(forEngine(PING_URL, want));
+      const r = await deckFetch(forEngine(PING_URL, want));
       if (r.ok) return await r.json();
       if (!want || r.status !== 409) return null;
       const j = await r.json().catch(() => ({}));
-      const plain = await fetch(PING_URL).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+      const plain = await deckFetch(PING_URL).then((x) => (x.ok ? x.json() : null)).catch(() => null);
       if (plain) toast(`${want}: ${j.why ?? j.error ?? 'unavailable'} — speaking with ${plain.engine}`, 4000);
       return plain;
     } catch { return null; } // no bridge — the picker still works, V just warns
@@ -1022,7 +1025,7 @@ export function createNarration({
           const { res, blob } = await withTimeout((async () => {
             let res;
             try {
-              res = await fetch(LIVE_URL, {
+              res = await deckFetch(LIVE_URL, {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ text, voice: request.voice, style: request.style,
@@ -1587,7 +1590,7 @@ export function createNarration({
     if (!manifests.has(url)) {
       const inline = bundledManifest(url);
       manifests.set(url, inline ? Promise.resolve(inline)
-        : fetch(url)
+        : deckFetch(url)
           .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
           // a bucket hiccup must not be cached forever — evict, so V retries
           .catch((e) => { manifests.delete(url); throw e; }));
@@ -2537,7 +2540,7 @@ export function createNarration({
     if (!cache.has(key)) {
       const p = (async () => {
         const t0 = Date.now();
-        const res = await fetch(LIVE_URL, {
+        const res = await deckFetch(LIVE_URL, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ text, voice, style, ...(engine ? { engine } : {}) }),
@@ -2627,7 +2630,7 @@ export function createNarration({
     libArmed = null;
     toast(`adding “${v.name}” to your ElevenLabs voices…`, 2400);
     try {
-      const r = await fetch(LIBRARY_URL + '/add', {
+      const r = await deckFetch(LIBRARY_URL + '/add', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ engine: liveEngine, owner: v.owner, id: v.id, name: v.name }),
       });
@@ -2874,7 +2877,7 @@ export function createNarration({
     if (base == null) return;
     let j = null;
     try {
-      const r = await fetch(`${base}/deck/edit/narration/lipsync?dir=${encodeURIComponent(dir)}`, { method: 'POST' });
+      const r = await deckFetch(`${base}/deck/edit/narration/lipsync?dir=${encodeURIComponent(dir)}`, { method: 'POST' });
       j = await r.json();
     } catch { /* server gone: the export remakes what is missing */ }
     if (!j) return;
@@ -2948,7 +2951,7 @@ export function createNarration({
     choice.error = null;
     renderNarr('trackvoice');
     try {
-      const r = await fetch(`${base}/deck/edit/narration/record?slide=1&kind=voice&dir=${encodeURIComponent(dirKey(t.dir))}`, {
+      const r = await deckFetch(`${base}/deck/edit/narration/record?slide=1&kind=voice&dir=${encodeURIComponent(dirKey(t.dir))}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ engine: k.engine, voice: picked.name, voiceId: picked.id }),
@@ -3110,7 +3113,7 @@ export function createNarration({
   async function saveFootage(dir, changes) {
     const base = editBase();
     if (base == null) throw new Error('Open the deck in write mode to change the recording.');
-    const response = await fetch(base + '/deck/edit/narration/face-key', {
+    const response = await deckFetch(base + '/deck/edit/narration/face-key', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ dir: dirKey(dir), ...changes }),
     });
@@ -3147,7 +3150,7 @@ export function createNarration({
           return;
         }
       }
-      const r = await fetch(base + path, {
+      const r = await deckFetch(base + path, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
       });
       if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.status);
@@ -3216,7 +3219,7 @@ export function createNarration({
     narrSel = 1;
     renderNarr('card');
     try {
-      const r = await fetch(`${base}/deck/edit/narration/delete`, {
+      const r = await deckFetch(`${base}/deck/edit/narration/delete`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ dir: dirKey(t.dir), dry: true }),
       });
@@ -3236,7 +3239,7 @@ export function createNarration({
     try {
       // the voice stops before its files go; it is un-chosen only once they have
       if (t === narrSet && (narrating || narrPaused)) stopNarration();
-      const r = await fetch(`${editBase()}/deck/edit/narration/delete`, {
+      const r = await deckFetch(`${editBase()}/deck/edit/narration/delete`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ dir: dirKey(t.dir) }),
       });
@@ -3359,7 +3362,7 @@ export function createNarration({
     const next = notesWithBeat(notesDraftOf(slide), i, text);
     if (next.why) throw new Error(next.why);
     if (!priorScripts.has(slide)) priorScripts.set(slide, notesSegs(slide).slice());
-    const r = await fetch(editBase() + '/deck/edit/slide/notes', { method: 'POST',
+    const r = await deckFetch(editBase() + '/deck/edit/slide/notes', { method: 'POST',
       headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slide, text: next.text }) });
     if (!r.ok) throw new Error(await r.text());
     if (scriptEdits.get(slide + '/' + i) === text) scriptEdits.delete(slide + '/' + i);
@@ -3485,7 +3488,7 @@ export function createNarration({
     const args = { words, before: priorScripts.get(slide) ?? notesSegs(slide) };
     const query = new URLSearchParams({ slide, seg: beat.file, kind: 'synth-beat', dir: dirKey(t.dir) });
     const post = async (payload) => {
-      const r = await fetch(editBase() + '/deck/edit/narration/record?' + query, {
+      const r = await deckFetch(editBase() + '/deck/edit/narration/record?' + query, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
       });
       const reply = await r.json();
@@ -3736,7 +3739,7 @@ export function createNarration({
         art.append(workspaceSelect('Artwork', choices, custom ? 'current' : cfg.svg ?? '', async (ref) => {
           if (ref === 'current') return;
           try {
-            const r = await fetch(editBase() + '/deck/edit/config', { method: 'POST', headers: { 'content-type': 'application/json' },
+            const r = await deckFetch(editBase() + '/deck/edit/config', { method: 'POST', headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ set: { 'narration.character.svg': ref } }) });
             if (!r.ok) throw new Error('Could not save character artwork.');
             config.narration ??= {}; config.narration.character ??= {};
@@ -3834,7 +3837,7 @@ export function createNarration({
         draft.sampling = true;
         try {
           const query = new URLSearchParams({ dir: draft.track.dir, crop: JSON.stringify(draft.faceCrop) });
-          const r = await fetch(editBase() + '/deck/edit/narration/face-key?' + query);
+          const r = await deckFetch(editBase() + '/deck/edit/narration/face-key?' + query);
           const result = await r.json();
           if (!r.ok || !result.key) throw new Error(result.error || 'Could not sample the screen.');
           draft.faceKey = result.key;
@@ -4376,7 +4379,7 @@ export function createNarration({
             try {
               const url = editBase() + '/deck/edit/narration/face-key?dir=' + encodeURIComponent(draft.track.dir)
                 + '&crop=' + encodeURIComponent(JSON.stringify(draft.faceCrop));
-              const response = await fetch(url);
+              const response = await deckFetch(url);
               const result = await response.json();
               if (!response.ok || !result.ok) throw new Error(result.error || 'Could not sample the footage.');
               draft.faceKey = result.key;
@@ -4495,8 +4498,8 @@ export function createNarration({
         // OLD bridge. A 404 from anything else is another program on the voice
         // port — telling its owner to restart decklight would send them
         // looking in exactly the wrong place.
-        const isBridge = () => fetch(PING_URL).then((r) => (r.ok ? r.json() : null)).then((p) => p?.ok === true && !!p.engine).catch(() => false);
-        fetch(forEngine(ENGINES_URL, liveEngine))
+        const isBridge = () => deckFetch(PING_URL).then((r) => (r.ok ? r.json() : null)).then((p) => p?.ok === true && !!p.engine).catch(() => false);
+        deckFetch(forEngine(ENGINES_URL, liveEngine))
           .then(async (r) => (r.ok ? r.json() : { stale: true, bridge: await isBridge() }))
           .then((j) => { liveMenu = j?.stale ? (j.bridge ? 'stale' : 'foreign') : (j?.engines ?? []); })
           .catch(() => { liveMenu = []; })
@@ -4661,7 +4664,7 @@ export function createNarration({
           flavor: liveEngine === 'sapi' ? 'opens Settings → Narrator' : 'opens System Settings',
           group: 'best',
           commit: () => {
-            fetch(VOICES_INSTALL_URL, { method: 'POST' })
+            deckFetch(VOICES_INSTALL_URL, { method: 'POST' })
               .then((r) => r.json())
               .then((j) => { if (!j?.ok) throw new Error(j?.error || 'refused'); })
               .then(() => toast('System Settings opened — download a Siri voice, then restart decklight tts', 5200))
@@ -4778,7 +4781,7 @@ export function createNarration({
       if (!libResult || libResult.key !== key) {
         libResult = { key, pending: true };
         const q = new URLSearchParams({ ...(lang ? { language: lang } : {}), ...(libSearch ? { search: libSearch } : {}) });
-        fetch(forEngine(`${LIBRARY_URL}?${q}`, liveEngine))
+        deckFetch(forEngine(`${LIBRARY_URL}?${q}`, liveEngine))
           .then(async (r) => ({ r, j: await r.json().catch(() => ({})) }))
           .then(({ r, j }) => {
             if (libResult?.key !== key) return;
@@ -5079,7 +5082,7 @@ export function createNarration({
       // THIS tab's engine — asked for by name, switching nothing for any other
       // tab on the same bridge (askBridge says why)
       const panel = narrEl;
-      const r = await fetch(forEngine(PING_URL, e.name));
+      const r = await deckFetch(forEngine(PING_URL, e.name));
       const j = await r.json();
       if (!j.ok) return toast(`${e.name}: ${j.why ?? j.error}${j.fix ? ` — ${j.fix}` : ''}`, 5000);
       if (!panel || panel !== narrEl) return;
@@ -5484,7 +5487,7 @@ export function createNarration({
     if (base == null) return [];
     try {
       // a 2D character: ask whether each track's lip-sync is its audio's (#1244)
-      const r = await fetch(`${base}/deck/edit/narration/tracks${character.mode === 'viseme' ? '?character=viseme' : ''}`);
+      const r = await deckFetch(`${base}/deck/edit/narration/tracks${character.mode === 'viseme' ? '?character=viseme' : ''}`);
       const j = await r.json();
       visemesWhy = typeof j?.visemes === 'string' ? j.visemes : null;
       tracksRoot = plainFolder(j?.root) ?? 'voices';
@@ -5595,7 +5598,7 @@ export function createNarration({
   async function saveRecording(slide, kind, blob, dir, seg = null) {
     if (dir) {
       try {
-        const r = await fetch(`${dir.base}/deck/edit/narration/record?slide=${slide}&kind=${kind}`
+        const r = await deckFetch(`${dir.base}/deck/edit/narration/record?slide=${slide}&kind=${kind}`
           + (seg == null ? '' : `&seg=${seg}`)
           + `&dir=${encodeURIComponent(dir.name)}`, { method: 'POST', body: blob });
         if ((await r.json())?.ok) return true;
@@ -5674,7 +5677,7 @@ export function createNarration({
     const base = editBase();
     if (base == null) return;
     try {
-      const r = await fetch(`${base}/deck/edit/narration/realign`, {
+      const r = await deckFetch(`${base}/deck/edit/narration/realign`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ dir }),
@@ -5695,7 +5698,7 @@ export function createNarration({
     if (base == null) return;
     btn.textContent = 'saving…';
     try {
-      const r = await fetch(`${base}/deck/edit/narration`, {
+      const r = await deckFetch(`${base}/deck/edit/narration`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ files: dir, ...cfg }),
@@ -5837,7 +5840,7 @@ export function createNarration({
     const only = !!recSlides;
     const saveManifest = async (sl) => {
       if (!dir) return;
-      const r = await fetch(`${dir.base}/deck/edit/narration/record?slide=1&kind=manifest&dir=${encodeURIComponent(dir.name)}`, {
+      const r = await deckFetch(`${dir.base}/deck/edit/narration/record?slide=1&kind=manifest&dir=${encodeURIComponent(dir.name)}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -6394,7 +6397,7 @@ export function createNarration({
       const f = `${name}/slide-${nn}-${String(plan[i].file).padStart(2, '0')}.wav`;
       let w = null;
       try {
-        const r = await fetch(new URL(f, location.href), { cache: 'no-store' });
+        const r = await deckFetch(new URL(f, location.href), { cache: 'no-store' });
         if (r.ok) w = wavPcm(await r.arrayBuffer());
       } catch { /* missing is the answer */ }
       if (!w) {
@@ -7313,7 +7316,7 @@ export function createNarration({
       text = typed;
       if (next.why) { why = next.why; continue; }
       try {
-        const r = await fetch(`${editBase()}/deck/edit/slide/notes`, {
+        const r = await deckFetch(`${editBase()}/deck/edit/slide/notes`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ slide: sl, text: next.text }),
@@ -7407,7 +7410,7 @@ export function createNarration({
     const saveMicManifest = async (sl, segments, face = false) => {
       if (!dir) return;
       try {
-        const response = await fetch(`${dir.base}/deck/edit/narration/record?slide=${sl}&kind=manifest&dir=${encodeURIComponent(dir.name)}`, {
+        const response = await deckFetch(`${dir.base}/deck/edit/narration/record?slide=${sl}&kind=manifest&dir=${encodeURIComponent(dir.name)}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ mine: true, range: [sl, sl],
@@ -7430,7 +7433,7 @@ export function createNarration({
       if (!filming) return false;
       const post = async (q, body) => {
         try {
-          const r = await fetch(`${dir.base}/deck/edit/narration/record?slide=${sl}&${q}&dir=${encodeURIComponent(dir.name)}`, { method: 'POST', ...(body ? { body } : {}) });
+          const r = await deckFetch(`${dir.base}/deck/edit/narration/record?slide=${sl}&${q}&dir=${encodeURIComponent(dir.name)}`, { method: 'POST', ...(body ? { body } : {}) });
           const j = await r.json().catch(() => ({}));
           if (!j.ok && j.error) faceWhy = `your face was not saved: ${j.error}`;
           return j;
@@ -7840,7 +7843,7 @@ export function createNarration({
       // …and the deck is told it has this voice, so it is not only this browser's
       // choice: the same edit the recorder's own card offers as a button
       if (recordedDir && editBase() != null && !narrationTracks(config.narration).some((t) => dirKey(t.dir) === dirKey(recordedDir))) {
-        fetch(`${editBase()}/deck/edit/narration`, {
+        deckFetch(`${editBase()}/deck/edit/narration`, {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ files: recordedDir, ext: 'wav', ...(recordedLabel ? { label: recordedLabel } : {}) }),
         }).then((r) => r.json()).then((out) => {

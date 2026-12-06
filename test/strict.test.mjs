@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { rmTemp, stop } from './helpers.mjs';
+import { rmTemp, stop, withoutSession } from './helpers.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +22,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(here, '../cli/decklight.mjs');
 const SRC = path.resolve(here, '../cli/edit.mjs');
 
-/** A deck with one of everything the label accounts for. */
+/**
+ * A deck with one of everything the label accounts for. The runtime is linked
+ * beside the deck, which the server answers with this install's own: an inline
+ * one is the engine only when its bytes are a known build (audit.test.mjs).
+ */
 const CLEAN = `<!doctype html>
 <html><head>
   <style data-decklight-runtime="css">.decklight { color: red }</style>
@@ -32,7 +36,7 @@ const CLEAN = `<!doctype html>
     <section data-layout="split"><h2>Alpha</h2></section>
     <section data-chart='{"type":"bar","data":[1,2]}'><h2>Beta</h2></section>
   </div>
-  <script data-decklight-runtime="js">var Decklight = { init(){} }</script>
+  <script src="decklight.js" data-decklight-runtime="js"></script>
   <script type="application/json" id="cast-one">{"v":2}</script>
   <script type="text/template">## notes</script>
   <script>Decklight.init({ theme: "aurora" })</script>
@@ -52,7 +56,7 @@ test('everything a deck needs to render itself survives', () => {
   const { html } = stripUnaccounted(poisoned);
 
   assert.deepEqual(classifyScripts(html).map((b) => b.kind),
-    ['runtime', 'data', 'template', 'boot'], 'the runtime, its data, and the boot call');
+    ['runtime-src', 'data', 'template', 'boot'], 'the runtime, its data, and the boot call');
   // the parts that were never script in the first place
   assert.match(html, /<style data-theme="aurora">/);
   assert.match(html, /data-layout="split"/);
@@ -209,7 +213,8 @@ test('--strict on a clean deck serves exactly the bytes on disk', async (t) => {
   const dir = deckDir();
   const { base } = await startPresent(t, dir, { extraArgs: ['--strict'] });
 
-  assert.equal(await res_text(base + '/'), CLEAN,
+  // …but for the session meta every served deck carries (SPEC PRESENTING_EDITING)
+  assert.equal(withoutSession(await res_text(base + '/')), CLEAN,
     'byte-identical to the file — so a clean deck renders identically with the flag or without it');
 });
 

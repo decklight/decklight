@@ -45,6 +45,7 @@ import { openUrl } from './open-browser.mjs';
 import { loadLipsyncConfig, SETUP_HINT } from '../tools/lipsync-config.mjs';
 import { isPortOpen, resolvePortConflict, describePortOutcome, identifyBridge, identifyStranger, canBind } from './port-conflict.mjs';
 import { leashEnv } from './supervise.mjs';
+import { mintSession, SESSION_ENV } from './session.mjs';
 import { bannerRow, nextFlushDelay, parseReady, renderBanner } from './banner.mjs';
 import { auditDeck, formatLabel } from './audit.mjs';
 import { scriptHash, isTrusted, remember } from './trust.mjs';
@@ -247,6 +248,7 @@ export function planServices({
     entry: EDIT,
     args: [deck, '--port', editPort,
       ...(has('--git') ? ['--git'] : []), ...(has('--no-git') ? ['--no-git'] : []),
+      ...(has('--cloned') ? ['--cloned'] : []),
       ...pass('--commit-every'), ...pass('--agent'), ...pass('--agent-model'), ...pass('--agent-ask-model'), ...pass('--git-mode'),
       // the deck reaches both bridges on the edit server's own origin (#520):
       // `/tts` and `/lipsync/*` are proxied to the ports the bridges below take
@@ -459,6 +461,9 @@ export async function openMain(args) {
     args = args.map((a) => (a === deck ? local : a)).filter((a, i, all) => !(a === '--branch' || a === '--into' || all[i - 1] === '--branch' || all[i - 1] === '--into'));
     // no-trust mode never commits the deck; the clone's git is what H reads
     if (!noTrust && !args.includes('--no-git') && !args.includes('--git')) args.push('--git');
+    // and the server knows it is somebody else's folder: an agent's first run
+    // in it asks the user first (PRESENTING_EDITING, agents)
+    if (!args.includes('--cloned')) args.push('--cloned');
     deck = local;
     plan = planServices({ args, saved: loadTtsConfig(), lipsync: loadLipsyncConfig(), deckLanguage: langOfDeck(args) });
   }
@@ -485,7 +490,7 @@ export async function openMain(args) {
     let deckPath = resolvePath(deck);
     try { deckPath = realpathSync(deckPath); } catch { /* resolved is as good as it gets */ }
     const html = readFileSync(deckPath, 'utf8');
-    const report = auditDeck(html);
+    const report = auditDeck(html, { deckPath });
     const findings = report.counts.unaccounted + report.counts.handlers;
     if (findings) {
       const hash = scriptHash(html, report);
@@ -497,7 +502,9 @@ export async function openMain(args) {
         console.log(`  script: ${findings} finding${findings === 1 ? '' : 's'} in this deck, trusted (--trust) — write mode, remembered until the script changes`);
       } else {
         const Y = process.stdout.isTTY ? '\x1b[33m' : '', R = process.stdout.isTTY ? '\x1b[0m' : '';
-        console.log(`${Y}  this deck runs code that is not the runtime:${R}`);
+        // code standing where the runtime goes is named for what it is, not as a version to upgrade
+        const imposter = report.unaccounted.some((b) => b.claims);
+        console.log(`${Y}  ${imposter ? 'this deck carries code that is not decklight\'s, in place of its runtime' : 'this deck runs code that is not the runtime'}:${R}`);
         for (const line of formatLabel(report, { indent: '' })) {
           // the findings, and the counts that are not zero — the zero lines are the label's, not the question's
           if (/^\s+line\s+\d+/.test(line) || /^\s*[1-9]\d* (unaccounted|inline|executable)/.test(line)) console.log(`${Y}  ${line.trim().replace(' — this file runs code that is not the runtime:', ':')}${R}`);
@@ -761,6 +768,10 @@ export async function openMain(args) {
     });
   };
 
+  // One session for the run (cli/session.mjs, SPEC PRESENTING_VOICE): the deck
+  // server writes it into the page and asks for it back, and the bridges ask
+  // the deck server's proxy for the same one. Handed over in the environment.
+  const runSession = mintSession();
   for (const svc of run) {
     // stdin is a pipe `open` never writes to — it is the leash (see supervise.mjs).
     // Holding it open is what tells the child we are still here; losing it is
@@ -771,7 +782,7 @@ export async function openMain(args) {
       // DECKLIGHT_BANNER is how a child knows its startup lines belong to
       // somebody else's banner. Unset — `decklight edit`, `decklight tts` run
       // straight — and it prints exactly what it always printed.
-      env: { ...leashEnv(), DECKLIGHT_BANNER: '1' },
+      env: { ...leashEnv(), DECKLIGHT_BANNER: '1', [SESSION_ENV]: runSession },
     });
     children.set(svc.name, child);
     pipe(child.stdout, svc.tag, process.stdout);

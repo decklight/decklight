@@ -618,8 +618,15 @@ extend it, but an agent unit is a **descriptor, never code**:
   semicolon is an argument and can never become a command. A descriptor whose
   `args` never mentions `{prompt}` is refused: an agent handed no instruction
   is not a working entry. The three shapes the built-in roster already covers
-  (`-p …`, `exec --full-auto …`, `run -t …`) are the evidence this vocabulary
+  (`-p …`, `exec --sandbox workspace-write …`, `run -t …`) are the evidence this vocabulary
   is closed enough to stay declarative.
+- **A unit runs only once the user allows it to run without asking.** Its
+  argv is the catalog's, and decklight cannot tell a narrow one from an
+  approve-everything one, so it waits for the agent card's switch, as a
+  built-in with no narrower mode does (SPEC PRESENTING_EDITING, Ask an agent).
+  An optional `env` list names the variables that are its own credentials
+  (`"env": ["MYAGENT_API_KEY", "MYAGENT_*"]`), the only ones beyond the common
+  allowlist it is spawned with.
 - **A unit may not shadow a built-in.** An installed descriptor whose name
   collides with one of the core agents is dropped rather than replacing it:
   silently changing how `claude` is invoked is not something a catalog should

@@ -101,7 +101,7 @@ jobs:
 
       - name: read it against the code
         if: steps.gather.outputs.count != '0'
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@d1f58ad5e6f4d2b79547e63e37c2116064135896 # v1.0.277
         with:
           # A subscription token (`claude setup-token`), not a metered API key —
           # see ready-to-dev for how a prepaid balance killed a loop. Only ONE

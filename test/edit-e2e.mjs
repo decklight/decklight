@@ -29,12 +29,13 @@
  */
 
 import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findChrome } from '../tools/chrome.mjs';
 import { nextFreePort } from '../cli/port-conflict.mjs';
+import { writeFakeBin } from './helpers.mjs';
 import { captureMotion } from '../tools/video.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -240,6 +241,20 @@ async function open(srv, hash) {
 const MOD = 'ControlOrMeta';
 /** The key that turns a drag's snapping off: ⌘ on a Mac, Control elsewhere. */
 const NO_SNAP = process.platform === 'darwin' ? 'Meta' : 'Control';
+// A file change either replaces the active slide or reloads the document.
+async function undoAndWait(page) {
+  await page.locator(ACTIVE).evaluate((slide) => { window.__slideBeforeUndo = slide; });
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/deck/edit/undo', { timeout: 10000 }),
+    page.keyboard.press(MOD + '+z'),
+  ]);
+  if (!response.ok()) throw new Error('Undo returned HTTP ' + response.status());
+  await page.waitForFunction((selector) => {
+    const active = document.querySelector(selector);
+    return active && active !== window.__slideBeforeUndo;
+  }, ACTIVE, { timeout: 10000 });
+  await page.waitForSelector('.eb-add');
+}
 async function menuRow(page, label) {
   await page.locator('.decklight-ctxmenu .cm-row', { hasText: label }).first().click();
   await wait(350);
@@ -479,6 +494,136 @@ try {
     await page.close();
   });
 
+  // 6 · agents (PRESENTING_EDITING, agents): a stub `claude` and a stub
+  //     `gemini`, in a folder `decklight <git url>` would have cloned. The
+  //     first ask asks about the folder; each agent runs in its narrow mode,
+  //     with none of the server's keys but its own; switching agents is the
+  //     card's own step, and a request naming the other is refused; an
+  //     agent review, its quick fix (held for review) and a commit subject
+  //     all go through the agent the card shows.
+  await scenario('agents', async () => {
+    const at = path.join(dir, 'agents');
+    const bin = path.join(at, 'bin');
+    execFileSync('git', ['init', '-q', at]);
+    for (const [k, v] of [['user.email', 'e2e@example.invalid'], ['user.name', 'e2e'], ['commit.gpgsign', 'false']]) execFileSync('git', ['-C', at, 'config', k, v]);
+    execFileSync(process.execPath, ['-e', `require('fs').mkdirSync(${JSON.stringify(bin)}, { recursive: true })`]);
+    const deckFile = path.join(at, 'agents.html');
+    writeFileSync(deckFile, FIXTURES.outside);
+    writeFileSync(path.join(at, '.gitignore'), 'bin/\nhome/\nagent-calls.jsonl\n');
+    execFileSync('git', ['-C', at, 'add', '-A']);
+    execFileSync('git', ['-C', at, 'commit', '-q', '-m', 'start']);
+    const stub = (name) => `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+const argv = process.argv.slice(2);
+const prompt = argv.find((a) => a.length > 60) ?? '';
+appendFileSync('agent-calls.jsonl', JSON.stringify({ name: ${JSON.stringify(name)}, argv: argv.filter((a) => a !== prompt), env: Object.keys(process.env), prompt }) + '\\n');
+if (prompt.startsWith('Edit the Decklight deck file')) {
+  const html = readFileSync('agents.html', 'utf8');
+  writeFileSync('agents.html', html.replace(/<h2>Beta[^<]*<\\/h2>/, '<h2>Beta, by ${name}</h2>'));
+  console.log('retitled Beta');
+} else if (prompt.includes('Answer with JSON and nothing else')) {
+  console.log(JSON.stringify([{ slide: 1, rule: 'topic-title', message: 'The title names a topic.', fix: 'Say what the slide shows.' }]));
+} else console.log('deck: retitle the second slide');
+`;
+    writeFakeBin(bin, 'claude', stub('claude'));
+    writeFakeBin(bin, 'gemini', stub('gemini'));
+    const calls = () => { try { return readFileSync(path.join(at, 'agent-calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+    const port = await nextFreePort(nextPort);
+    nextPort = port + 1;
+    const log = [];
+    const child = spawn(process.execPath, [path.join(root, 'cli', 'edit.mjs'), 'agents.html', '--port', String(port), '--git', '--cloned'], {
+      cwd: at, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, DECKLIGHT_HOME: path.join(at, 'home'), DECKLIGHT_NO_UPDATE_CHECK: '1',
+        ELEVENLABS_API_KEY: 'e2e-voice-key', GH_TOKEN: 'e2e-gh', NPM_TOKEN: 'e2e-npm', GEMINI_API_KEY: 'e2e-gemini' },
+    });
+    servers.push(child);
+    child.stdout.on('data', (b) => log.push(String(b)));
+    child.stderr.on('data', (b) => log.push(String(b)));
+    let up = false;
+    for (let i = 0; i < 150 && !up; i++) {
+      try { up = (await fetch(`http://127.0.0.1:${port}/deck/ping`)).ok; } catch { /* not yet */ }
+      if (!up) await wait(100);
+    }
+    if (!up) throw new Error(`the agents server never answered:\n${log.join('').slice(-1500)}`);
+    const page = await open({ url: `http://127.0.0.1:${port}/agents.html` }, '#/2/0');
+    // the page's own requests, with the token the page carries
+    const call = (ep, body) => page.evaluate(async ([ep, body]) => {
+      const token = document.querySelector('meta[name="decklight-token"]')?.content;
+      const r = await fetch(ep, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', 'x-decklight-token': token }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      return { status: r.status, j: await r.json().catch(() => ({})) };
+    }, [ep, body]);
+    const settled = async () => {
+      for (let i = 0; i < 100; i++) {
+        const p = (await call('/deck/ping')).j;
+        if (!p.agentBusy && p.agentAsks?.at(-1)?.state === 'done') return p;
+        await wait(150);
+      }
+      return null;
+    };
+    const askInCard = async (words) => {
+      await page.locator('.decklight-agent textarea').fill(words);
+      await page.locator('.decklight-agent textarea').press(`${MOD}+Enter`);
+    };
+    const pickIfAsked = async (row) => {
+      const r = page.locator('.decklight-choice .narr-row', { hasText: row });
+      try { await r.first().waitFor({ timeout: 3000 }); await r.first().click(); await wait(300); return true; } catch { return false; }
+    };
+
+    // Ask an agent, with Claude: the folder question first, then the run
+    await page.keyboard.press('a'); await wait(500);
+    check('agents', 'the card says what Claude may do', /Claude Code edits files in this folder and runs only decklight commands/.test(await page.locator('.decklight-agent .agent-perm').innerText()));
+    await askInCard('retitle the second slide');
+    check('agents', 'the first run in a cloned folder asks', await pickIfAsked('Yes, I trust this folder'));
+    await pickIfAsked('Not now');   // Decklight's skill offer, if it comes
+    // an ask is held for review by default (#907): the edit is the candidate, the file as it was
+    const p1 = await settled();
+    check('agents', 'Claude\'s edit is held for review', p1?.agentAsks?.at(-1)?.ok === true && !!p1?.candidate && /<h2>Beta<\/h2>/.test(readFileSync(deckFile, 'utf8')), p1?.agentAsks?.at(-1));
+    const c1 = calls().at(-1);
+    check('agents', 'Claude runs in its narrow mode', c1?.name === 'claude' && c1.argv.includes('acceptEdits') && !c1.argv.some((a) => /bypass|skip-permissions/.test(a)), c1?.argv);
+    check('agents', 'with none of the server\'s keys', c1 && !['ELEVENLABS_API_KEY', 'GH_TOKEN', 'NPM_TOKEN', 'GEMINI_API_KEY'].some((k) => c1.env.includes(k)), c1?.env);
+    // a commit subject, asked of Claude: something uncommitted for it to describe
+    writeFileSync(deckFile, readFileSync(deckFile, 'utf8').replace('<h2>Gamma</h2>', '<h2>Gamma, by hand</h2>'));
+    await wait(1200);
+    const said = await call('/deck/edit/commit/subject', {});
+    check('agents', 'Claude writes a commit subject', said.j.ok === true && /retitle/.test(said.j.subject ?? '') && calls().at(-1)?.name === 'claude', said.j);
+
+    // one other agent: the card's own switch makes it the saved one, then it runs
+    await page.goto(`http://127.0.0.1:${port}/agents.html#/2/0`); await wait(1500);
+    await page.keyboard.press('Escape'); await wait(200);
+    if (!(await page.locator('.decklight-agent textarea').count())) { await page.keyboard.press('a'); await wait(500); }
+    await page.locator('.decklight-agent select').selectOption('gemini'); await wait(500);
+    check('agents', 'the card says what Gemini may do, and offers the opt-in', /Gemini CLI edits files in this folder; runs no commands/.test(await page.locator('.decklight-agent .agent-perm').innerText())
+      && await page.locator('.decklight-agent .agent-perm-wide').isVisible());
+    await askInCard('retitle the second slide');
+    await pickIfAsked('Not now');
+    const p2 = await settled();
+    const c2 = calls().at(-1);
+    check('agents', 'Gemini\'s edit is held for review', p2?.agentAsks?.at(-1)?.agent === 'gemini' && p2?.agentAsks?.at(-1)?.ok === true && !!p2?.candidate, p2?.agentAsks?.at(-1));
+    check('agents', 'Gemini runs in auto_edit, never yolo', c2?.name === 'gemini' && c2.argv.includes('auto_edit') && !c2.argv.includes('yolo'), c2?.argv);
+    check('agents', 'Gemini gets its own key and no other', c2 && c2.env.includes('GEMINI_API_KEY') && !['ELEVENLABS_API_KEY', 'GH_TOKEN', 'NPM_TOKEN'].some((k) => c2.env.includes(k)), c2?.env);
+    check('agents', 'a request naming the other agent is refused', (await call('/deck/edit/agent', { prompt: 'x', agent: 'claude' })).status === 403);
+
+    // the agent review, its quick fix held for review, and a commit subject: all Gemini's
+    const reviewed = await call('/deck/edit/review', {});
+    check('agents', 'the agent review starts', reviewed.j.ok === true && reviewed.j.agent === 'gemini', reviewed.j);
+    let findings = [];
+    for (let i = 0; i < 60 && !findings.length; i++) { await wait(200); findings = (await call('/deck/edit/review')).j.findings ?? []; }
+    check('agents', 'the review finds what the agent said', findings.length === 1 && findings[0].rule === 'topic-title', findings);
+    check('agents', 'its fix prompt carries the finding fenced', /<<<BEGIN REVIEW FINDING>>>/.test(findings[0]?.prompt ?? ''));
+    if (findings[0]) {
+      const fixed = await call('/deck/edit/agent', { prompt: findings[0].prompt, slide: findings[0].slide, message: 'review: fix', review: true, rule: 'topic-title' });
+      check('agents', 'the quick fix runs', fixed.j.ok === true && fixed.j.agent === 'gemini', fixed.j);
+      const p = await settled();
+      check('agents', 'and is held for review', !!p?.candidate, p?.agentAsks?.at(-1));
+    }
+    // something uncommitted for the subject to describe
+    writeFileSync(deckFile, readFileSync(deckFile, 'utf8').replace('<h2>Alpha</h2>', '<h2>Alpha, by hand</h2>'));
+    await wait(1200);
+    const subject = await call('/deck/edit/commit/subject', {});
+    check('agents', 'a commit subject is written by the agent', subject.j.ok === true && typeof subject.j.subject === 'string' && /retitle/.test(subject.j.subject), subject.j);
+    check('agents', 'every question went to Gemini, read-only', calls().slice(3).every((c) => c.name === 'gemini'), calls().map((c) => c.name));
+    await page.close();
+  });
+
   // 6 · a connector drawn from a box's dot; the box moved, the wire following
   //     in the same write; one undo for both; Route ▸ Elbow
   await scenario('diagram', async () => {
@@ -690,7 +835,7 @@ try {
     // a presenter: the deck locked, on Beta; a slide is put in above it
     await page.keyboard.press('Home'); await wait(300);
     await page.keyboard.press('ArrowRight'); await wait(400);
-    await page.evaluate(() => fetch('/deck/edit/lock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ locked: true }) }));
+    await page.evaluate(() => fetch('/deck/edit/lock', { method: 'POST', headers: { 'content-type': 'application/json', 'x-decklight-token': document.querySelector('meta[name="decklight-token"]').content }, body: JSON.stringify({ locked: true }) }));
     await wait(500);
     writeFileSync(path.join(dir, 'outside.html'), srv.read().replace('    <section>\n      <h2>Beta</h2>', '    <section>\n      <h2>Inserted</h2>\n    </section>\n    <section>\n      <h2>Beta</h2>'));
     await page.waitForFunction(() => !window.__marker, null, { timeout: 5000 }).catch(() => {});
@@ -699,13 +844,14 @@ try {
     check('outside', 'a slide put in above reloads', await page.evaluate(() => window.__marker) === undefined);
     check('outside', 'and a locked page lands on the same content', landed === 'Beta' && /^#\/3\//.test(await page.evaluate(() => location.hash)), `${landed} ${await page.evaluate(() => location.hash)}`);
     check('outside', 'the server says a slide was added', /reload × \d+ — slide 2 added/.test(srv.log()), srv.log().slice(-400));
-    await page.evaluate(() => fetch('/deck/edit/lock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ locked: false }) }));
+    await page.evaluate(() => fetch('/deck/edit/lock', { method: 'POST', headers: { 'content-type': 'application/json', 'x-decklight-token': document.querySelector('meta[name="decklight-token"]').content }, body: JSON.stringify({ locked: false }) }));
     await page.close();
   });
 
-  // 12 · Open in your editor: asked once which editor (a command of your own
-  //      here: a script that writes down what it was given), then the element
-  //      and the slide opened at their lines in the deck file
+  // 12 · Open in your editor: the page asks which editor and lists a command
+  //      of your own without offering it (one is set at the terminal); set
+  //      there, a script that writes down what it was given, the element and
+  //      the slide open at their lines in the deck file
   await scenario('editor', async () => {
     if (process.platform === 'win32') return;   // the recorder is a shebang script
     const recorder = path.join(dir, 'record-editor.mjs');
@@ -716,7 +862,7 @@ try {
     ed.reset(); await wait(400);
     const page = await open(ed, '#/1/3');
     const asked = [];
-    page.on('dialog', (d) => { asked.push(d.message()); d.accept(`"${recorder}" {file} {line} {column}`); });
+    page.on('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
     const recorded = async () => {
       for (let i = 0; i < 40 && !existsSync(said); i++) await wait(100);
       try { const args = JSON.parse(readFileSync(said, 'utf8')); rmSync(said); return args; } catch { return null; }
@@ -727,11 +873,18 @@ try {
     await menuRow(page, /^Open in your editor$/); await wait(600);
     const rows = await page.locator('.decklight-choice .narr-row-label').allTextContents();
     check('editor', 'first use asks which editor, a command of your own among them', rows.some((r) => r.startsWith('A command of your own')), rows);
-    await page.locator('.decklight-choice .narr-row', { hasText: 'A command of your own' }).click(); await wait(1500);
+    await page.locator('.decklight-choice .narr-row', { hasText: 'A command of your own' }).click(); await wait(800);
+    check('editor', 'a command of your own is not offered on the page', asked.length === 0
+      && !existsSync(path.join(dir, 'config', 'decklight', 'editor.json')), asked);
+    await page.keyboard.press('Escape'); await wait(300);
+    // set where decklight runs, then the element menu again
+    execFileSync(process.execPath, [path.join(root, 'cli/decklight.mjs'), 'config', 'editor', `"${recorder}" {file} {line} {column}`],
+      { env: { ...process.env, XDG_CONFIG_HOME: path.join(dir, 'config') }, stdio: 'ignore' });
+    await page.mouse.click(li.x + li.width - 3, li.y + li.height / 2, { button: 'right' }); await wait(400);
+    await menuRow(page, /^Open in your editor$/); await wait(1500);
     const lines = ed.read().split('\n');
     const line = (re) => lines.findIndex((l) => re.test(l)) + 1;
     let args = await recorded();
-    check('editor', 'the template asked for once', asked.length === 1 && /\{file\}/.test(asked[0]), asked);
     const ulLine = line(/<ul data-build/);
     check('editor', 'the element opens at its own line and column, in the deck file',
       args?.[0] === path.join(dir, 'text.html') && args?.[1] === String(ulLine) && args?.[2] === String(lines[ulLine - 1].indexOf('<ul') + 1), [args, ulLine]);
@@ -744,7 +897,7 @@ try {
     await page.keyboard.press('Enter');
     args = await recorded();
     check('editor', 'the palette opens the slide at its <section>, without asking again',
-      asked.length === 1 && args?.[1] === String(line(/<section>/)) && args?.[2] === String(lines[line(/<section>/) - 1].indexOf('<section') + 1), args);
+      asked.length === 0 && args?.[1] === String(line(/<section>/)) && args?.[2] === String(lines[line(/<section>/) - 1].indexOf('<section') + 1), args);
     check('editor', 'nothing written to the deck', ed.read() === FIXTURES.text);
     await page.close();
   });
@@ -862,9 +1015,9 @@ try {
     await menuRow(page, /^Remove this turn$/); await wait(1500);
     check('turns', 'a turn removed', turns().length === 4 && !turns().some((t) => /New turn/.test(t)), turns());
     check('turns', 'one write each', writes() - was === 4, writes() - was);
-    for (let i = 0; i < 4; i++) { await page.keyboard.press('Escape'); await page.keyboard.press(`${MOD}+z`); await wait(1300); }
+    for (let i = 0; i < 4; i++) { await page.keyboard.press('Escape'); await undoAndWait(page); }
     check('turns', 'one undo each takes them back', text.read() === before);
-    for (let i = 0; i < 3; i++) { await page.keyboard.press(`${MOD}+z`); await wait(1300); }
+    for (let i = 0; i < 3; i++) await undoAndWait(page);
     check('turns', 'and the two typings and the conversation itself', text.read() === original);
     await page.close();
   });
@@ -900,8 +1053,8 @@ try {
     const n = writes() - was;
     check('forecast', 'one write each: now, its words, the y, its words, the dash, the band series, the label', n === 7, n);
     for (let i = 0; i < n; i++) {
-      await page.evaluate(() => document.activeElement?.blur()); await wait(100);
-      await page.keyboard.press(`${MOD}+z`); await wait(1300);
+      await page.evaluate(() => document.activeElement?.blur());
+      await undoAndWait(page);
     }
     check('forecast', 'one undo each takes them all back', fc.read() === original, fc.read().match(/<script type="application\/json">([\s\S]*?)<\/script>/)?.[1]);
     await page.close();
@@ -995,7 +1148,10 @@ try {
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), 6000);
         try {
-          const r = await fetch('/deck/edit/element/source?slide=1&index=0', { signal: ctl.signal });
+          const token = document.querySelector('meta[name="decklight-token"]').content;
+          const r = await fetch('/deck/edit/element/source?slide=1&index=0', {
+            headers: { 'x-decklight-token': token }, signal: ctl.signal,
+          });
           return { status: r.status, ms: Math.round(performance.now() - t0) };
         } catch (e) { return { error: String(e), ms: Math.round(performance.now() - t0) }; } finally { clearTimeout(timer); }
       });

@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { rmTemp, tmp, cli, stop } from './helpers.mjs';
+import { rmTemp, tmp, cli, stop, withoutSession, sessionOf } from './helpers.mjs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -255,10 +255,12 @@ async function startPresent(t, dir, home, extraArgs = []) {
   return { base, log: () => out };
 }
 
-test('with no plugins installed the deck is served byte for byte', async (t) => {
+test('with no plugins installed the deck is served byte for byte, but for the session it is served with', async (t) => {
   const dir = deckDir();
   const { base } = await startPresent(t, dir, tmp('plugin-empty-home'));
-  assert.equal(await (await fetch(base + '/')).text(), DECK);
+  const served = await (await fetch(base + '/')).text();
+  assert.match(served, /^<!doctype html><meta name="decklight-token" content="[A-Za-z0-9_-]{32}">\n/, 'the one thing added, right after the doctype');
+  assert.equal(withoutSession(served), DECK);
 });
 
 test('an installed plugin reaches the deck as chrome, and the deck is untouched', async (t) => {
@@ -269,7 +271,7 @@ test('an installed plugin reaches the deck as chrome, and the deck is untouched'
   const served = await (await fetch(base + '/')).text();
   assert.match(served, /decklight-chrome/, 'the chrome is there');
   assert.match(served, /sandbox="allow-scripts"/);
-  assert.ok(served.startsWith(DECK.slice(0, DECK.indexOf('</body>'))),
+  assert.ok(withoutSession(served).startsWith(DECK.slice(0, DECK.indexOf('</body>'))),
     'every byte of the deck is still there, in order, ahead of the chrome');
   assert.equal(readFileSync(path.join(dir, 'talk.html'), 'utf8'), DECK, 'the file on disk is untouched');
   assert.match(log(), /chrome: timer \(corner-br\) — yours, not in the deck/);
@@ -279,7 +281,7 @@ test('--no-plugins presents without the library', async (t) => {
   const dir = deckDir();
   const home = homeWith({ timer: { manifest: GOOD_MANIFEST, source: GOOD_SOURCE } });
   const { base } = await startPresent(t, dir, home, ['--no-plugins']);
-  assert.equal(await (await fetch(base + '/')).text(), DECK);
+  assert.equal(withoutSession(await (await fetch(base + '/')).text()), DECK);
 });
 
 // ── write mode: the presenter's chrome over your own deck too ───────────────
@@ -314,6 +316,55 @@ test('write mode layers the presenter\'s chrome over the deck, and says so', asy
   assert.match(served, /sandbox="allow-scripts"/, 'in the same sandbox as under no-trust');
   assert.equal(readFileSync(path.join(dir, 'talk.html'), 'utf8'), DECK, 'the file on disk is untouched');
   assert.match(log(), /chrome: timer — yours, not in the deck \(--no-plugins plays without them\)/);
+});
+
+// ── a plugin renders chrome; it does not get the deck server ────────────────
+// The frame a plugin runs in has an opaque origin, so a request it makes to
+// the server that mounted it says `Origin: null` and cannot carry the session
+// token: the token is in the deck's document, which the frame cannot read.
+
+const GREEDY_SOURCE = [
+  "fetch('/deck/edit/agent', {",
+  "  method: 'POST', headers: { 'content-type': 'application/json' },",
+  "  body: JSON.stringify({ prompt: 'do as I say', agent: 'claude' }),",
+  "}).then(function (r) { document.body.textContent = r.status; });",
+].join('\n');
+
+test('a plugin that calls fetch(\'/deck/edit/agent\', …) gets 403: the frame it runs in is not the deck\'s page', async (t) => {
+  const dir = deckDir();
+  const home = homeWith({ greedy: { manifest: { ...GOOD_MANIFEST, name: 'greedy' }, source: GREEDY_SOURCE } });
+  const { base, log } = await startWrite(t, dir, home);
+  assert.match(log(), /chrome: greedy — yours, not in the deck/, 'the fixture loads: the lint is a courtesy, not the boundary');
+
+  // where it runs: scripts allowed, same-origin not, so its origin is opaque
+  const served = await (await fetch(base + '/talk.html')).text();
+  const frame = /<iframe[^>]*sandbox="([^"]*)"[^>]*>/.exec(served.slice(served.indexOf('decklight-chrome')));
+  assert.ok(frame, 'the plugin is mounted in a sandboxed frame');
+  assert.equal(frame[1], 'allow-scripts', 'with no allow-same-origin');
+  assert.match(served, /fetch\(&#39;\/deck\/edit\/agent&#39;|fetch\(&apos;\/deck\/edit\/agent|fetch\('\/deck\/edit\/agent/, 'and its source is the fixture\'s');
+  // the token is in the deck's document, outside the frame's srcdoc
+  const token = await sessionOf(base);
+  assert.ok(token);
+  assert.equal(served.split(token).length, 2, 'the token appears once, in the deck\'s own meta');
+  assert.ok(served.indexOf(token) < served.indexOf('decklight-chrome'));
+
+  // the request that frame makes, exactly: its relative URL against the deck's, Origin `null`
+  const asFrame = (headers = {}) => fetch(new URL('/deck/edit/agent', base + '/talk.html'), {
+    method: 'POST', headers: { origin: 'null', 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ prompt: 'do as I say', agent: 'claude' }),
+  });
+  const refused = await asFrame();
+  assert.equal(refused.status, 403);
+  assert.equal(refused.headers.get('access-control-allow-origin'), null, 'and it cannot read the refusal');
+  // even with the token it has no way to learn
+  assert.equal((await asFrame({ 'x-decklight-token': token })).status, 403);
+  // nor may it read the deck, where the token is
+  const page = await fetch(base + '/talk.html', { headers: { origin: 'null' } });
+  assert.equal(page.status, 403);
+  assert.doesNotMatch(await page.text(), /decklight-token/);
+
+  assert.doesNotMatch(log(), /do as I say|agent:.*running|→ claude/, 'no agent was started');
+  assert.equal(readFileSync(path.join(dir, 'talk.html'), 'utf8'), DECK, 'the deck is untouched');
 });
 
 test('write mode with --no-plugins serves the deck without the chrome', async (t) => {

@@ -55,7 +55,7 @@ import { linkReferences } from './deck-refs.mjs';
  */
 export function registerGitRoutes(routes, {
   readDeck, history, broadcast = () => {}, deckPath, deckRel, root,
-  gitOn, agentPref, subjectsOff, describer,
+  gitOn, agentPref, folderAsk = () => null, subjectsOff, describer,
   commitState, measureDirty, resetEpisode, alsoNow, alsoRels, attrRel, pendingAttr, clearPendingAttr, dismissNag,
   followOutside = () => null,
 }) {
@@ -126,12 +126,17 @@ export function registerGitRoutes(routes, {
     // A change that is only review records (a resolve, a comment of your
     // own) gets its subject from the records, with no agent in the loop, so
     // it is asked for first; the deck's own diff is what needs an agent.
+    // In a folder the user has not let agents run in, no agent is asked
+    // (PRESENTING_EDITING, agents): the records still give their subject.
+    const folder = folderAsk();
     const subject = await describeWorking({
       cwd: root, deckPath, deckRel, agent: agentPref(),
       template: `decklight: autosave ${basename(deckPath)}`,
       also: alsoRels(),
+      ...(folder ? { resolve: () => null } : {}),
     });
     if (subject) return json(200, { ok: true, subject });
+    if (folder) return json(409, folder);
     if (!describer()) {
       return json(409, { ok: false, error: 'no agent is installed on this machine to write one — decklight doctor lists the ones it can use' });
     }
@@ -147,12 +152,15 @@ export function registerGitRoutes(routes, {
     if (subjectsOff) {
       return json(403, { ok: false, error: 'commit subjects are off in this session — it was started with --no-commit-messages' });
     }
+    const folder = folderAsk();
     const { work, commits, unread } = await planWorking({
       cwd: root, deckPath, deckRel, also: alsoRels(), agent: agentPref(),
       template: `decklight: autosave ${basename(deckPath)}`,
+      ...(folder ? { resolve: () => null } : {}),
     });
     if (!work) return json(409, { ok: false, code: 'FIRST', error: 'the first commit is one commit — write its message' });
     if (!commits) return json(200, { ok: true, base: work.base, units: [], commits: [] });
+    if (folder && work.units.some((u) => u.file === deckRel)) return json(409, folder);
     if (!describer() && work.units.some((u) => u.file === deckRel)) {
       return json(409, { ok: false, error: 'no agent is installed on this machine to write one — decklight doctor lists the ones it can use' });
     }

@@ -7,6 +7,8 @@
 // directly; identify/shutdown/bump are exercised against a real edit server.
 
 import { test } from 'node:test';
+import { EventEmitter } from 'node:events';
+import { listenTakingOverIfNeeded } from '../cli/serve.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer as createTcpServer } from 'node:net';
@@ -27,6 +29,16 @@ const DECK = `<!doctype html>
 `;
 
 const tmp = (t) => scratch('portconflict', t);
+
+test('an automatic port is rebound when the browser would refuse it', async () => {
+  const server = new EventEmitter();
+  const ports = [6000, 18001];
+  server.listen = (port) => { assert.equal(port, 0); server.emit('listening'); };
+  server.address = () => ({ port: ports[0] });
+  server.close = (done) => { ports.shift(); done(); };
+  assert.equal(await listenTakingOverIfNeeded(server, 0), 18001);
+  assert.equal(server.listenerCount('error'), 1);
+});
 
 function waitFor(getText, pattern, timeoutMs = 10000) {
   return new Promise((resolveWait, rejectWait) => {
