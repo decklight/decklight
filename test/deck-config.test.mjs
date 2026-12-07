@@ -120,6 +120,7 @@ test('what the card reads: each value as the file says, the default where it say
   assert.equal(s.title, 'Talk');
   assert.equal(s.editable, true);
   assert.equal(s.values.slideNumber, 'n');
+  assert.equal(s.values.chapterLabel, false);
   assert.equal(s.values.transition, 'fade');
   assert.equal(s.values.controls, true);
   assert.equal(s.values['narration.beatPause'], 0.75);
@@ -128,4 +129,12 @@ test('what the card reads: each value as the file says, the default where it say
   const ro = deckSettings('<html><head><title>E</title><script src="boot.js"></script></head><body></body></html>');
   assert.equal(ro.editable, false);
   assert.match(ro.why, /separate script/);
+});
+
+test('chapter label is a Boolean opt-in that can be reset to the default', () => {
+  const html = data(BLOCK);
+  const enabled = setDeckConfig(html, { chapterLabel: true });
+  assert.equal(deckSettings(enabled).values.chapterLabel, true);
+  assert.equal(inner(setDeckConfig(enabled, { chapterLabel: false })), inner(html));
+  assert.throws(() => setDeckConfig(html, { chapterLabel: 'true' }), /chapterLabel/);
 });

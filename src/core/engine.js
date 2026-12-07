@@ -107,6 +107,7 @@ const DEFAULTS = {
   hash: true,
   controls: true,
   slideNumber: false,
+  chapterLabel: false,
   width: 1280,
   height: 720,
   pinTitles: true,
@@ -531,6 +532,13 @@ export function init(userConfig = {}) {
   const playlist = moduleNav.playlist;
   const playlistIndex = moduleNav.index;
   const hasMarkersDOM = moduleNav.hasMarkers;
+  const showChapterLabel = config.chapterLabel === true && moduleNav.any;
+  function chapterLabelElement(title) {
+    const label = document.createElement('span');
+    label.className = 'mod';
+    label.textContent = title;
+    return label;
+  }
   const gotoModule = (delta) => moduleNav.gotoModule(delta);
   const navigateToModule = (i) => moduleNav.navigateToModule(i);
 
@@ -2379,13 +2387,8 @@ export function init(userConfig = {}) {
           : this.config.slideNumber === 'n/N'
             ? `${this.state.slide} / ${this.state.totalSlides}` : String(this.state.slide);
         slideNumEl.textContent = num;
-        if (moduleNav.any) {
-          const title = moduleNav.title();
-          const mod = document.createElement('span');
-          mod.className = 'mod';
-          mod.textContent = title;
-          slideNumEl.prepend(mod);
-        }
+        const title = showChapterLabel ? moduleNav.title() : '';
+        if (title) slideNumEl.prepend(chapterLabelElement(title));
       }
     },
 
@@ -2627,7 +2630,7 @@ export function init(userConfig = {}) {
     soundBtn.setAttribute('aria-pressed', String(on));
   }
 
-  if ((config.slideNumber || playlist || hasMarkersDOM) && !printMode) {
+  if ((config.slideNumber || showChapterLabel) && !printMode) {
     slideNumEl = document.createElement('div');
     slideNumEl.className = 'decklight-slide-number';
     if (playlist || hasMarkersDOM) {
@@ -4382,10 +4385,20 @@ export function init(userConfig = {}) {
 
   if (printMode) {
     root.classList.add('decklight-print');
+    let chapterTitle = showChapterLabel && !hasMarkersDOM ? moduleNav.title() : '';
     instance._sections.forEach((s, i) => {
       s.classList.add('active');
       applyBuildState(instance._records[i], instance._records[i].groups.length);
       applyNesting(s);   // every slide is laid out in print
+      if (showChapterLabel) {
+        chapterTitle = s.getAttribute('data-module') ?? chapterTitle;
+        if (chapterTitle) {
+          const chrome = document.createElement('div');
+          chrome.className = 'decklight-slide-number';
+          chrome.appendChild(chapterLabelElement(chapterTitle));
+          s.appendChild(chrome);
+        }
+      }
     });
     // Handout/notes variants restructure the DOM — sections wrapped into
     // .print-page slots — strictly AFTER sync() and applyBuildState above:

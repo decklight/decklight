@@ -147,7 +147,7 @@
     const TI_SOURCE = ['<h2>Kinds</h2>', '<p class="ti-p">Some <em>words</em></p>',
       '<ul class="ti-list" data-build>\n  <li>a</li>\n  <li>b <strong>bold</strong></li>\n</ul>', '<table class="ti-table"><tr><td>x</td></tr></table>'];
     // decksettings: the settings the file says (the defaults where it says nothing)
-    const DS_VALUES = { transition: 'fade', slideNumber: false, controls: true, pinTitles: true, logo: null,
+    const DS_VALUES = { transition: 'fade', slideNumber: false, chapterLabel: false, controls: true, pinTitles: true, logo: null,
       'narration.slidePause': 1, 'narration.beatPause': 0.5, 'narration.sentencePause': 0.25 };
     // listkeys, listplain, tablekeys, tablemenu (PRESENTING_EDITING): slide
     // 3's list or table, and the file's copy of it, which each write replaces
@@ -2158,7 +2158,10 @@
         .forEach((sec, i) => sec.insertAdjacentHTML('beforeend', `<aside class="notes"><p>What slide ${i + 1} says.</p></aside>`));
     }
     // exportpptx has a recorded voice too: it is what offers bundling the audio
-    const deck = Decklight.init(HARNESS_MODE === 'exportvideo'
+    const chapterParams = new URLSearchParams(location.search);
+    const deck = Decklight.init(HARNESS_MODE === 'chapterslabel'
+      ? { ...(chapterParams.has('label') && { chapterLabel: true }), slideNumber: chapterParams.has('numbers') ? 'n/N' : false }
+      : HARNESS_MODE === 'exportvideo'
       ? { narration: { files: [{ label: 'My voice', dir: 'voices/me', ext: 'wav' }, { label: 'voiceover', dir: 'voiceover' }, { label: 'Daniel · say', dir: 'voices/older' }] } }
       : HARNESS_MODE === 'narration' || HARNESS_MODE === 'exportpptx' || HARNESS_MODE === 'exportmodule'
       ? { narration: { files: [{ label: 'Test voice', dir: 'voices/t', ext: 'wav' }] } }
@@ -3690,12 +3693,14 @@
         r.deckSettingsWraps = tab(options.at(-1), false) === options[0] && tab(options[0], true) === options.at(-1);
         const selected = (k) => dd(k)?.querySelector('select')?.selectedOptions[0]?.textContent;
         r.readsTheFile = dd('title')?.querySelector('input')?.value === 'Talk' && selected('transition') === 'fade' && selected('slideNumber') === 'off'
+          && dd('chapterLabel')?.querySelector('input').checked === false
           && dd('controls')?.querySelector('input').checked === true && selected('pinTitles') === 'at the same height'
           && dd('narration.beatPause')?.querySelector('input')?.value === '0.5';
         r.pointsAtSettings = /Settings…/.test(q('.ds-foot')?.textContent ?? '');
 
-        // three changes, one write: slide numbers, a logo chosen, the title
+        // four changes, one write: slide numbers, chapter label, a logo chosen, the title
         await choose(dd('slideNumber').querySelector('select'), '4 / 12');
+        dd('chapterLabel').querySelector('input').click();
         deck._deckSettings.setChooser(async () => new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'logo.svg', { type: 'image/svg+xml' }));
         dd('logo').querySelector('.ins-btn').click();
         await settle(); await settle();
@@ -3711,7 +3716,7 @@
         titleField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         await settle(); await settle();
         const p1 = posts().pop();
-        r.oneWriteOfWhatChanged = posts().length === 1 && JSON.stringify(p1?.set) === JSON.stringify({ slideNumber: 'n/N', logo: { onLight: 'assets/logo.svg' } })
+        r.oneWriteOfWhatChanged = posts().length === 1 && JSON.stringify(p1?.set) === JSON.stringify({ slideNumber: 'n/N', chapterLabel: true, logo: { onLight: 'assets/logo.svg' } })
           && p1?.title === 'Quarterly review' && p1?.quiet !== true;
         r.closesAndSaysItReloads = !document.querySelector(C) && /reloads/.test(toasts());
 
@@ -9883,6 +9888,31 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
           r.evenWidths = !/colgroup/.test(b?.html ?? 'colgroup') && !table.querySelector('colgroup');
         }
         r.PASS = Object.entries(r).every(([k, v]) => k === 'PASS' || v === true);
+      }
+
+      if (mode === 'chapterslabel') {
+        const labelOn = chapterParams.has('label');
+        const label = (root = document) => root.querySelector('.decklight-slide-number .mod')?.textContent ?? null;
+        if (chapterParams.has('print')) {
+          r.PASS = JSON.stringify(deck._sections.slice(0, 4).map((s) => label(s))) === JSON.stringify(
+            labelOn ? [null, 'Foundations', 'Foundations', 'Operations'] : [null, null, null, null]);
+        } else {
+          r.beforeFirstChapter = label() === null;
+          deck.goto(2, 0);
+          r.onMarker = label() === (labelOn ? 'Foundations' : null);
+          deck.goto(3, 0);
+          r.pastMarker = label() === (labelOn ? 'Foundations' : null);
+          deck.goto(4, 0);
+          r.nextMarker = label() === (labelOn ? 'Operations' : null);
+          const chrome = document.querySelector('.decklight-slide-number');
+          r.chrome = labelOn ? chrome.textContent === 'Operations' : !chrome;
+          if (chapterParams.has('numbers')) {
+            r.chrome = chrome?.textContent === `4 / ${deck.state.totalSlides}`;
+            chrome?.click();
+            r.finder = !!document.querySelector('.decklight-finder');
+          }
+          r.PASS = Object.values(r).every(Boolean);
+        }
       }
 
       // G surfaces a multi-module deck's chapters as rows of their own (#479).

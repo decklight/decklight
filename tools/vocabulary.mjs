@@ -185,6 +185,7 @@ export const CONFIG_KEYS = [
   { name: 'hash', type: 'boolean' },
   { name: 'controls', type: 'boolean' },
   { name: 'slideNumber', type: ['boolean', 'string'], kind: 'slide number style', values: ['n', 'n/N'] },
+  { name: 'chapterLabel', type: 'boolean' },
   { name: 'width', type: 'number' },
   { name: 'height', type: 'number' },
   { name: 'pinTitles', type: ['boolean', 'number'] },
