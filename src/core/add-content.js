@@ -179,14 +179,14 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
           toast(`${file.name} was not added: a video on a slide is at most ${Math.round(MAX_VIDEO_BYTES / 1e6)} MB, and it is ${Math.round(file.size / 1e6)} MB`, 6000);
           continue;
         }
-        let src;
+        let up;
         try {
-          src = await uploadAsset(editmode.base?.() ?? '', file, { ms: 600000 });
+          up = await uploadAsset(editmode.base?.() ?? '', file, { ms: 600000 });
         } catch (e) { toast(`could not add ${file.name}: ${commit.why(e)}`, 6000); continue; }
         let j;
         try {
-          j = await commit.send('/deck/edit/element/insert', { slide, index, kind: 'video', with: { src }, ...(path?.length ? { path } : {}) });
-        } catch (e) { toast(`${file.name} is in ${src}, but could not go on the slide: ${commit.why(e)}`, 7000); continue; }
+          j = await commit.send('/deck/edit/element/insert', { slide, index, kind: 'video', with: { src: up.src }, ...(path?.length ? { path } : {}) });
+        } catch (e) { toast(`${file.name} is in ${up.src}, but could not go on the slide: ${commit.why(e)}`, 7000); continue; }
         let els;
         try { els = place(sec, j); } catch (e) {
           debugLog('edit', `add video in place failed (${String(e.message || e)}) — reloading`);

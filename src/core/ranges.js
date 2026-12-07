@@ -411,7 +411,7 @@ export function createRangePicker({ root, overlays }) {
     say('');
     el.append(card);
     closeOnBackdrop(el, close);
-    mountOverlay(root, el);
+    mountOverlay(root, el, { initial: action ? '.range-go' : false });
     const at = rows.findIndex((c) => isRange(c) && c.slides === current);
     const scope = at >= 0 ? at : current ? rows.findIndex((c) => c.custom) : 0;
     if (action) {

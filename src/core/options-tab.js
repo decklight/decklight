@@ -439,7 +439,8 @@ export function createOptionsTab({ instance, editmode, toast }) {
         pick.remove();
         if (!file) { done(null); return; }
         try {
-          done(await uploadAsset(em().base(), file, { ms: 600000 }));
+          const { src } = await uploadAsset(em().base(), file, { ms: 600000 });
+          done(src);
         } catch (e) { toast(`could not use ${file.name} as the ${label}: ${String(e.message || e)}`, 6000); done(null); }
       });
       document.body.append(pick);

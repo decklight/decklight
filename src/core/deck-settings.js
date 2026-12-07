@@ -89,7 +89,8 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
 
   const base = () => editmode()?.base?.() ?? '';
   async function upload(file) {
-    return uploadAsset(base(), file);
+    const { src } = await uploadAsset(base(), file);
+    return src;
   }
   // the file chooser: a harness hands in its own
   let chooser = () => new Promise((done) => {

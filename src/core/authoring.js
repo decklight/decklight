@@ -1171,7 +1171,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     const job = (async () => { for (const [n, file] of files.entries()) {
       const more = n < files.length - 1;
       try {
-        const src = await uploadAsset(base(), file);
+        const { src } = await uploadAsset(base(), file);
         const placed = await commit.send('/deck/edit/element/image', { slide: where.slide, index, ...(path?.length ? { path } : {}), src, alt: altFromName(file.name), more }, { quiet: false });
         // a second picture goes after the first, not before it (in the same column, when it went into one)
         if (Number.isInteger(placed.index)) { index = placed.index; path = placed.path?.length ? placed.path : null; }

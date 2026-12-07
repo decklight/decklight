@@ -4,7 +4,7 @@
 import { boundedFetch } from './devmode.js';
 import { deckFetch } from './session.js';
 
-/** Stream the file to the deck and return its path beside the deck. */
+/** Stream the file to the deck and return the asset response. */
 export async function uploadAsset(base, file, { ms } = {}) {
   const headers = { 'content-type': file.type };
   if (file.name) headers['x-decklight-name'] = encodeURIComponent(file.name);
@@ -13,5 +13,5 @@ export async function uploadAsset(base, file, { ms } = {}) {
   const res = await (ms ? boundedFetch(url, init, { ms }) : deckFetch(url, init));
   const result = await res.json().catch(() => ({}));
   if (!res.ok || !result.src) throw new Error(result.error || (res.ok ? 'the server returned no asset path' : 'the edit server answered ' + res.status));
-  return result.src;
+  return result;
 }

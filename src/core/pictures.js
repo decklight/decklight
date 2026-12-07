@@ -107,7 +107,8 @@ export function createPictures({
   /** A picture file to the deck's assets/, through the drop's own route: its path beside the deck. */
   async function upload(file) {
     if (!imageFiles([file]).length) throw new Error('that is not a picture: PNG, JPEG, GIF, WebP, SVG or AVIF');
-    return uploadAsset(base(), file);
+    const { src } = await uploadAsset(base(), file);
+    return src;
   }
 
   // The file chooser: a fresh input each time, so choosing the same file twice
