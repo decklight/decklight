@@ -610,6 +610,22 @@ test('motionFrames: an animating slide moves its whole hold, a build only its fi
   assert.equal(motionFrames(1, { duration: 0.5, fps: 30, entered: true }), 15, 'never longer than the frame itself');
 });
 
+test('exact counts start on their own step, continue across short beats and hold their final frame', () => {
+  const kinds = parseMotion('DECKLIGHT-MOTION [{"kind":0,"figures":[0,2]},0]', 2);
+  const plan = [
+    { slide: 1, step: 0, duration: 0.4 },
+    { slide: 1, step: 1, duration: 0.4 },
+    { slide: 1, step: LAST_STEP, duration: 5 },
+    { slide: 2, step: LAST_STEP, duration: 5 },
+  ];
+  const motion = motionPlan(plan, kinds, 10);
+  assert.deepEqual(motion.map(m => m.figureAges), [[0, null], [400, null], [800, 0], undefined]);
+  assert.deepEqual(motion.map(m => m.count), [4, 4, 15, 0]);
+  const [whole] = motionPlan([{ slide: 1, step: LAST_STEP, duration: 3 }], kinds, 2);
+  assert.deepEqual(whole.figureAges, [0, null], 'a built figure needs an actual build in the timeline');
+  assert.equal(whole.count, 4, 'at 2 fps, hold the frame sampled at 1.5 s');
+});
+
 test('motionPlan: a build plays from the step before it, and a loop keeps the slide\'s clock', () => {
   const plan = [
     { slide: 1, step: LAST_STEP, duration: 3 },

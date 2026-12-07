@@ -45,6 +45,7 @@ import { createTtsCache } from './tts-cache.mjs';
 import { faceLayout } from './face-layout.mjs';
 import { faceKeyParams, validFaceCrop } from './face-key.mjs';
 import { videoCache, videoDigest, videoMarkup } from './video-cache.mjs';
+import { COUNT_MS } from './figure-count.mjs';
 import { captureLive } from './video-live.mjs';
 import { visemeMismatch, wavDuration } from './viseme-match.mjs';
 import { mouthFromFile } from './mouth-file.mjs';
@@ -1083,6 +1084,9 @@ const have = (bin) => {
   catch (e) { return e?.code !== 'ENOENT'; }
 };
 
+const FIGURE_SELECTOR = '[data-figure][data-count]';
+const FIGURE_MODULE = '/decklight-video/figure-count.mjs';
+
 /**
  * The probe that answers "how many build steps does each slide have?".
  *
@@ -1122,7 +1126,15 @@ const stepProbe = (width, height) => `<script>
       for (var i = 1; i <= d.state.totalSlides; i++) { d.goto(i, ${LAST_STEP}); out.push(d.state.step); }
     } catch (e) { out = ['err', String(e && e.message)]; }
     try {
-      for (var j = 1; j <= d.state.totalSlides; j++) { d.goto(j, ${LAST_STEP}); moves.push(motion(d, j)); }
+      for (var j = 1; j <= d.state.totalSlides; j++) {
+        d.goto(j, ${LAST_STEP});
+        var kind = motion(d, j);
+        var values = d._sections[j - 1].querySelectorAll('${FIGURE_SELECTOR}');
+        if (!values.length || matchMedia('(prefers-reduced-motion: reduce)').matches) { moves.push(kind); continue; }
+        var rec = d._records[j - 1], steps = new Map();
+        rec.groups.forEach((group, i) => group.forEach(k => steps.set(rec.steps[k].el, i + 1)));
+        moves.push({ kind, figures: Array.from(values, el => steps.get(el.closest('.build-step')) ?? 0) });
+      }
     } catch (e) { moves = []; }
     var pre = document.createElement('pre');
     pre.textContent = 'DECKLIGHT-BUILD-STEPS ' + JSON.stringify(out) + '\\nDECKLIGHT-MOTION ' + JSON.stringify(moves);
@@ -1180,15 +1192,17 @@ export function parseBuildSteps(dom, slides) {
 
 /**
  * Parse the probe's per-slide motion out of a dumped DOM: 0 still, 1 only its
- * builds move, 2 it animates. Null when the deck did not report — every slide
- * then keeps the still path it had before animated capture.
+ * builds move, 2 it animates. A slide with counts also reports each figure's
+ * arrival step in DOM order. Null when the deck did not report.
  */
 export function parseMotion(dom, slides) {
-  const m = /DECKLIGHT-MOTION (\[[^\]]*\])/.exec(dom);
+  const m = /DECKLIGHT-MOTION (\[.*?\])(?=\s|<|$)/.exec(dom);
   if (!m) return null;
   let kinds;
   try { kinds = JSON.parse(m[1]); } catch { return null; }
-  if (!Array.isArray(kinds) || kinds.some((k) => ![0, 1, 2].includes(k))) return null;
+  const valid = (k) => [0, 1, 2].includes(k);
+  if (!Array.isArray(kinds) || !kinds.every(k => valid(k) || (valid(k?.kind)
+    && Array.isArray(k.figures) && k.figures.every(s => Number.isInteger(s) && s >= 0)))) return null;
   return kinds.length === slides ? kinds : null;
 }
 
@@ -1212,14 +1226,37 @@ export function motionFrames(kind, { duration, fps, entered }) {
  */
 export function motionPlan(plan, kinds, fps) {
   let offset = 0;
+  let starts = [];
   return plan.map((p, i) => {
     const prev = plan[i - 1];
     const same = prev?.slide === p.slide;
     offset = same ? offset + prev.duration : 0;
     const entered = same && prev.step !== p.step;
     const from = entered ? prev.step : null;
-    const kind = p.character || p.face?.keep ? 2 : (kinds?.[p.slide - 1] ?? 0);
-    return { count: motionFrames(kind, { duration: p.duration, fps, entered }), from, offset: round(offset) };
+    const info = kinds?.[p.slide - 1] ?? 0;
+    const kind = p.character || p.face?.keep ? 2 : (info.kind ?? info);
+    const motion = { count: motionFrames(kind, { duration: p.duration, fps, entered }), from, offset: round(offset) };
+    if (info.figures) {
+      if (!same) starts = [];
+      // LAST_STEP also denotes an unsegmented, already-built slide. Only
+      // figures present on arrival count when no individual build was played.
+      const step = p.step === LAST_STEP ? (from == null ? 0 : from + 1) : p.step;
+      if (!same || entered) starts[step] = motion.offset;
+      const ages = info.figures.map(s => {
+        if (starts[s] == null) return null;
+        const ms = Math.round((motion.offset - starts[s]) * 1000);
+        return ms < COUNT_MS ? ms : null;
+      });
+      const active = ages.filter(ms => ms != null);
+      if (active.length) {
+        motion.figureAges = ages;
+        // Include the first frame at or after completion: it is the still
+        // ffmpeg will hold, even for large numbers or a very low frame rate.
+        const frames = Math.ceil((COUNT_MS - Math.min(...active)) * fps / 1000) + 1;
+        motion.count = Math.max(motion.count, Math.min(Math.ceil(p.duration * fps), frames));
+      }
+    }
+    return motion;
   });
 }
 
@@ -1242,12 +1279,13 @@ async function loadBeat(page, url, slide, step) {
  * A slide's own entry animation (on the section) is finished, never played: a
  * still cuts between slides, and so does this.
  */
-export async function captureMotion(page, { url, slide, from = null, to, offset = 0, count, fps, frameAt, poses = [] }) {
+export async function captureMotion(page, { url, slide, from = null, to, offset = 0, count, fps, frameAt, poses = [], figureAges }) {
   const movie = new URL(url);
   movie.searchParams.set('motion', '');
   await loadBeat(page, movie, slide, from ?? to);
   if (poses.length) await page.evaluate(characterPose(poses[0]));
   await page.evaluate(`window.__dlBefore = new Set(document.getAnimations()); window.__dlSeek = (t, offset) => {
+    window.__dlFigures?.(t);
     const own = (el) => el && el.tagName === 'SECTION' && !el.parentElement.closest('section');
     for (const s of document.querySelectorAll('svg')) { try { s.pauseAnimations(); s.setCurrentTime(t + offset); } catch {} }
     for (const a of document.getAnimations()) {
@@ -1262,6 +1300,21 @@ export async function captureMotion(page, { url, slide, from = null, to, offset 
   // a hash change is a jump, and a jump applies its builds without animating.
   if (from != null) {
     await page.evaluate(`new Promise((r) => { document.querySelector('.decklight').__decklight.goto(${slide}, ${to}); requestAnimationFrame(() => setTimeout(r, 0)); })`);
+  }
+  if (figureAges) {
+    await page.evaluate(`(async () => {
+      const { figureCount } = await import('${FIGURE_MODULE}');
+      const ages = ${JSON.stringify(figureAges)};
+      const sec = document.querySelector('.decklight').__decklight._sections[${slide - 1}];
+      const counts = Array.from(sec.querySelectorAll('${FIGURE_SELECTOR}'), (el, i) =>
+        ages[i] == null ? null : { count: figureCount(el), age: ages[i] }).filter(r => r?.count);
+      window.__dlFigures = t => {
+        for (const { count, age } of counts) {
+          const value = count.at(age + t * 1000);
+          if (count.node.data !== value) count.node.data = value;
+        }
+      };
+    })()`);
   }
   let poseIndex = 0;
   for (let i = 0; i < count; i++) {
@@ -1369,6 +1422,7 @@ async function renderExact({ plan, kinds, chrome, url, settings, work, exec, sig
           if (page && count) {
             await captureMotion(page, {
               url: beatUrl, slide, from: m.from, to: beat.step, offset: m.offset, count, fps, poses: beat.poses,
+              figureAges: m.figureAges,
               frameAt: (f, png) => writeFile(join(dir, String(f).padStart(5, '0') + '.png'), png, { signal: captureSignal }),
             });
           } else {
@@ -1605,6 +1659,7 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
     const chrome = chromeBin('video');
     const work = mkdtempSync(join(tmpdir(), 'decklight-video-'));
     const media = new Map();
+    media.set(FIGURE_MODULE, fileURLToPath(new URL('./figure-count.mjs', import.meta.url)));
     let server;
     let total;
     try {
