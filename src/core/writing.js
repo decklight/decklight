@@ -25,7 +25,7 @@
  * tools, Esc closes. A click on a row picks it.
  */
 
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { aiIcon } from './aiicon.js';
 
 /**
@@ -104,6 +104,7 @@ export function createWritingPicker({ root, overlays, toast = () => {}, tools = 
       box.value = instruction;
       box.addEventListener('input', () => { instruction = box.value; });
       box.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (instruction.trim()) { asking = false; sel = 0; render(); } return; }
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); back(); return; }
         e.stopPropagation();

@@ -7,7 +7,7 @@
 // dimmed with its reason rather than hidden, so the choice it would have been
 // stays visible. First used for what a bundle carries of the narration audio.
 
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 
 export function createChoiceCard({ root, overlays }) {
   let el = null, rows = [], rowEls = [], sel = 0, want = null;
@@ -91,7 +91,7 @@ export function createChoiceCard({ root, overlays }) {
     card.append(hint);
     el.append(card);
     closeOnBackdrop(el, close);
-    root.appendChild(el);
+    mountOverlay(root, el);
     const at = rows.findIndex((r) => r.value === current && !r.blocked);
     sel = 0;
     select(at >= 0 ? at : 0);

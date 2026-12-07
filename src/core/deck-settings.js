@@ -18,7 +18,8 @@
  * saying why, and writes nothing.
  */
 
-import { closeOnBackdrop } from './overlay.js';
+import { uploadAsset } from './asset-upload.js';
+import { mountOverlay, isImeKey, closeOnBackdrop } from './overlay.js';
 import { createEditCommit } from './edit-commit.js';
 import { deckFetch } from './session.js';
 
@@ -88,10 +89,7 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
 
   const base = () => editmode()?.base?.() ?? '';
   async function upload(file) {
-    const res = await deckFetch(base() + '/deck/edit/asset', { method: 'POST', headers: { 'content-type': file.type, 'x-decklight-name': file.name }, body: file });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.error || String(res.status));
-    return j.src;
+    return uploadAsset(base(), file);
   }
   // the file chooser: a harness hands in its own
   let chooser = () => new Promise((done) => {
@@ -108,7 +106,7 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
     el.className = 'decklight-narr decklight-decksettings';
     el.innerHTML = '<div class="narr-card" role="dialog" aria-label="Deck settings"><div class="narr-head">Deck settings · saved in the deck</div><div class="rec-line">reading the deck…</div></div>';
     closeOnBackdrop(el, close);
-    root.appendChild(el);
+    mountOverlay(root, el);
     try {
       const res = await deckFetch(base() + '/deck/edit/config');
       const j = await res.json();
@@ -145,6 +143,7 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
   function control(f) {
     const ro = !loaded.editable;
     const keys = (n) => n.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') return;   // the card's: it closes
       e.stopPropagation();
       if (e.key === 'Enter' && n.tagName === 'INPUT' && n.type !== 'checkbox') { e.preventDefault(); n.blur(); save(); }

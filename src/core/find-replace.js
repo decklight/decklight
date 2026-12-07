@@ -15,6 +15,7 @@
  * how many the slides show that it cannot reach.
  */
 
+import { isImeKey } from './overlay.js';
 import { createDock } from './dock.js';
 import { createEditCommit } from './edit-commit.js';
 import { boundedFetch } from './devmode.js';
@@ -109,6 +110,7 @@ export function createFindReplace({ root, overlays, toast, instance, editmode })
     i.spellcheck = false;
     i.addEventListener('input', () => onInput(i.value));
     i.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); search(); }

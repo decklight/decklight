@@ -28,6 +28,8 @@
 // checked without a browser, and the engine keeps its layout code to itself.
 
 /** The slide's current choice: the template it follows, or its built-in layout. */
+import { mountOverlay } from './overlay.js';
+
 export function currentChoice(sec) {
   const template = sec?.getAttribute('data-template') || '';
   return { template: template.includes('/') ? template : '', layout: sec?.getAttribute('data-layout') || 'auto' };
@@ -216,11 +218,14 @@ export function createLayoutPicker({
     st.focus = initialFocus(st.items);
     el = document.createElement('div');
     el.className = 'decklight-layout-picker';
-    el.setAttribute('role', 'dialog');
+    el.setAttribute('role', 'group');
     el.setAttribute('aria-label', `Layout for slide ${idx}`);
     el.tabIndex = -1;
     el.addEventListener('pointerdown', (e) => e.stopPropagation());
-    root.appendChild(el);
+    mountOverlay(root, el, {
+      modal: () => !!el?.querySelector('[role="alertdialog"]'),
+      dialog: () => el?.querySelector('[role="alertdialog"]'),
+    });
     render();
     place();
     el.focus({ preventScroll: true });
@@ -498,7 +503,7 @@ export function createLayoutPicker({
       e.stopPropagation();
       if (e.target === look) closeLook();   // the backdrop: back to the row
     });
-    root.appendChild(look);
+    mountOverlay(root, look, { label: 'Layout preview' });
     paintLook();
     window.addEventListener('resize', paintLook);
     debugLog('layout', `large preview of ${c.name}`);

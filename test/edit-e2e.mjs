@@ -774,6 +774,16 @@ if (prompt.startsWith('Edit the Decklight deck file')) {
       && picture.saves(/picture changed/g) === 1, section(picture.read(), 1));
     await page.keyboard.press(`${MOD}+z`); await wait(1800);
     check('caption', 'one undo takes the caption back', picture.read() === original);
+    for (const [name, stem] of [['Capture d’écran.png', 'capture-d-cran'], ['スクリーンショット.png', 'image']]) {
+      await page.locator(ACTIVE).evaluate((slide, { name, bytes }) => {
+        const payload = new DataTransfer();
+        payload.items.add(new File([Uint8Array.from(bytes)], name, { type: 'image/png' }));
+        slide.dispatchEvent(new DragEvent('drop', { dataTransfer: payload, bubbles: true, cancelable: true }));
+      }, { name, bytes: [...PNG] });
+      const placed = await page.waitForFunction(({ active, stem }) => [...document.querySelector(active).querySelectorAll('img')]
+        .some((img) => img.getAttribute('src')?.startsWith('assets/' + stem)), { active: ACTIVE, stem }, { timeout: 10000 }).then(() => true, () => false);
+      check('unicode', name + ' landed as a deck asset and appeared on the slide', placed);
+    }
     await page.close();
   });
 

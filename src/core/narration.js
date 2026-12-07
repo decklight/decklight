@@ -29,7 +29,7 @@ import { withTimeout, retrying, failureReason, notSavedLine, slidesPhrase, TTS_T
 import { slideTitle, slideBody } from './finder.js';
 import { thinking } from './thinking.js';
 import { escapeHtml } from './escape.js';
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { readPref, readJson, writePref, writeJson } from './prefs.js';
 import {
   manifestSegmentUrl, manifestSlideUrl, expiryState, timeLeft, stampOf, resignCommand, trackKey,
@@ -4599,6 +4599,7 @@ export function createNarration({
         renderNarr('voices');
       });
       filter.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         if (e.key === 'Escape') {
           // Clear first, leave second: Escape on a filtered list means "show
           // me everything again" far more often than "close this".
@@ -4638,6 +4639,7 @@ export function createNarration({
       test.addEventListener('input', () => { previewText = test.value; });
       // onKey ignores inputs; only Escape needs wiring (back out of the view)
       test.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         if (e.key === 'Escape') { narrBack(); e.preventDefault(); }
         e.stopPropagation();
       });
@@ -4770,6 +4772,7 @@ export function createNarration({
       box.placeholder = 'Search — narrator, warm, castilian… ⏎';
       box.setAttribute('aria-label', 'Search the ElevenLabs voice library');
       box.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         if (e.key === 'Enter') { libSearch = box.value.trim(); libResult = null; renderNarr('library'); e.preventDefault(); }
         else if (e.key === 'Escape') { narrBack(); e.preventDefault(); }
         else if (e.key === 'ArrowDown') { box.blur(); selectNarrRow(0, { scroll: true }); e.preventDefault(); }
@@ -4846,6 +4849,7 @@ export function createNarration({
       input.placeholder = 'Read in a …';
       // onKey ignores events targeting inputs — commit/back live on the field
       input.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         if (e.key === 'Enter') { commitCustomTone(); e.preventDefault(); }
         else if (e.key === 'Escape') { narrBack(); e.preventDefault(); }
         e.stopPropagation();
@@ -5125,6 +5129,7 @@ export function createNarration({
       narrEl.querySelector('.narr-card').setAttribute('role', 'region');
       narrEl.addEventListener('click', (e) => e.stopPropagation());
       narrEl.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         if (e.key !== 'Escape' || !e.target.closest('input, textarea, select')) return;
         if (narrView !== 'studio' && narrView !== 'face') return;
         e.preventDefault(); e.stopPropagation(); donePanel();
@@ -5918,7 +5923,7 @@ export function createNarration({
     recEl.className = 'decklight-narr decklight-record';
     recEl.innerHTML = '<div class="narr-card" role="dialog" aria-label="Record offline narration"></div>';
     closeOnBackdrop(recEl, closeRecordDialog);
-    root.appendChild(recEl);
+    mountOverlay(root, recEl);
     recTarget = null;
     renderRecordCard('confirm', { total: slidesWithNotes().length });
     editReady()
@@ -5971,7 +5976,7 @@ export function createNarration({
     recEl.className = 'decklight-narr decklight-record';
     recEl.innerHTML = '<div class="narr-card" role="dialog" aria-label="Re-voice a track"></div>';
     closeOnBackdrop(recEl, closeRecordDialog);
-    root.appendChild(recEl);
+    mountOverlay(root, recEl);
     try {
       await startRecording({ track: k, resolved });
     } finally {
@@ -7176,6 +7181,7 @@ export function createNarration({
       const ta = card.querySelector('.rec-edit');
       ta.value = text;
       ta.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         // the box owns its keys: the deck's never see them (engine's typing
         // guard), and the recorder's own are these two
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); micEdit?.(ta.value); }
@@ -7764,7 +7770,7 @@ export function createNarration({
     else closeOnBackdrop(micEl, closeMicRecorder);
     // …and it starts at once, the setup card shown only if something stops it
     micEl.classList.toggle('rec-autostart', autostart);
-    root.appendChild(micEl);
+    mountOverlay(root, micEl);
     const why = micUnavailable();
     micTarget = null;
     micFaceCrop = micFaceSpill = micFaceKey = micFaceZoom = undefined;

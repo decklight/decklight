@@ -56,6 +56,7 @@
  * step's caption; two versions differ at a step when those differ.
  */
 
+import { mountOverlay, isImeKey } from './overlay.js';
 import { wordDiff, diffCounts, refineRuns, diffHunks, punctuationOnly } from './worddiff.js';
 import { notesSegments } from './speaker.js';
 import { readPref, writePref } from './prefs.js';
@@ -587,6 +588,7 @@ export function createFixReview({
     const boxGo = btn('fr-box-go fr-primary', '', '', () => submitBox());
     const boxNo = btn('fr-box-no', 'cancel', 'Esc', () => closeBox());
     ta.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeBox(); return; }
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); submitBox(); return; }
       e.stopPropagation();
@@ -596,7 +598,7 @@ export function createFixReview({
       + (speak ? ' · P hear it' : '') + ' · C captions · ⇧⏎ apply validated · ⌘⏎ apply all · Esc discards it all');
     panel.append(head, body, bar, boxEl, foot);
     el.append(panel);
-    root.appendChild(el);
+    mountOverlay(root, el);
     // the keys are the review's: a box left focused under it (the agent
     // panel's, docked open by the ask) would keep them as typing
     el.tabIndex = -1;

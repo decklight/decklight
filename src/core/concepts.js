@@ -12,7 +12,7 @@
 // takes the pin off and the name falls back to its stable hash.
 
 import { escapeHtml } from './escape.js';
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { conceptFill, conceptSlot } from './svg.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { injectedIn } from './pick.js';
@@ -279,6 +279,7 @@ export function createConceptsEditor({
     const input = c.querySelector('.cc-new-name');
     if (input) {
       input.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         e.stopPropagation();
         if (e.key === 'Enter') {
           e.preventDefault();

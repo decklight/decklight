@@ -24,6 +24,7 @@
  * unit tests; the card is the only part that needs a document.
  */
 
+import { isImeKey } from './overlay.js';
 import { toOklab } from '../../tools/color.mjs';
 import { conceptFill } from './svg.js';
 import { UNDO_CHORD } from './undo-chord.js';
@@ -786,6 +787,7 @@ export function createColorEditor({ root, targets, systems = [], side: startSide
       const box = h('input', 'cp-hex cp-concept-name'); box.type = 'text'; box.placeholder = 'agent, tools…'; box.spellcheck = false;
       box.setAttribute('aria-label', 'New concept name');
       box.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         e.stopPropagation();
         if (e.key === 'Enter') { e.preventDefault(); const v = box.value.trim(); if (v) concepts.set(v); }
         else if (e.key === 'Escape') { e.preventDefault(); render(); }
@@ -890,6 +892,7 @@ export function createColorEditor({ root, targets, systems = [], side: startSide
   // keys typed in a field, so a field's Enter (keep what is typed) and Esc
   // (the panel's) are answered here.
   el.addEventListener('keydown', (e) => {
+    if (isImeKey(e)) return;
     const field = /^(input|textarea|select)$/i.test(e.target.tagName);
     if (field || e.key === ' ' || e.key === 'Enter' || e.key === 'Escape') e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); onEscape(); }

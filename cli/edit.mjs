@@ -2240,7 +2240,10 @@ export function editConnector(html, slide, index, req) {
     const ends = req.nodes ?? {};
     ref(ends.from, 'node'); ref(ends.to, 'node');
     if (JSON.stringify(ends.from.path) === JSON.stringify(ends.to.path)) throw badRequest('a connector joins two different nodes');
-    const geom = connectorGeometry('line', req.geometry);
+    const route = req.route ?? 'straight';
+    if (!CONNECTOR_ROUTES.includes(route)) throw badRequest('a route is straight, elbow or curve');
+    const tag = route === 'elbow' ? 'polyline' : route === 'curve' ? 'path' : 'line';
+    const geom = connectorGeometry(tag, req.geometry);
     const from = nameNode(ends.from, svgPath);
     const to = nameNode(ends.to, svgPath);
     svg = loc(svgPath, 'svg');
@@ -2252,8 +2255,12 @@ export function editConnector(html, slide, index, req) {
     const model = lines.findLast((n) => attrOf(n.attrs, 'data-from') !== null || attrOf(n.attrs, 'data-to') !== null) ?? lines.at(-1) ?? null;
     let defs; let marker;
     ({ svgSrc, defs, marker } = arrowheadFor(svgSrc, lay, svgPath, { prefer: model && attrOf(model.attrs, 'marker-end') }));
-    const place = { 'data-from': from, 'data-to': to, ...geom, 'marker-end': marker };
-    const markup = `${model ? openTag('line', model.attrs, place) : openTag('line', null, { ...place, 'stroke-width': '2', style: 'stroke: var(--d-stroke)' })}/>`;
+    const place = { 'data-from': from, 'data-to': to, 'data-route': route === 'straight' ? null : route, ...geom, 'marker-end': marker };
+    const attrs = model && tag !== 'line'
+      ? splitOpenTag(retag(openTag('line', model.attrs, {}) + '/>', tag)).attrs
+      : model?.attrs;
+    const defaults = model ? {} : { ...(tag === 'line' ? {} : { fill: 'none' }), 'stroke-width': '2', style: 'stroke: var(--d-stroke)' };
+    const markup = `${openTag(tag, attrs, { ...place, ...defaults })}/>`;
     let at;
     ({ svgSrc, index: at } = appendToSvg(svgSrc, markup, lay, svgIndent));
     e.splice(svg.start, svg.end, svgSrc);

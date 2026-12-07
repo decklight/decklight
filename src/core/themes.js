@@ -11,7 +11,7 @@
 // <style> element, or that packs exist.
 
 import { generateTheme, tokensToCss, luminance } from './themegen.js';
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 import { createPreview } from './preview.js';
 import { readPref, readJson, writePref, writeJson } from './prefs.js';
 import { pageDesignSystems } from './design-system.js';
@@ -913,7 +913,10 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
         '<div class="tp-caption"></div></div></div>';
     renderPickerList();
     closeOnBackdrop(pickerEl, closeThemePicker);
-    root.appendChild(pickerEl);
+    mountOverlay(root, pickerEl, { modal: false });
+    const listbox = pickerEl.querySelector('.tp-list');
+    listbox.tabIndex = -1;
+    listbox.focus({ preventScroll: true });
     // boot the preview on the CURRENT theme — pack rows never swap it, so the
     // pane must not open empty in the packs view
     const cur = currentTheme();
@@ -930,7 +933,10 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
       pickerCandidate = generateTheme();
       genRowLabel(pickerEl.querySelectorAll('.tp-row')[pickerSel]);
     }
-    selectInList(pickerEl.querySelectorAll('.tp-row'), pickerSel, 'tp-selected');
+    const rows = pickerEl.querySelectorAll('.tp-row');
+    const listbox = pickerEl.querySelector('.tp-list');
+    selectInList(rows, pickerSel, 'tp-selected');
+    activeOption(listbox, rows[pickerSel]);
     const list = themeList();
     const caption = name === GEN_ROW ? (pickerCandidate ? `✨ ${pickerCandidate.name}` : 'generate new')
       : name === BACK_ROW ? (homeView() === 'packs' ? 'back to packs' : 'back to the theme list')

@@ -14,7 +14,7 @@
 // first look to the last retake, and is closed on every way out.
 
 import { escapeHtml } from './escape.js';
-import { closeOnBackdrop } from './overlay.js';
+import { mountOverlay, closeOnBackdrop } from './overlay.js';
 import { thinking } from './thinking.js';
 import { deckFetch } from './session.js';
 
@@ -128,7 +128,7 @@ export function createFilmRecorder({
     el.className = 'decklight-narr decklight-record decklight-film';
     el.innerHTML = '<div class="narr-card" role="dialog" aria-label="Make my portrait"></div>';
     closeOnBackdrop(el, close);
-    root.appendChild(el);
+    mountOverlay(root, el);
     const mine = ++run;
     const why = cameraUnavailable();
     if (why) return render('why', { why });

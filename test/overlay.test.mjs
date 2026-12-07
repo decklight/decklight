@@ -11,8 +11,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 
-import { createOverlays, selectInList, typeaheadKeydown } from '../src/core/overlay.js';
+import { createOverlays, isImeKey, selectInList, typeaheadKeydown } from '../src/core/overlay.js';
 
 const row = () => ({
   _cls: new Set(),
@@ -94,6 +95,36 @@ test('an unhandled key is reported as not consumed, so the deck can drop it', ()
   assert.equal(h.press('F5'), false);
   assert.equal(h.press('Shift'), false, 'a modifier name is longer than one character');
   assert.deepEqual(h.calls, []);
+});
+
+test('composition owns Enter and Escape, including Safari’s confirming key', () => {
+  let picks = 0;
+  let closes = 0;
+  const actions = { onCommit: () => picks++, onClose: () => closes++ };
+  assert.equal(isImeKey({ keyCode: 229 }), true);
+  assert.equal(typeaheadKeydown({ key: 'Enter', isComposing: true }, actions), false);
+  assert.equal(typeaheadKeydown({ key: 'Escape', isComposing: false, keyCode: 229 }, actions), false);
+  assert.deepEqual([picks, closes], [0, 0]);
+  assert.equal(typeaheadKeydown({ key: 'Enter' }, actions), true);
+  assert.equal(typeaheadKeydown({ key: 'Escape' }, actions), true);
+  assert.deepEqual([picks, closes], [1, 1]);
+});
+
+test('local Enter and Escape handlers on text fields guard IME composition', () => {
+  const root = new URL('../src/core/', import.meta.url);
+  const fields = /^(?:box|c|diffEl|filter|input|label|model|n|root|ta|test|title|y)$/;
+  const failures = [];
+  for (const file of readdirSync(root).filter((entry) => entry.endsWith('.js'))) {
+    const source = readFileSync(new URL(file, root), 'utf8');
+    for (const callback of source.matchAll(/^(\s*)(?:const \w+ = \([^)]+\) => )?(\w+)\.addEventListener\('keydown', \(e\) => \{([^\n]*)(?:\n)?/gm)) {
+      if (!fields.test(callback[2])) continue;
+      const indent = callback[1].split('\n').at(-1);
+      const body = callback[3].includes('});') ? callback[3] : source.slice(callback.index + callback[0].length).split('\n' + indent + '});')[0];
+      if (!/e\.key === '(?:Enter|Escape)'/.test(body) || !/\b(?:save|close|start|commit|preventDefault|blur|flush|submit)\b/.test(body)) continue;
+      if (!body.includes('isImeKey(e)')) failures.push(file + ' (' + callback[2] + ')');
+    }
+  }
+  assert.deepEqual(failures, []);
 });
 
 // ── the registry ───────────────────────────────────────────────────────────

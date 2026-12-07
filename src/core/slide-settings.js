@@ -19,6 +19,7 @@
  * `cli/`.
  */
 
+import { isImeKey } from './overlay.js';
 import { createEditCommit } from './edit-commit.js';
 
 /** The transitions a slide may name (DECK_ANATOMY); '' is the deck's own. */
@@ -364,6 +365,7 @@ export function createSlideSettings({ instance, editmode, toast, setHidden, pict
       };
       pick.addEventListener('change', go);
       y.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         e.stopPropagation();
         if (e.key === 'Enter') { e.preventDefault(); go(); }
         else if (e.key === 'Escape') { e.preventDefault(); fillPin(); y.blur(); }
@@ -467,6 +469,7 @@ export function createSlideSettings({ instance, editmode, toast, setHidden, pict
       after();
     };
     input.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); commitIt(); }
       else if (e.key === 'Escape') { e.preventDefault(); reread(); input.blur(); }

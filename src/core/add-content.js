@@ -17,6 +17,8 @@
 // Where the page cannot follow the file in place, it reloads onto the slide,
 // and the element is selected (and its words opened) on the page that comes.
 
+import { uploadAsset } from './asset-upload.js';
+import { isImeKey } from './overlay.js';
 import { authoredIndex } from './design-system.js';
 import { createEditCommit } from './edit-commit.js';
 import { pathFrom } from './colorpicker.js';
@@ -177,18 +179,14 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
           toast(`${file.name} was not added: a video on a slide is at most ${Math.round(MAX_VIDEO_BYTES / 1e6)} MB, and it is ${Math.round(file.size / 1e6)} MB`, 6000);
           continue;
         }
-        let up;
+        let src;
         try {
-          const res = await boundedFetch((editmode.base?.() ?? '') + '/deck/edit/asset', {
-            method: 'POST', headers: { 'content-type': file.type, 'x-decklight-name': file.name }, body: file,
-          }, { ms: 600000 });
-          up = await res.json().catch(() => ({}));
-          if (!res.ok || !up.src) throw new Error(up.error || `the edit server answered ${res.status}`);
+          src = await uploadAsset(editmode.base?.() ?? '', file, { ms: 600000 });
         } catch (e) { toast(`could not add ${file.name}: ${commit.why(e)}`, 6000); continue; }
         let j;
         try {
-          j = await commit.send('/deck/edit/element/insert', { slide, index, kind: 'video', with: { src: up.src }, ...(path?.length ? { path } : {}) });
-        } catch (e) { toast(`${file.name} is in ${up.src}, but could not go on the slide: ${commit.why(e)}`, 7000); continue; }
+          j = await commit.send('/deck/edit/element/insert', { slide, index, kind: 'video', with: { src }, ...(path?.length ? { path } : {}) });
+        } catch (e) { toast(`${file.name} is in ${src}, but could not go on the slide: ${commit.why(e)}`, 7000); continue; }
         let els;
         try { els = place(sec, j); } catch (e) {
           debugLog('edit', `add video in place failed (${String(e.message || e)}) — reloading`);
@@ -275,6 +273,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     root.append(box);
     const done = () => box.remove();
     input.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Escape') { e.preventDefault(); done(); return; }
       if (e.key !== 'Enter') return;

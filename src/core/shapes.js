@@ -55,6 +55,7 @@
 import { pathFrom } from './colorpicker.js';
 import { injectedIn, isDrawn, isGroup, nodeForClick } from './pick.js';
 import { createEditCommit } from './edit-commit.js';
+import { isImeKey } from './overlay.js';
 import { clearBuildMarks, stepShowing } from './builds.js';
 import { orderGroups } from './buildlist.js';
 import { addressOf } from './build-edit.js';
@@ -62,7 +63,7 @@ import { linesOf, setLines, fitOnShape, overflowingLabels } from './diagram-labe
 import { LINE_DASHES, LINES, lineOf, CORNERS, cornersOf, cornerRadius, SHAPES, shapeGeometry, shapeBox } from '../../tools/diagram-shapes.mjs';
 import {
   IDENTITY, WIRE_TAGS, connectorsIn, isConnector, nodeNamed, nodeBox, endsOf, geometryFor, wireGeometry, setGeometry,
-  routeOf, tagForRoute, svgOf, invert, toRoot, union, applyTo, boxThrough,
+  ROUTES, routeOf, tagForRoute, svgOf, invert, toRoot, union, applyTo, boxThrough,
   wirePoints, pointAlong, nearestAlong, wireLabels, placeWireLabels,
 } from './connectors.js';
 
@@ -444,8 +445,24 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   let drag = null;    // the move in progress
   let swallowClick = false;
 
+  function capture(target, id) {
+    try { target.setPointerCapture?.(id); } catch { /* Synthetic pointer events have no active pointer. */ }
+    return target;
+  }
+
+  function release(gesture) {
+    if (gesture.capture?.hasPointerCapture?.(gesture.id)) gesture.capture.releasePointerCapture(gesture.id);
+  }
+
+  function swallowGestureClick() {
+    swallowClick = true;
+    clearTimeout(swallowGestureTimer);
+    swallowGestureTimer = setTimeout(() => { swallowClick = false; }, 350);
+  }
+  let swallowGestureTimer;
+
   root.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || drag || resizing || !e.target.closest?.('svg') || !active()) return;
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || press || drag || resizing || wiring || !e.target.closest?.('svg') || !active()) return;
     if (root.classList.contains('dl-picking')) return;   // the inspector's picker takes the click
     const sel = editbar.selected();
     let node = null; let target = null;
@@ -464,7 +481,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     if (!node || !diagramOf(target) || tagOf(node) === 'tspan') return;
     // a connector goes where its nodes are: its ends drag (its handles), its body does not
     if (isConnector(node)) return;
-    press = { id: e.pointerId, x: e.clientX, y: e.clientY, node, target, many: inMany ? many : null };
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, node, target, origin: e.target, many: inMany ? many : null };
   }, true);
 
   function beginMove(e) {
@@ -625,40 +642,51 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   }
 
   window.addEventListener('pointermove', (e) => {
+    const gesture = wiring ?? resizing ?? drag ?? press;
+    if (!gesture || e.pointerId !== gesture.id) return;
+    if (e.pointerType === 'mouse' && e.buttons === 0) { cancelGesture(); return; }
     if (wiring) { wiringMove(e); return; }
     if (resizing) { resizeMove(e); return; }
-    if (drag) { if (e.pointerId === drag.id) applyMove(e); return; }
-    if (!press || e.pointerId !== press.id) return;
+    if (drag) { applyMove(e); return; }
     if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_AFTER) return;
     const started = beginMove(e);
     if (!started) { press = null; return; }
-    drag = { ...started, id: press.id };
+    drag = { ...started, id: press.id, capture: capture(press.origin, press.id) };
     press = null;
     applyMove(e);
   });
-  async function endMove(e, { cancel = false } = {}) {
+  async function endMove({ cancel = false } = {}) {
     const d = drag;
     drag = null;
+    release(d);
     root.classList.remove('dl-shape-dragging');
     hideGuides();
-    swallowClick = true;
-    setTimeout(() => { swallowClick = false; }, 350);
     if (cancel) { restore(d.before); refit([...d.members, ...d.wires], d.svg); return; }
-    if (!d.moved) return;
-    await save(d.target, d.before, 'move');
+    swallowGestureClick();
+    if (d.moved) await save(d.target, d.before, 'move');
   }
   window.addEventListener('pointerup', (e) => {
     if (wiring) { wiringEnd(e); return; }
     if (resizing) { resizeEnd(e); return; }
-    if (drag && e.pointerId === drag.id) endMove(e);
-    press = null;
+    if (drag && e.pointerId === drag.id) endMove();
+    if (press?.id === e.pointerId) press = null;
   });
-  window.addEventListener('pointercancel', () => {
+  function cancelGesture() {
     if (wiring) wiringEnd(null, { cancel: true });
-    if (drag) endMove(null, { cancel: true });
+    if (drag) endMove({ cancel: true });
     if (resizing) resizeEnd(null, { cancel: true });
     press = null;
-  });
+  }
+  function cancelPointer(e) {
+    const gesture = wiring ?? resizing ?? drag ?? press;
+    if (gesture?.id !== e.pointerId) return;
+    if (e.type === 'lostpointercapture' && gesture.capture !== e.target) return;
+    cancelGesture();
+  }
+  window.addEventListener('pointercancel', cancelPointer);
+  window.addEventListener('lostpointercapture', cancelPointer);
+  window.addEventListener('blur', cancelGesture);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancelGesture(); });
   // the click a drag ends in selects nothing: the drag was the gesture
   root.addEventListener('click', (e) => {
     if (!swallowClick) return;
@@ -667,11 +695,19 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     e.preventDefault();
   }, true);
   window.addEventListener('keydown', (e) => {
+    if (isImeKey(e)) return;
+    if (e.key === 'Tab' && wiring && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.stopPropagation(); e.preventDefault();
+      if (e.repeat) return;
+      const next = ROUTES.indexOf(wiring.route) + (e.shiftKey ? -1 : 1);
+      wiring.route = ROUTES[(next + ROUTES.length) % ROUTES.length];
+      showWireRoute(wiring);
+      paintWire(wiring);
+      return;
+    }
     if (e.key !== 'Escape' || !(drag || resizing || wiring)) return;
     e.stopPropagation(); e.preventDefault();
-    if (wiring) wiringEnd(null, { cancel: true });
-    if (drag) endMove(null, { cancel: true });
-    if (resizing) resizeEnd(null, { cancel: true });
+    cancelGesture();
   }, true);
 
   // ── resize ────────────────────────────────────────────────────────────────
@@ -739,7 +775,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     for (const side of unit ? SIDES : []) {
       const el = Object.assign(document.createElement('div'), { className: 'dl-wire-dot', title: 'drag to a shape to connect' });
       el.setAttribute('aria-hidden', 'true');
-      el.addEventListener('pointerdown', (e) => wiringStart(e, side));
+      el.addEventListener('pointerdown', (e) => wiringStart(e));
       el.addEventListener('mousedown', (e) => e.preventDefault());
       root.appendChild(el);
       dots.push({ el, side });
@@ -799,7 +835,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   }
 
   function resizeStart(e, data) {
-    if (e.button !== 0 || !handled || !active()) return;
+    if (e.button !== 0 || press || drag || resizing || wiring || !handled || !active()) return;
     e.preventDefault(); e.stopPropagation();
     const { shape, target } = handled;
     const inv = shape.getScreenCTM?.()?.inverse();
@@ -836,7 +872,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const held = view && !data.end ? union([view, boxThrough(toSvg, boxOf(shape))]) : view;
     const guide = data.end || tagOf(shape) === 'circle' || !space ? null
       : { others: guideBoxes(svg, [shape, ...labels.map((l) => l.t), ...(group ? [group] : [])], space), within: SNAP_PX * Math.hypot(inv.a, inv.b) };
-    resizing = { id: e.pointerId, data, shape, target, inv, was, box: data.end ? null : boxOf(shape), labels, before, svg, wires, guide,
+    resizing = { id: e.pointerId, capture: capture(e.target, e.pointerId), data, shape, target, inv, was, box: data.end ? null : boxOf(shape), labels, before, svg, wires, guide,
       toSvg, space, view: held, attached, ends: data.end ? endsOf(tagOf(shape), (a) => shape.getAttribute(a)) : null, hover: null, moved: false };
     root.classList.add('dl-shape-dragging');
   }
@@ -915,14 +951,14 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const R = resizing;
     if (!R || (e && e.pointerId !== R.id)) return;
     resizing = null;
+    release(R);
     root.classList.remove('dl-shape-dragging');
     setHover(null);
     hideGuides();
     if (cancel) { restore(R.before); refit([R.shape, ...R.wires], R.svg); placeHandles(); return; }
     if (!R.moved) return;
     // the click a handle's drag ends in selects nothing: the drag was the gesture
-    swallowClick = true;
-    setTimeout(() => { swallowClick = false; }, 350);
+    swallowGestureClick();
     if (R.data.end) {
       const end = R.data.end === 1 ? 'from' : 'to';
       // dropped on a node: attached to it (a hand-drawn line becomes a connector); on the canvas: an attached end lets go
@@ -1059,25 +1095,29 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     Object.assign(litBox.style, { left: `${(s.x ?? s.left) - pad}px`, top: `${(s.y ?? s.top) - pad}px`, width: `${(s.w ?? s.width) + 2 * pad}px`, height: `${(s.h ?? s.height) + 2 * pad}px` });
   }
 
-  // a wire drawn from a dot: a dashed line after the pointer, over the stage
+  // A new wire uses the diagram's own coordinate system, including in its preview.
   let wiring = null;
+  let lastWireRoute = 'straight';
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  function wiringStart(e, side) {
-    if (e.button !== 0 || !handled?.unit || !active()) return;
+  function wireTag(route) {
+    return route === 'elbow' ? 'polyline' : route === 'curve' ? 'path' : 'line';
+  }
+  function wiringStart(e) {
+    if (e.button !== 0 || press || drag || resizing || wiring || !handled?.unit || !active()) return;
     e.preventDefault(); e.stopPropagation();
     const { unit, target } = handled;
-    const s = screenBox(unit);
-    if (!s) return;
-    const from = { top: { x: s.x + s.w / 2, y: s.y }, right: { x: s.x + s.w, y: s.y + s.h / 2 }, bottom: { x: s.x + s.w / 2, y: s.y + s.h }, left: { x: s.x, y: s.y + s.h / 2 } }[side];
+    const svg = svgOf(unit);
+    if (!svg?.getScreenCTM?.() || !nodeBox(unit, IDENTITY, svg)) return;
     const ghost = document.createElementNS(SVG_NS, 'svg');
     ghost.setAttribute('class', 'dl-wire-ghost');
     ghost.setAttribute('aria-hidden', 'true');
-    const line = document.createElementNS(SVG_NS, 'line');
     const tip = document.createElementNS(SVG_NS, 'circle');
     tip.setAttribute('r', '4');
-    ghost.append(line, tip);
-    root.appendChild(ghost);
-    wiring = { id: e.pointerId, unit, target, svg: svgOf(unit), from, ghost, line, tip, hover: null };
+    ghost.append(tip);
+    const hint = Object.assign(document.createElement('span'), { className: 'dl-wire-route-hint', hidden: true });
+    hint.setAttribute('role', 'status');
+    root.append(ghost, hint);
+    wiring = { id: e.pointerId, capture: capture(e.target, e.pointerId), unit, target, svg, route: lastWireRoute, ghost, tip, hint, hover: null };
     root.classList.add('dl-wiring');
     window.getSelection?.()?.removeAllRanges();
     wiringMove(e);
@@ -1085,25 +1125,56 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   function wiringMove(e) {
     const W = wiring;
     if (!W || e.pointerId !== W.id) return;
-    const hit = e.metaKey || e.ctrlKey ? null : joinableAt(e.clientX, e.clientY, W.svg, [W.unit]);
-    W.hover = hit;
-    setHover(hit);
-    const to = { x: e.clientX, y: e.clientY };
-    for (const [a, v] of [['x1', W.from.x], ['y1', W.from.y], ['x2', to.x], ['y2', to.y]]) W.line.setAttribute(a, String(v));
-    W.tip.setAttribute('cx', String(to.x)); W.tip.setAttribute('cy', String(to.y));
+    W.pointer = { x: e.clientX, y: e.clientY };
+    W.hover = e.metaKey || e.ctrlKey ? null : joinableAt(e.clientX, e.clientY, W.svg, [W.unit]);
+    setHover(W.hover);
+    paintWire(W);
+  }
+  function paintWire(W) {
+    const screen = W.svg.getScreenCTM?.();
+    const from = nodeBox(W.unit, IDENTITY, W.svg);
+    if (!screen || !from) return;
+    const point = applyTo(screen.inverse(), W.pointer);
+    const to = (W.hover && nodeBox(W.hover, IDENTITY, W.svg)) || { ...point, w: 0, h: 0 };
+    const tag = wireTag(W.route);
+    if (!W.line || tagOf(W.line) !== tag) {
+      W.line?.remove();
+      W.line = document.createElementNS(SVG_NS, tag);
+      W.line.classList.add('dl-wire-route');
+      W.line.setAttribute('vector-effect', 'non-scaling-stroke');
+      W.ghost.prepend(W.line);
+    }
+    W.line.setAttribute('transform', 'matrix(' + [screen.a, screen.b, screen.c, screen.d, screen.e, screen.f].join(' ') + ')');
+    const geometry = geometryFor(tag, W.route, from, to);
+    setGeometry(W.line, geometry);
+    const tip = applyTo(screen, endsOf(tag, (attr) => geometry[attr])?.end ?? point);
+    W.tip.setAttribute('cx', String(tip.x));
+    W.tip.setAttribute('cy', String(tip.y));
+    W.hint.style.left = (W.pointer.x + 14) + 'px';
+    W.hint.style.top = (W.pointer.y + 14) + 'px';
+  }
+  function showWireRoute(W) {
+    W.hint.hidden = false;
+    W.hint.textContent = { straight: 'Straight', elbow: 'Elbow', curve: 'Curved' }[W.route];
+    clearTimeout(W.hintTimer);
+    W.hintTimer = setTimeout(() => { W.hint.hidden = true; }, 1000);
   }
   async function wiringEnd(e, { cancel = false } = {}) {
     const W = wiring;
     if (!W || (e && e.pointerId !== W.id)) return;
+    if (e) wiringMove(e);
     wiring = null;
+    release(W);
     W.ghost.remove();
+    clearTimeout(W.hintTimer);
+    W.hint.remove();
     setHover(null);
     root.classList.remove('dl-wiring');
-    swallowClick = true;
-    setTimeout(() => { swallowClick = false; }, 350);
-    // dropped on the canvas, or given up: nothing is made
-    if (cancel || !W.hover) return;
-    await connect(W.target, W.unit, W.hover);
+    if (cancel) return;
+    swallowGestureClick();
+    if (!W.hover) return;
+    lastWireRoute = W.route;
+    await connect(W.target, W.unit, W.hover, W.route);
   }
 
   /** Arrowhead definitions the server added, put where it put them: a new `<defs>`, or a marker in the one there. */
@@ -1116,7 +1187,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   }
 
   /** A connector from node `from` to node `to`, written by the server and put on the slide, selected. */
-  async function connect(target, from, to) {
+  async function connect(target, from, to, route = 'straight') {
     if (!editmode.available?.()) { toast(editmode.cannot?.('connecting shapes') ?? 'this page cannot write the deck', 3200); return null; }
     const svg = svgOf(from);
     const path = svg && pathFrom(target.top, svg);
@@ -1125,8 +1196,8 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     if (!path || !ends.from.path || !ends.to.path || !a || !b) { toast('those are the engine’s, not the file’s — nothing to connect', 2600); return null; }
     let j;
     try {
-      // as a line, last in the svg: its space is the svg's own
-      j = await post('/deck/edit/element/connector', { slide: target.slide, index: target.index, op: 'add', path, tag: 'svg', nodes: ends, geometry: geometryFor('line', 'straight', a, b) });
+      // The connector is appended in the diagram's coordinate space.
+      j = await post('/deck/edit/element/connector', { slide: target.slide, index: target.index, op: 'add', path, tag: 'svg', nodes: ends, route, geometry: geometryFor(wireTag(route), route, a, b) });
     } catch (e) { toast(`not connected: ${commit.why(e)}`, 6000); return null; }
     let wire;
     try {

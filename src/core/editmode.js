@@ -17,7 +17,7 @@
 // edit surface at all, and a clicker should never have cost you one.
 
 import { normalizeDeckPath } from '../../tools/deck-identity.mjs';
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { activeOption, mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { reloadLine } from './debuglog.js';
 import { holdDraft, unsavedDrafts, draftList, heldReloadText } from './drafts.js';
 import { conceptOf, pathFrom } from './colorpicker.js';
@@ -237,6 +237,7 @@ export function createEditMode({
       const open = () => openCommit();
       commitChip.addEventListener('click', open);
       commitChip.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
       });
       root.appendChild(commitChip);
@@ -291,7 +292,7 @@ export function createEditMode({
     commitEl.className = 'decklight-narr decklight-commit';
     commitEl.innerHTML = '<div class="narr-card" role="dialog" aria-label="Commit"></div>';
     closeOnBackdrop(commitEl, closeCommit);
-    root.appendChild(commitEl);
+    mountOverlay(root, commitEl, { initial: '.commit-message, textarea' });
     const card = commitEl.querySelector('.narr-card');
     const el = (tag, cls, text) => {
       const e = document.createElement(tag);
@@ -319,7 +320,8 @@ export function createEditMode({
     // never hears a key typed into a field, so a box that swallows Esc is a
     // window that cannot be closed from the keyboard where the caret is
     const typing = (box, onSubmit) => box.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); closeCommit(); return; }
+      if (isImeKey(e)) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCommit(); return; }
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onSubmit(); }
       if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyK') return;   // the commit chord: the deck's, to close
       e.stopPropagation();
@@ -674,7 +676,8 @@ export function createEditMode({
     };
     tagGo.addEventListener('click', tag);
     tagInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); closeCommit(); return; }
+      if (isImeKey(e)) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCommit(); return; }
       if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); tag(); return; }
       if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyK') return;   // the commit chord: the deck's, to close
       e.stopPropagation();
@@ -1183,7 +1186,7 @@ export function createEditMode({
       + '<div class="tp-list" role="listbox" aria-label="Upstream commits"></div>'
       + '<div class="up-actions tr-actions"></div></div></div>';
     closeOnBackdrop(upEl, closeUpstream);
-    root.appendChild(upEl);
+    mountOverlay(root, upEl, { label: 'Deck update', dialog: () => upEl?.querySelector('.tp-panel') });
     await renderUpstream(status);
   }
 
@@ -1557,7 +1560,10 @@ export function createEditMode({
     return { el, card, title };
   }
   function mountTypingCard(el, dock) {
-    root.appendChild(el);
+    el.classList.add('dl-editor-region');
+    mountOverlay(root, el, {
+      modal: () => dock.isFloat(), label: el.querySelector('.ed-heading').textContent, initial: 'textarea',
+    });
     // no backdrop to click: a dockable card dims nothing (the × and Esc close)
     dock.reserveGutter();
     const onResize = () => dock.reserveGutter();
@@ -1846,6 +1852,7 @@ export function createEditMode({
       paintModel();
     });
     model.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Enter') { model.blur(); e.preventDefault(); }
       else if (e.key === 'Escape') { toggleAgentAsk(); e.preventDefault(); }
       e.stopPropagation();
@@ -1881,6 +1888,7 @@ export function createEditMode({
       }
     };
     ta.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { send(); e.preventDefault(); }
       else if (e.key === 'Escape') { toggleAgentAsk(); e.preventDefault(); }
       e.stopPropagation();
@@ -2394,6 +2402,7 @@ export function createEditMode({
     };
     if (!notesRO) notesSave = save;
     ta.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { if (!notesRO) save(); e.preventDefault(); }
       else if (e.key === 'Escape') { toggleEditor(); e.preventDefault(); }
       // read-only, a box with the caret in it must not eat the deck's keys:
@@ -2541,6 +2550,7 @@ export function createEditMode({
     wholeBtn.addEventListener('click', () => setView(false));
     buildBtn.addEventListener('click', () => setView(true));
     diffEl.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { save(); e.preventDefault(); }
       else if (e.key === 'Escape') { showDiff(false); e.preventDefault(); }
       e.stopPropagation();
@@ -3092,6 +3102,7 @@ export function createEditMode({
     const rows = menuEl.querySelectorAll('.cm-row');
     if (!rows.length) return;
     menuSel = selectInList(rows, i, 'cm-selected', { scroll });
+    activeOption(menuEl.querySelector('.cm-list'), rows[menuSel]);
   }
 
   function openElementMenu(x, y, target, view = 'main', { above = false, rows = null, label = 'Element edit menu' } = {}) {
@@ -3109,8 +3120,10 @@ export function createEditMode({
     list.setAttribute('aria-label', label);
     card.appendChild(list);
     menuEl.appendChild(card);
-    root.appendChild(menuEl);
+    list.tabIndex = -1;
+    mountOverlay(root, menuEl, { modal: false });
     renderElementMenu();
+    list.focus({ preventScroll: true });
     // Anchored at the click, but never pushed off the deck's own box — a menu
     // that opens partway off-screen is not "cursor-anchored", it is broken.
     const rect = root.getBoundingClientRect();
@@ -3399,6 +3412,7 @@ export function createEditMode({
     const input = document.createElement('input');
     input.type = 'text'; input.placeholder = 'concept name — agent, tools, data…'; input.setAttribute('aria-label', 'New concept name');
     input.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); const v = input.value.trim(); if (v) commitConcept(v); }
       else if (e.key === 'Escape') { e.preventDefault(); menuView = 'concept'; renderElementMenu(); }
@@ -3572,6 +3586,7 @@ export function createEditMode({
       }
     };
     ta.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { save(); e.preventDefault(); }
       else if (e.key === 'Escape') { closeContentEditor(); e.preventDefault(); }
       e.stopPropagation();
@@ -3586,7 +3601,8 @@ export function createEditMode({
     actions.appendChild(btn);
     card.append(head, wrap, actions, editorDock.foot(`${SAVE_CHORD_HINT} saves · Esc closes`, 'ed-foot'));
     contentEl.appendChild(card);
-    root.appendChild(contentEl);
+    contentEl.classList.add('dl-editor-region');
+    mountOverlay(root, contentEl, { modal: () => editorDock.isFloat(), label: 'Edit HTML', initial: 'textarea' });
     // no backdrop to click: a dockable panel dims nothing (the × and Esc close)
     editorDock.reserveGutter();
     onEditorResize = () => editorDock.reserveGutter();
@@ -4083,7 +4099,7 @@ export function createEditMode({
       list.appendChild(row);
     });
     closeOnBackdrop(restoreEl, closeRestore);
-    root.appendChild(restoreEl);
+    mountOverlay(root, restoreEl, { label: 'Deck history', dialog: () => restoreEl?.querySelector('.tp-panel') });
     window.addEventListener('message', onPreviewState);
     selectRestoreRow(0, true);
   }
@@ -4404,6 +4420,7 @@ export function createEditMode({
     }
     save.addEventListener('click', submit);
     wizEl.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
     });
   }

@@ -846,6 +846,18 @@ test('POST /deck/edit/asset saves a dropped image under assets/, named safely', 
     'the bytes are saved as they arrived — an editor that rewrote them would be lying about the slide');
 });
 
+test('POST /deck/edit/asset decodes Unicode names before making a safe stem', async (t) => {
+  const { routes } = harness(t, THREE);
+  const french = await upload(routes, { name: encodeURIComponent('Capture d’écran.png') });
+  const japanese = await upload(routes, { name: encodeURIComponent('スクリーンショット.png') });
+  const malformed = await upload(routes, { name: '%E0%A4%A.png' });
+  const legacy = await upload(routes, { name: 'Mon été.png' });
+  assert.equal(french.body.src, 'assets/capture-d-cran.png');
+  assert.equal(japanese.body.src, 'assets/image.png');
+  assert.equal(malformed.body.src, 'assets/image-2.png');
+  assert.equal(legacy.body.src, 'assets/mon-t.png');
+});
+
 test('POST /deck/edit/asset never writes outside assets/, whatever the name claims', async (t) => {
   const { routes, dir } = harness(t, THREE);
   for (const [name, expected] of [

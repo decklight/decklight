@@ -11,7 +11,7 @@
 // edit server passes it straight through and the two can never disagree about
 // what a range means.
 
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 
 /**
  * '5-9' → { from: 5, to: 9 }, '7' → { from: 7, to: 7 }, null when it is not a
@@ -373,6 +373,7 @@ export function createRangePicker({ root, overlays }) {
         // The deck's keyboard stops at a text box (engine.js returns early for
         // one), so the box answers the keys that would otherwise go nowhere.
         input.addEventListener('keydown', (e) => {
+          if (isImeKey(e)) return;
           if (e.key === 'Enter') { e.preventDefault(); pick(i); }
           else if (e.key === 'Escape') { e.preventDefault(); close(); }
           else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -410,7 +411,7 @@ export function createRangePicker({ root, overlays }) {
     say('');
     el.append(card);
     closeOnBackdrop(el, close);
-    root.appendChild(el);
+    mountOverlay(root, el);
     const at = rows.findIndex((c) => isRange(c) && c.slides === current);
     const scope = at >= 0 ? at : current ? rows.findIndex((c) => c.custom) : 0;
     if (action) {

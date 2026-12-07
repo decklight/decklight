@@ -19,6 +19,7 @@
  * that changed.
  */
 
+import { mountOverlay, isImeKey } from './overlay.js';
 import { authoredTop, authoredIndex } from './design-system.js';
 import { boundedFetch } from './devmode.js';
 import { pathFrom } from './colorpicker.js';
@@ -30,7 +31,7 @@ import { createListSessions } from './list-session.js';
 import { createEditCommit } from './edit-commit.js';
 import { cleanPasted, cleanTyped } from './list-edit.js';
 import { labelOf, linesOf, setLines } from './diagram-labels.js';
-import { deckFetch } from './session.js';
+import { uploadAsset } from './asset-upload.js';
 import { plainTurn } from './conversation.js';
 import { plainWriting, writesPlainText } from './letter-writing.js';
 
@@ -529,7 +530,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     list.setAttribute('aria-label', 'slides of this deck');
     box.append(why, list);
     linkBox = { box, input, why, list, range, link, cur };
-    root.appendChild(box);
+    mountOverlay(root, box);
     // under the words, kept on screen
     const r = range.getBoundingClientRect();
     const w = box.offsetWidth;
@@ -539,6 +540,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     if (globalThis.CSS?.highlights && typeof globalThis.Highlight === 'function') CSS.highlights.set(HL, new Highlight(range));
     input.addEventListener('input', () => { why.textContent = ''; box.classList.remove('refused'); input.removeAttribute('aria-invalid'); suggest(); });
     box.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       // the box's keys are its own: the deck and the element hear none
       e.stopPropagation();
       const k = e.key;
@@ -946,6 +948,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     input.addEventListener('input', () => placeLabel(cur));
     // keys typed here are the label's: ⏎ saves, Esc gives up, the deck hears none
     input.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveInline(); }
       else if (e.key === 'Escape') { e.preventDefault(); cancelInline(); }
@@ -1055,6 +1058,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
   // Keys typed into the element belong to it: Enter saves (Shift+Enter breaks
   // a line), Escape gives up, and nothing reaches the deck's shortcuts.
   root.addEventListener('keydown', (e) => {
+    if (isImeKey(e)) return;
     if (!editing || e.target !== editing.el) return;
     e.stopPropagation();
     if (editing.code) {
@@ -1167,15 +1171,11 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     const job = (async () => { for (const [n, file] of files.entries()) {
       const more = n < files.length - 1;
       try {
-        const up = await deckFetch(base() + '/deck/edit/asset', {
-          method: 'POST', headers: { 'content-type': file.type, 'x-decklight-name': file.name }, body: file,
-        });
-        const j = await up.json().catch(() => ({}));
-        if (!up.ok) throw new Error(j.error || String(up.status));
-        const placed = await commit.send('/deck/edit/element/image', { slide: where.slide, index, ...(path?.length ? { path } : {}), src: j.src, alt: altFromName(file.name), more }, { quiet: false });
+        const src = await uploadAsset(base(), file);
+        const placed = await commit.send('/deck/edit/element/image', { slide: where.slide, index, ...(path?.length ? { path } : {}), src, alt: altFromName(file.name), more }, { quiet: false });
         // a second picture goes after the first, not before it (in the same column, when it went into one)
         if (Number.isInteger(placed.index)) { index = placed.index; path = placed.path?.length ? placed.path : null; }
-        toast(`${file.name} added to slide ${where.slide} as ${j.src}${more ? '' : ' — reloading'}`, 2200);
+        toast(`${file.name} added to slide ${where.slide} as ${src}${more ? '' : ' — reloading'}`, 2200);
       } catch (err) {
         toast(`could not add ${file.name}: ${String(err.message || err)}`, 6000);
       }

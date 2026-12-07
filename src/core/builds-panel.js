@@ -11,6 +11,7 @@
 // This module reads the slide and says what each step is in words; the rows
 // themselves are buildlist.js's, pure. Nothing here writes the file.
 
+import { isImeKey } from './overlay.js';
 import { buildRows, beatsLine, firstWords, moveClick, mergeClick, splitClick, orderGroups, evenStops, stagesOf, stopsWith } from './buildlist.js';
 import { stepShowing, buildsPerItem, parseDrawStops } from './builds.js';
 import { authoredIndex } from './design-system.js';
@@ -396,7 +397,7 @@ export function createBuildsPanel({ instance, select = null, edit = null, writab
       document.removeEventListener('keydown', onKey, true);
       document.documentElement.classList.remove('dl-placing-stop');
     };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); say('no stop placed', 1400); } };
+    const onKey = (e) => { if (!isImeKey(e) && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); say('no stop placed', 1400); } };
     const onDown = (e) => {
       if (!e.target?.closest?.('.decklight-stage')) return;   // a press on the panel is the panel's
       e.preventDefault();

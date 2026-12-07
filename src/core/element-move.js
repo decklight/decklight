@@ -22,6 +22,7 @@
 // The notes, sources and rehearsed time stay last: nothing moves onto them or
 // past them, here or on the server.
 
+import { isImeKey } from './overlay.js';
 import { createEditCommit } from './edit-commit.js';
 import { fileIndexOf } from './design-system.js';
 import { atDepth } from './pick.js';
@@ -295,7 +296,7 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
   }
   function onCancel() { if (drag?.on) swallowClick = true; endDrag(); }
   function onKey(e) {
-    if (!drag?.on || e.key !== 'Escape') return;
+    if (isImeKey(e) || !drag?.on || e.key !== 'Escape') return;
     e.preventDefault();
     e.stopImmediatePropagation();
     swallowClick = true;

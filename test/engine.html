@@ -1867,8 +1867,14 @@
       const nameOf = (n) => n.getAttribute('data-node') ?? (n.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-') || n.tagName.toLowerCase());
       const write = (tag, attrs) => `<${tag}${[...attrs].map(([k, v]) => ` ${k}="${v}"`).join('')}/>`;
       if (b.op === 'add') {
-        const from = nameOf(at(b.nodes.from.path)); const to = nameOf(at(b.nodes.to.path)); const g = b.geometry;
-        const html = `<line class="cn-new" data-from="${from}" data-to="${to}" x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}" stroke="#888" stroke-width="6" marker-end="url(#cn-arr)"/>`;
+        const from = nameOf(at(b.nodes.from.path)); const to = nameOf(at(b.nodes.to.path));
+        const tag = b.route === 'elbow' ? 'polyline' : b.route === 'curve' ? 'path' : 'line';
+        const attrs = new Map(Object.entries({
+          class: 'cn-new', 'data-from': from, 'data-to': to, ...b.geometry,
+          stroke: '#888', 'stroke-width': '6', 'marker-end': 'url(#cn-arr)',
+          ...(tag === 'line' ? {} : { fill: 'none', 'data-route': b.route }),
+        }));
+        const html = write(tag, attrs);
         return { added: { path: [kids(svg).length], html }, wire: { path: [kids(svg).length], html }, defs: [], named: { from, to } };
       }
       const w = at(b.wire.path);
@@ -2049,8 +2055,9 @@
       const inner = window.fetch;
       window.fetch = async (url, init) => {
         if (init?.body instanceof Blob) {
-          CALLS.post.push({ u: String(url), body: { file: init.body.name } });
-          return json({ ok: true, src: `assets/${init.body.name}`, bytes: init.body.size });
+          const encoded = new Headers(init.headers).get('x-decklight-name');
+          CALLS.post.push({ u: String(url), body: { file: init.body.name, encoded } });
+          return json({ ok: true, src: 'assets/' + init.body.name, bytes: init.body.size });
         }
         return inner(url, init);
       };
@@ -3672,6 +3679,15 @@
         press('Enter');
         await settle(); await settle();
         r.opens = !!document.querySelector(C) && q('.narr-head')?.textContent === 'Deck settings · saved in the deck';
+        const dialog = q('[role="dialog"]');
+        const options = [...dialog.querySelectorAll('button, input, select')].filter((n) => n.tabIndex >= 0 && !n.disabled && n.getClientRects().length);
+        const tab = (from, reverse) => {
+          from.focus();
+          from.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: reverse, bubbles: true, cancelable: true }));
+          return document.activeElement;
+        };
+        r.deckSettingsIsModal = dialog.getAttribute('aria-modal') === 'true' && dialog.getAttribute('aria-label') === 'Deck settings' && dialog.contains(document.activeElement);
+        r.deckSettingsWraps = tab(options.at(-1), false) === options[0] && tab(options[0], true) === options.at(-1);
         const selected = (k) => dd(k)?.querySelector('select')?.selectedOptions[0]?.textContent;
         r.readsTheFile = dd('title')?.querySelector('input')?.value === 'Talk' && selected('transition') === 'fade' && selected('slideNumber') === 'off'
           && dd('controls')?.querySelector('input').checked === true && selected('pinTitles') === 'at the same height'
@@ -3685,8 +3701,14 @@
         await settle(); await settle();
         r.logoUploaded = CALLS.post.some((c) => c.u.includes('/deck/edit/asset') && c.body.file === 'logo.svg')
           && dd('logo').querySelector('input').value === 'assets/logo.svg';
-        await type(dd('title').querySelector('input'), 'Quarterly review');
-        saveBtn().click();
+        const titleField = dd('title').querySelector('input');
+        await type(titleField, 'Quarterly review');
+        titleField.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        titleField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+        titleField.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+        await settle();
+        r.compositionDoesNotSaveSettings = !!document.querySelector(C) && posts().length === 0;
+        titleField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         await settle(); await settle();
         const p1 = posts().pop();
         r.oneWriteOfWhatChanged = posts().length === 1 && JSON.stringify(p1?.set) === JSON.stringify({ slideNumber: 'n/N', logo: { onLight: 'assets/logo.svg' } })
@@ -3694,7 +3716,9 @@
         r.closesAndSaysItReloads = !document.querySelector(C) && /reloads/.test(toasts());
 
         // the Slide menu's door; nothing changed is no write
-        document.querySelector('.decklight-editbar .eb-slide')?.click();
+        const opener = document.querySelector('.decklight-editbar .eb-slide');
+        opener?.focus();
+        opener?.click();
         await settle();
         [...document.querySelectorAll('.decklight-ctxmenu .cm-row')].find((n) => n.textContent === 'Deck settings…')?.click();
         await settle(); await settle();
@@ -3702,6 +3726,7 @@
         saveBtn().click();
         await settle();
         r.nothingChangedNoWrite = posts().length === 1 && !document.querySelector(C);
+        r.focusReturnsToSlideButton = document.activeElement === opener;
 
         // a pause that is not a number is said, and nothing is sent
         press('/'); for (const ch of 'deck settings') press(ch); press('Enter');
@@ -3729,6 +3754,17 @@
         press('Enter');
         await settle();
         r.settingsSaysThisBrowser = document.querySelector('.decklight-settings .narr-head')?.textContent === 'Settings · this browser';
+        press('Escape');
+        await settle();
+        press('i');
+        await settle();
+        const inspector = document.querySelector('.decklight-inspector');
+        const slide = document.querySelector('.decklight-stage > section.active');
+        opener.focus();
+        press('F6');
+        r.focusMovesBetweenRegions = inspector?.getAttribute('role') === 'complementary' && document.activeElement === inspector;
+        press('F6');
+        r.focusMovesBetweenRegions &&= document.activeElement === slide;
         press('Escape');
         r.PASS = Object.entries(r).every(([k, v]) => k === 'PASS' || v === true);
       }
@@ -4557,6 +4593,19 @@
           ptr('pointerdown', box, c0.x, c0.y); ptr('pointermove', document.body, c0.x + 2, c0.y + 1); ptr('pointerup', document.body, c0.x + 2, c0.y + 1);
           await settle();
           r.jitterIsNoDrag = geometry().length === 0 && !group.hasAttribute('transform');
+          ptr('pointerdown', box, c0.x, c0.y);
+          ptr('pointermove', document.body, c0.x + 30, c0.y, { pointerType: 'mouse', buttons: 1 });
+          const movedBeforeBlur = group.hasAttribute('transform');
+          window.dispatchEvent(new Event('blur'));
+          ptr('pointermove', document.body, c0.x + 60, c0.y, { pointerType: 'mouse', buttons: 0 });
+          await settle();
+          r.blurRestoresTheMove = movedBeforeBlur && !group.hasAttribute('transform') && geometry().length === 0 && !deck._shapes.busy();
+          ptr('pointerdown', box, c0.x, c0.y);
+          ptr('pointermove', document.body, c0.x + 30, c0.y, { pointerType: 'mouse', buttons: 1 });
+          const movedBeforeButtonLoss = group.hasAttribute('transform');
+          ptr('pointermove', document.body, c0.x + 60, c0.y, { pointerType: 'mouse', buttons: 0 });
+          await settle();
+          r.lostButtonCancelsTheMove = movedBeforeButtonLoss && !group.hasAttribute('transform') && geometry().length === 0 && !deck._shapes.busy();
           // the drag: a box and its label are one group, moved by a translate in the svg's units, off its panel
           const dx = 330 * k; const dy = 20 * k;
           await dragFrom(box, centre(box), dx, dy);
@@ -4823,6 +4872,37 @@
           const hc = posts('connector').at(-1);
           r.handLineAttaches = hc?.op === 'reconnect' && hc.end === 'to' && at(hc.node.path) === '[3]' && hc.node.tag === 'ellipse'
             && hand.getAttribute('data-to') === 'cache' && onEllipse(num(hand, 'x2'), num(hand, 'y2'), 420, 100);
+          const beginWire = async () => {
+            await clickAt(q('.cn-db-box'), centre(q('.cn-db-box')));
+            const start = centre(dot('top'));
+            const dest = centre(q('.cn-api-box'));
+            ptr('pointerdown', dot('top'), start.x, start.y);
+            ptr('pointermove', document.body, dest.x, dest.y);
+            return dest;
+          };
+          const beforeRoutes = posts('connector').length;
+          let dest = await beginWire();
+          window.dispatchEvent(new Event('blur'));
+          release(dest);
+          await settle();
+          r.blurGivesUpWire = !document.querySelector('.dl-wire-ghost') && posts('connector').length === beforeRoutes;
+          dest = await beginWire();
+          press('Tab');
+          r.elbowPreview = !!document.querySelector('.dl-wire-ghost polyline') && document.querySelector('.dl-wire-route-hint')?.textContent === 'Elbow';
+          release(dest); await settle(); await settle();
+          const elbowDrawn = authored().at(-1);
+          r.drawnElbow = posts('connector').length === beforeRoutes + 1 && elbowDrawn.matches('polyline[data-route="elbow"][data-from][data-to]');
+          dest = await beginWire();
+          press('Tab');
+          r.curvePreview = !!document.querySelector('.dl-wire-ghost path');
+          press('Tab', { shiftKey: true });
+          r.shiftTabCyclesBack = !!document.querySelector('.dl-wire-ghost polyline');
+          press('Tab');
+          release(dest); await settle(); await settle();
+          r.drawnCurve = posts('connector').length === beforeRoutes + 2 && authored().at(-1).matches('path[data-route="curve"][data-from][data-to]');
+          dest = await beginWire();
+          release(dest); await settle(); await settle();
+          r.remembersRoute = posts('connector').length === beforeRoutes + 3 && authored().at(-1).matches('path[data-route="curve"]');
           r.PASS = Object.values(r).every((v) => v === true);
         } else if (mode === 'wirelabel') {
           // SVG_DIAGRAMS, a label on a wire: Wire ▸ Label… puts one at its
@@ -5444,6 +5524,13 @@
         const br = hs.find((h) => h.hx === 1 && h.hy === 1)?.el;
         if (br) {
           const b = br.getBoundingClientRect(); const c = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+          const before = dia.getAttribute('points');
+          ptr('pointerdown', br, c.x, c.y);
+          ptr('pointermove', document.body, c.x + 40 * k, c.y + 20 * k);
+          const changed = dia.getAttribute('points') !== before;
+          window.dispatchEvent(new Event('blur'));
+          await settle();
+          r.blurRestoresTheResize = changed && dia.getAttribute('points') === before && geometry().length === 0 && !deck._shapes.busy();
           ptr('pointerdown', br, c.x, c.y);
           for (const f of [0.3, 1]) ptr('pointermove', document.body, c.x + 40 * k * f, c.y + 20 * k * f);
           ptr('pointerup', document.body, c.x + 40 * k, c.y + 20 * k);
@@ -5654,6 +5741,12 @@
         press('ArrowRight');
         r.keysStayInTheText = deck.state.slide === 1;
         h1.textContent = 'One, edited';
+        h1.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        h1.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+        h1.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 229, bubbles: true, cancelable: true }));
+        h1.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+        await settle();
+        r.compositionLeavesTheEditOpen = h1.isContentEditable && h1.textContent === 'One, edited' && !CALLS.post.some((c) => c.u.includes('/deck/edit/element/content'));
         h1.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         await settle();
         await settle();
@@ -6994,6 +7087,13 @@
           r.uploadedLikeADrop = posts('/deck/edit/asset').some((c) => c.body.file === 'image.png');
           r.placedAfterTheSelection = placed?.slide === 1 && placed?.index === 1 && placed?.src === 'assets/image.png';
           r.altLeftEmpty = placed?.alt === '';
+          for (const name of ['Capture d’écran.png', 'スクリーンショット.png']) {
+            pasteOn(document.body, (dt) => dt.items.add(new File(['png'], name, { type: 'image/png' })));
+            await until(() => images().some((image) => image.src === 'assets/' + name));
+          }
+          r.unicodeUploads = ['Capture d’écran.png', 'スクリーンショット.png'].every((name) =>
+            posts('/deck/edit/asset').some((c) => c.body.encoded === encodeURIComponent(name)) &&
+            images().some((image) => image.src === 'assets/' + name));
           r.saysSo = [...document.querySelectorAll('.decklight-toast')].some((n) => /image\.png added to slide 1/.test(n.textContent));
           r.PASS = Object.entries(r).every(([k, v]) => k === 'PASS' || v === true);
           sink.textContent = 'DECKLIGHT-ENGINE-RESULTS ' + JSON.stringify(r);
