@@ -16,6 +16,7 @@
 // probe — wireRemote, below — because it belongs to a server with no
 // edit surface at all, and a clicker should never have cost you one.
 
+import { normalizeDeckPath } from '../../tools/deck-identity.mjs';
 import { closeOnBackdrop, selectInList } from './overlay.js';
 import { reloadLine } from './debuglog.js';
 import { holdDraft, unsavedDrafts, draftList, heldReloadText } from './drafts.js';
@@ -747,6 +748,18 @@ export function createEditMode({
             debugLog('edit', `server edits ${j.name}, this deck is ${here} — not wiring up`);
             continue;
           }
+          if (location.protocol === 'file:' && !config.edit?.url && here && j.name === here) {
+            const host = location.hostname ? '//' + location.hostname : '';
+            const path = normalizeDeckPath(host + decodeURIComponent(location.pathname));
+            const bytes = globalThis.crypto?.subtle
+              ? await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(path))
+              : null;
+            const id = bytes && Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+            if (!id || !Array.isArray(j.fileIds) || !j.fileIds.includes(id)) {
+              toast('an edit server is running for another ' + here + ': open this one with decklight ' + here, 6000);
+              continue;
+            }
+          }
           // A server is running and this page is not the one it served: a
           // deck opened from disk, or one another server handed out. It has
           // no session token (session.js), so the server tells it that it is
@@ -817,6 +830,7 @@ export function createEditMode({
           // the server says what wrote the file; the debug log keeps it across
           // the reload. An outside edit of slides alone is swapped in place.
           es.onmessage = (ev) => fileChanged(ev.data);
+          es.addEventListener('history', (ev) => { try { noteHistory(JSON.parse(ev.data)); } catch { /* malformed event */ } });
           // the server gone (stopped, crashed, the laptop asleep): said at once,
           // because every save from here fails until it is back
           es.onerror = () => {
@@ -2063,6 +2077,7 @@ export function createEditMode({
   // the in-place writes made here, the way every page module makes one (edit-commit.js)
   const commit = createEditCommit({
     base: () => editBase, pageId: () => PAGE_ID, offline: () => offline,
+    gitCommitting: () => commitNow?.committing === true,
     noteHistory: (j) => noteHistory(j), trackWrite: (p) => trackWrite(p), reloadWhenSafe: (why) => reloadWhenSafe(why),
   });
   function patchNotes(slide, asideInner, from = null) {

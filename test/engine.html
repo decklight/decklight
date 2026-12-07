@@ -271,7 +271,12 @@
       }
       // no-trust mode (notrustmode): the one probe says so, and nothing edits
       if (HARNESS_MODE === 'notrustmode') {
-        if (u.includes('/deck/ping')) return json({ ok: true, name: 'engine.html', noTrust: true, locked: true, phone: false, container: false });
+        if (u.includes('/deck/ping')) {
+          const pathname = decodeURIComponent(location.pathname).replace(/^\/([a-z]):/i, (_, drive) => drive.toUpperCase() + ':');
+          const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pathname));
+          const fileIds = [Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')];
+          return json({ ok: true, name: 'engine.html', fileIds, noTrust: true, locked: true, phone: false, container: false });
+        }
       }
       if (HARNESS_MODE === 'commit') {
         if (u.includes('/deck/ping')) {

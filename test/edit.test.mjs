@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, mkdirSync, rmSync, existsSync, statSync, symlinkSync } from 'node:fs';
+import { chmodSync, renameSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, mkdirSync, rmSync, existsSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -2196,7 +2196,7 @@ test('a request that does not name this server in Host is refused on every path'
   assert.equal((await rawReq(base, { path: '/notes.txt', headers: { host: `localhost:${port}` } })).status, 200);
 });
 
-test('the ping still answers a deck opened from disk, and tells it nothing of the deck', async (t) => {
+test('a disk ping discloses only the deck name and path fingerprints', async (t) => {
   const dir = tmp(t);
   writeFileSync(path.join(dir, 'deck.html'), DECK);
   const { base } = await startEdit(t, dir, { env: { PATH: dir } });
@@ -2206,14 +2206,16 @@ test('the ping still answers a deck opened from disk, and tells it nothing of th
   const file = await rawReq(base, { path: '/deck/ping', headers: { origin: 'null' } });
   assert.equal(file.status, 200);
   assert.equal(file.headers['access-control-allow-origin'], 'null', 'it can read the answer');
-  assert.deepEqual(JSON.parse(file.body), { ok: true, name: 'deck.html', session: false });
+  const { fileIds, ...identity } = JSON.parse(file.body);
+  assert.deepEqual(identity, { ok: true, name: 'deck.html', session: false });
+  assert.ok(fileIds?.length && fileIds.every((id) => /^[0-9a-f]{64}$/.test(id)));
   // …and a second decklight asking who holds the port (no Origin, no token) gets the same
   const cli = await rawReq(base, { path: '/deck/ping' });
   assert.deepEqual(JSON.parse(cli.body), { ok: true, name: 'deck.html', session: false });
   assert.equal(cli.headers['access-control-allow-origin'], undefined);
   // the token does not make a `null` origin the page
   const framed = await rawReq(base, { path: '/deck/ping', headers: { origin: 'null', 'x-decklight-token': token } });
-  assert.deepEqual(JSON.parse(framed.body), { ok: true, name: 'deck.html', session: false });
+  assert.deepEqual(JSON.parse(framed.body), { ...identity, fileIds });
 
   // the deck's own page gets the whole answer
   const own = JSON.parse((await rawReq(base, { path: '/deck/ping', headers: { 'x-decklight-token': token } })).body);
@@ -2648,7 +2650,7 @@ test('/deck/edit/history/at previews a version — with a base href so its asset
   assert.match(html, /<link rel="stylesheet" href="themes\/aurora\.css">/);
   assert.ok(html.indexOf('<base href="/">') < html.indexOf('decklight.css'), 'and they resolve from the root');
 
-  assert.equal((await fetch(base + '/deck/edit/history/at?ref=nosuchref')).status, 404);
+  assert.equal((await fetch(base + '/deck/edit/history/at?ref=deadbeef')).status, 404);
 });
 
 test('/deck/edit/restore rides on top and lands on the undo stack', async (t) => {
@@ -3531,7 +3533,7 @@ test('/deck/edit/history/at previews a deck over 1MB, and says why when it canno
 
   // a ref git really does not know is still a 404 — but a legible one, because
   // this body is rendered inside the preview frame
-  const missing = await fetch(`${base}/deck/edit/history/at?ref=nosuchref&embedded`);
+  const missing = await fetch(`${base}/deck/edit/history/at?ref=deadbeef&embedded`);
   assert.equal(missing.status, 404);
   const body = await missing.text();
   assert.match(body, /no such revision of this deck/);
@@ -4026,14 +4028,14 @@ test('a slide put in or taken out of the file by hand moves the recordings with 
   assert.equal(take(2), 'take 2', 'Z brings it back');
   assert.equal(take(3), 'take 3');
 
-  // notes reworded, no slide moved: nothing renumbers, and nothing new to undo
+  // Notes reworded without a slide move leave recordings in place and add an undo.
   const { undo } = await (await fetch(base + '/deck/ping')).json();
   const n = reloads();
   writeFileSync(deckPath, deckOf([words[0], 'Two says something else.', words[2]]));
   await waitFor(new RegExp(`(?:changed → reload[\\s\\S]*){${n + 1}}`));
   assert.equal(take(2), 'take 2');
   assert.equal(take(3), 'take 3');
-  assert.equal((await (await fetch(base + '/deck/ping')).json()).undo, undo);
+  assert.equal((await (await fetch(base + '/deck/ping')).json()).undo, undo + 1);
 });
 
 test('an outside agent\'s commit moves the recordings first, even before the file watch looks', async (t) => {
@@ -4242,4 +4244,142 @@ test('moveSlideElements: a block steps past its neighbour together, a gap closes
   assert.throws(() => moveSlideElements(SEVERAL, 1, [{ index: 0 }, { index: 2 }], -1), (e) => e.code === 'REFUSED' && /already first/.test(e.message));
   assert.throws(() => moveSlideElements(SEVERAL, 1, [{ index: 3 }], 1), (e) => e.code === 'REFUSED');
   assert.throws(() => moveSlideElements(SEVERAL, 1, [{ index: 4 }], -1), (e) => e.code === 'REFUSED' && /notes and sources/.test(e.message));
+});
+
+test('edit JSON decodes once across real socket chunks and caps bodies in bytes', async (t) => {
+  const dir = tmp(t);
+  const deck = path.join(dir, 'deck.html');
+  writeFileSync(deck, DECK);
+  const { base } = await startEdit(t, dir, { extraArgs: ['--no-git'] });
+  const token = await sessionOf(base);
+  const path_ = '/deck/edit/slide/notes';
+  const text = 'café 日本語 '.repeat(11_000).trim();
+  const bytes = Buffer.from(JSON.stringify({ slide: 1, text }));
+  assert.ok(bytes.length > 100_000);
+  const split = bytes.indexOf(Buffer.from('é')) + 1;
+  async function send(first, rest) {
+    return await new Promise((resolve, reject) => {
+      const req = http.request(base + path_, {
+        method: 'POST', agent: false, headers: { 'x-decklight-token': token, 'content-type': 'application/json' },
+      }, (res) => {
+        res.setEncoding('utf8');
+        let reply = '';
+        res.on('data', (chunk) => { reply += chunk; });
+        res.on('end', () => resolve([res.statusCode, JSON.parse(reply)]));
+      });
+      req.on('error', reject);
+      req.write(first);
+      setTimeout(() => req.end(rest), 25);
+    });
+  }
+  assert.equal((await send(bytes.subarray(0, split), bytes.subarray(split)))[0], 200);
+  assert.ok(readFileSync(deck, 'utf8').includes(text));
+  const tooBig = Buffer.from(JSON.stringify({ slide: 1, text: '界'.repeat(340_000) }));
+  const [status, error] = await send(tooBig.subarray(0, 100), tooBig.subarray(100));
+  assert.equal(status, 413);
+  assert.match(error.error, /1000000 bytes/);
+  const declared = await post(base, path_, { slide: 1, text: '界'.repeat(340_000) });
+  assert.equal(declared.status, 413);
+});
+
+test('edit requests distinguish refused input, malformed JSON, and a real disk failure', async (t) => {
+  const dir = tmp(t);
+  const deck = path.join(dir, 'deck.html');
+  writeFileSync(deck, DECK);
+  const { base } = await startEdit(t, dir, { extraArgs: ['--no-git'] });
+  const ep = '/deck/edit/slide/notes';
+  const bad = await post(base, ep, { slide: 1, text: 10 });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(await bad.json(), { ok: false, error: 'bad payload' });
+  const invalid = await fetch(base + ep, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{invalid' });
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(await invalid.json(), { ok: false, error: 'the request body is not JSON' });
+  renameSync(deck, path.join(dir, 'saved.html'));
+  mkdirSync(deck);
+  const failed = await post(base, ep, { slide: 1, text: 'new notes' });
+  assert.equal(failed.status, 500);
+  assert.match((await failed.json()).error, /directory|EISDIR|EPERM/i);
+});
+
+test('an immediate undo names and takes back the outside change before undoing editor work', async (t) => {
+  const dir = tmp(t);
+  const deck = path.join(dir, 'deck.html');
+  writeFileSync(deck, DECK);
+  const { base } = await startEdit(t, dir, { extraArgs: ['--no-git'] });
+  await post(base, '/deck/edit/slide/notes', { slide: 1, text: 'Notes from the editor.' });
+  const saved = readFileSync(deck, 'utf8');
+  const outside = saved.replace('</body>', '<!-- saved outside -->\n</body>');
+  assert.notEqual(outside, saved);
+  writeFileSync(deck, outside);
+  const undo1 = await (await post(base, '/deck/edit/undo', {})).json();
+  assert.equal(undo1.what, 'a change made outside the editor');
+  assert.equal(readFileSync(deck, 'utf8'), saved);
+  const undo2 = await (await post(base, '/deck/edit/undo', {})).json();
+  assert.equal(undo2.what, 'notes');
+  assert.equal(readFileSync(deck, 'utf8'), DECK);
+  await post(base, '/deck/edit/redo', {});
+  await post(base, '/deck/edit/redo', {});
+  assert.equal(readFileSync(deck, 'utf8'), outside);
+});
+
+test('undo history shares equal snapshots and evicts old entries by bytes', () => {
+  const history = createHistory(10, { maxBytes: 9 });
+  history.record('aaa', { what: 'first' }, 'bbb');
+  history.record('bbb', { what: 'second' }, 'ccc');
+  assert.deepEqual(history.counts(), { undo: 2, redo: 0 });
+  assert.equal(history.matches('undo', 'external'), false);
+  history.record('ccc', { what: 'third' }, 'ddd');
+  assert.deepEqual(history.counts(), { undo: 2, redo: 0 });
+  assert.equal(history.next('undo').what, 'third');
+  assert.equal(history.undo('ddd'), 'ccc');
+  assert.equal(history.next('undo').what, 'second');
+});
+
+test('the editor serves probes and new edits while a pre-commit hook is running', async (t) => {
+  const dir = gitRepoWithDeck(t);
+  const deck = path.join(dir, 'deck.html');
+  const hooks = path.join(dir, '.git', 'hooks');
+  mkdirSync(hooks, { recursive: true });
+  const hook = path.join(hooks, 'pre-commit');
+  git(['config', 'core.hooksPath', '.git/hooks'], dir);
+  writeFileSync(hook, '#!/bin/sh\n: > hook-started\nsleep 15\n');
+  chmodSync(hook, 0o755);
+  const { base } = await startEdit(t, dir, { extraArgs: ['--git', '--no-commit-messages'] });
+  await post(base, '/deck/edit/slide/notes', { slide: 1, text: 'First note.' });
+  const commit = post(base, '/deck/edit/commit', { message: 'Keep first note' });
+  // Observe the hook itself: a fast ping before Git started would prove nothing.
+  const at = Date.now();
+  while (!existsSync(path.join(dir, 'hook-started')) && Date.now() - at < 5000) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.ok(existsSync(path.join(dir, 'hook-started')));
+  const ping = await fetch(base + '/deck/ping', { signal: AbortSignal.timeout(1000) });
+  assert.equal(ping.status, 200);
+  const edit = await post(base, '/deck/edit/slide/notes', { slide: 1, text: 'Second note.' });
+  assert.equal(edit.status, 200);
+  const committed = await (await commit).json();
+  assert.equal(committed.committed, true);
+  assert.match(readFileSync(deck, 'utf8'), /Second note/);
+  assert.match(git(['show', 'HEAD:deck.html'], dir), /First note/);
+  assert.match(git(['diff', 'HEAD', '--', 'deck.html'], dir), /Second note/);
+});
+
+test('agent output preserves a UTF-8 character split between writes', async (t) => {
+  const dir = tmp(t);
+  const bin = path.join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const result = 'Résumé 日本語';
+  const line = JSON.stringify({ type: 'result', result }) + '\n';
+  writeFakeBin(bin, 'claude', [
+    'const buf = Buffer.from(' + JSON.stringify(line) + ');',
+    "const split = buf.indexOf(Buffer.from('é')) + 1;",
+    'process.stdout.write(buf.subarray(0, split));',
+    'await new Promise((resolve) => setTimeout(resolve, 75));',
+    'process.stdout.write(buf.subarray(split));',
+  ].join('\n'));
+  const { base } = await startEdit(t, dir, { extraArgs: ['--no-git'], env: { PATH: bin } });
+  assert.equal((await post(base, '/deck/edit/agent', { prompt: 'Summarize this deck.' })).status, 200);
+  const state = await agentSettled(base);
+  assert.equal(state.agentAsks.at(-1).tail, result);
 });

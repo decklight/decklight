@@ -111,15 +111,52 @@ export function resolveSource(source, marketplace, home = configHome()) {
     + `\n  its files arrive with the marketplace itself: decklight marketplace update ${name ?? ''}`.trimEnd());
 }
 
-/** Read a theme from disk or over https. */
+const THEME_FETCH_MS = 10_000;
+const THEME_MAX_BYTES = 1_000_000;
+const THEME_REDIRECTS = 5;
+
+/** Read a theme from disk or over HTTPS, within one time and size budget. */
 export async function fetchTheme(source, { fetchImpl = fetch, read = readFileSync } = {}) {
-  if (/^https?:\/\//i.test(source)) {
-    const r = await fetchImpl(source);
-    if (!r.ok) throw new Error(`${source} — HTTP ${r.status}`);
-    return await r.text();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(source)) {
+    const signal = AbortSignal.timeout(THEME_FETCH_MS);
+    const refusedSize = () => new Error('the theme exceeds ' + THEME_MAX_BYTES + ' bytes');
+    try {
+      let url = new URL(source);
+      for (let redirects = 0; ; redirects++) {
+        if (url.protocol !== 'https:') throw new Error('remote themes must use HTTPS, including redirects');
+        if (url.username || url.password) throw new Error('remote theme URLs cannot contain credentials');
+        const response = await fetchImpl(url.href, { signal, redirect: 'manual' });
+        if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {
+          await response.body?.cancel();
+          if (redirects >= THEME_REDIRECTS) throw new Error('the theme redirected too many times');
+          url = new URL(response.headers.get('location'), url);
+          continue;
+        }
+        if (!response.ok) {
+          await response.body?.cancel();
+          throw new Error('the theme server answered HTTP ' + response.status);
+        }
+        if (Number(response.headers.get('content-length')) > THEME_MAX_BYTES) {
+          await response.body?.cancel();
+          throw refusedSize();
+        }
+        if (!response.body) return '';
+        let size = 0;
+        const chunks = [];
+        for await (const chunk of response.body) {
+          size += chunk.length;
+          if (size > THEME_MAX_BYTES) throw refusedSize();
+          chunks.push(chunk);
+        }
+        return Buffer.concat(chunks).toString('utf8');
+      }
+    } catch (error) {
+      if (signal.aborted) throw new Error('the theme server did not finish within 10 seconds', { cause: error });
+      throw error;
+    }
   }
   const p = resolve(source);
-  if (!existsSync(p)) throw new Error(`no such file: ${source}`);
+  if (!existsSync(p)) throw new Error('no such file: ' + source);
   return read(p, 'utf8');
 }
 

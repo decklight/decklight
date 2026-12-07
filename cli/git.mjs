@@ -6,7 +6,7 @@
 // edit, dev and init, and the identity-missing regex had already drifted apart
 // between them (init learned `auto-detect`, edit never did). One home now.
 
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, basename } from 'node:path';
 
@@ -25,6 +25,16 @@ export const GIT_MAX_BUFFER = 128 * 1024 * 1024;
 /** Run git in `cwd`, return trimmed stdout; throws on failure (stderr on e.stderr). */
 export const git = (args, cwd, exec = execFileSync) =>
   exec('git', args, { cwd, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+/** Asynchronous Git for the live server. Raw output is used by history previews. */
+export const gitAsync = (args, cwd, { exec = execFile, raw = false, ...options } = {}) =>
+  new Promise((resolve, reject) => {
+    exec('git', args, { cwd, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER, windowsHide: true, ...options },
+      (error, stdout, stderr) => {
+        if (error) reject(Object.assign(error, { stderr }));
+        else resolve(raw ? stdout : stdout.trim());
+      });
+  });
 
 /** Is `dir` inside a git work tree? (exec injectable for tests) */
 export function inGitRepo(dir, exec = execFileSync) {
@@ -213,6 +223,22 @@ export function gitAutocommit(deckPath, cwd, message = `decklight: autosave ${ba
     console.error(`  git autocommit failed: ${oneline(e)}`);
     return false;
   }
+}
+
+/** Commit only the requested files. Git snapshots the commit before running hooks. */
+export async function gitAutocommitAsync(deckPath, cwd, message = 'decklight: autosave ' + basename(deckPath), {
+  also = [], run = gitAsync,
+} = {}) {
+  const paths = [deckPath, ...also.filter((path) => path && existsSync(path))];
+  if (!await run(['status', '--porcelain', '--', ...paths], cwd)) return null;
+  await run(['add', '--', ...paths], cwd);
+  const commit = ['commit', '-m', message, '--', ...paths];
+  try { await run(commit, cwd); }
+  catch (error) {
+    if (!isIdentityError(error)) throw error;
+    await run(['-c', 'user.name=decklight', '-c', 'user.email=decklight@localhost', ...commit], cwd);
+  }
+  return await run(['rev-parse', 'HEAD'], cwd);
 }
 
 // ── the remote half ────────────────────────────────────────────────────────

@@ -31,7 +31,7 @@ export function createEditCommit(editmode) {
     const res = await boundedFetch((editmode.base?.() ?? '') + path, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(quiet ? { ...body, ...inPlace() } : body),
-    });
+    }, { committing: () => editmode.gitCommitting?.() });
     const j = await res.json().catch(() => ({}));
     editmode.noteHistory?.(j);
     if (!res.ok || j.ok === false) throw new Error(j.error || `the edit server answered ${res.status}`);

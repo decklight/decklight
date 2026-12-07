@@ -196,7 +196,10 @@
       if (authored && (u.startsWith(AUTHOR) || (writeFace && u.startsWith('/deck/')))) {
         if (u.endsWith('/deck/ping')) {
           // the basename guard the runtime applies: this page IS narration.html
-          return new Response(JSON.stringify({ ok: true, name: 'narration.html', undo: 0, redo: 0 }),
+          const pathname = decodeURIComponent(location.pathname).replace(/^\/([a-z]):/i, (_, drive) => drive.toUpperCase() + ':');
+          const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pathname));
+          const fileIds = [Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')];
+          return new Response(JSON.stringify({ ok: true, name: 'narration.html', fileIds, undo: 0, redo: 0 }),
             { status: 200, headers: { 'content-type': 'application/json' } });
         }
         if (u.endsWith('/deck/edit/narration/tracks')) {

@@ -26,10 +26,11 @@ import { randomUUID } from 'node:crypto';
 import { keepAwake } from './keep-awake.mjs';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createGitQueue, editJob } from './edit-jobs.mjs';
 import { spawn } from 'node:child_process';
 
 import { EXPORT_KINDS, alreadyOneFile, videoExportProblem } from './edit.mjs';
-import { oneline, remoteLine, remoteState } from './git.mjs';
+import { oneline, remoteLine } from './git.mjs';
 import { configTheme } from './runtime-link.mjs';
 import { CommandError } from './util.mjs';
 import { unleashedEnv } from './supervise.mjs';
@@ -65,7 +66,7 @@ export function moduleProblem(module) {
  * it ends, so `/deck/ping` can tell a page that loads mid-render there is one
  * to stop.
  */
-export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn, broadcast = () => {}, onExport = () => {}, inhibit = keepAwake }) {
+export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn, broadcast = () => {}, onExport = () => {}, inhibit = keepAwake, gitQueue = createGitQueue() }) {
   let exporting = false; // an export in flight — one browser, one output path, any kind
   let latest = null;
   const results = new Map();
@@ -401,6 +402,8 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
       };
       if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
       let pending = '', err = '';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
       child.stdout.on('data', (chunk) => {
         pending += chunk;
         for (let i; (i = pending.indexOf('\n')) >= 0;) {
@@ -469,7 +472,7 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
    */
   async function publishPlanRoute({ json }) {
     if (!gitOn()) return json(409, { ok: false, error: 'git is off for this session — there is nothing to publish from' });
-    const remote = remoteState(root);
+    const remote = await gitQueue.job('remote', root);
     if (!remote.url) {
       return json(409, { ok: false, error: `nowhere to publish to — ${remoteLine(remote) || remote.state}` });
     }
@@ -505,11 +508,8 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
     const unmarked = await unmarkedOnScreen(theme);
     if (unmarked) return json(409, { ok: false, unmarked, error: `${unmarked} is not marked for this deck` });
     publishing = true;
-    const before = process.env.GIT_TERMINAL_PROMPT;
-    process.env.GIT_TERMINAL_PROMPT = '0';
     console.log(`  publish: ${basename(deckPath)} → gh-pages …`);
     try {
-      const { publishMain } = await import('./publish.mjs');
       // A deck that is already one file has nothing to flatten, and the
       // bundler rightly refuses it — the same two cases `decklight
       // publish` has, decided here rather than made the presenter's
@@ -517,15 +517,13 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
       // included.
       const oneFile = alreadyOneFile(readDeck());
       const args = [deckPath, ...(oneFile ? ['--no-bundle'] : theme ? ['--theme', theme] : [])];
-      const r = await publishMain(args);
+      const r = await gitQueue.job('publish', args);
       console.log(`  publish: ${r.url ?? `${r.remote} ${r.branch}`}`);
       return json(200, { ok: true, url: r.url ?? null, branch: r.branch, remote: r.remote, commit: r.commit });
     } catch (e) {
       console.log(`  publish: refused — ${oneline(e)}`);
       return json(500, { ok: false, error: oneline(e) });
     } finally {
-      process.env.GIT_TERMINAL_PROMPT = before ?? '';
-      if (before === undefined) delete process.env.GIT_TERMINAL_PROMPT;
       publishing = false;
     }
   }
@@ -538,6 +536,7 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
    * MB" before anybody chooses. `audio` is null for a deck with no recorded
    * audio on this disk.
    */
+  const estimates = new Map();
   async function exportEstimateRoute({ url, json }) {
     const kind = url.searchParams.get('kind');
     if (kind !== 'bundle') return json(400, { ok: false, error: `no estimate for ${kind ?? 'that'} — only a bundle has one` });
@@ -547,21 +546,18 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
     const module = url.searchParams.get('module');
     const bad = moduleProblem(module);
     if (bad) return json(400, { ok: false, error: bad });
-    const { bundleMain } = await import('./bundle.mjs');
-    const estimate = (argv) => bundleMain([deckPath, ...argv, ...(module != null ? ['--module', module] : [])], { estimate: true });
+    const key = JSON.stringify([theme, module]);
+    let pending = estimates.get(key);
+    if (!pending) {
+      pending = editJob('estimate', deckPath, theme, module).finally(() => estimates.delete(key));
+      estimates.set(key, pending);
+    }
     try {
-      // in the theme on screen, as the export will be — or, when that one
-      // cannot be bundled yet (the export asks to mark it first), in the
-      // deck's own: an estimate a theme's stylesheet away is still one
-      let r;
-      try { r = await estimate(theme ? ['--theme', theme] : []); } catch (e) {
-        if (!theme || !(e instanceof CommandError)) throw e;
-        r = await estimate([]);
-      }
-      return json(200, { ok: true, base: r.base, audio: r.audio });
-    } catch (e) {
-      if (!(e instanceof CommandError)) throw e;
-      return json(409, { ok: false, error: e.message.split('\n')[0] });
+      const result = await pending;
+      return json(200, { ok: true, base: result.base, audio: result.audio });
+    } catch (error) {
+      if (error.name !== 'CommandError') throw error;
+      return json(409, { ok: false, error: oneline(error) });
     }
   }
 

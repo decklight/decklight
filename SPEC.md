@@ -508,6 +508,11 @@ The **shipped themes conform to the same rules**, graded by `test/palette-rules.
 
 ### THEME_DISTRIBUTION · Distributing a theme
 
+Remote theme downloads use HTTPS on every redirect, finish within ten
+seconds, and are limited to one megabyte. A theme mark applies to the latest
+deck after the stylesheet passes validation.
+
+
 A theme travels as what it already is: **one CSS file**. There is no registry, and the file carries no version number. A marketplace entry that offers it may (`UNIT_VERSIONS`), which is an install fact about the entry, never something the file or a deck records. The distribution unit is the file (a repo, a gist, the `.css` that `⌃⇧T` downloads), and compatibility with a runtime *is* passing that runtime's check. When the contract grows a token, the check names exactly what an older theme is missing.
 
 **A deck refers to a theme; it does not carry one.** A source deck is data (`DECK_ANATOMY`), and a theme from outside the shipped set is somebody else's kilobytes of CSS, so the deck records only *which* theme it uses, as a reference in its configuration block, and the CSS stays in its marketplace:
@@ -789,6 +794,23 @@ slide. The chapters were visible, but they organised nothing.
 - **Presenter plugins** (`decklight library add plugin|list|check|remove`; loaded in **both** modes, write and no-trust, and never by `bundle`; `--no-plugins` plays without them in either. It used to be no-trust only, so presenting your own deck with your own timer meant opening it without trust). Chrome the *presenter* installs for themselves (a talk timer, a teleprompter, a confidence monitor) layered on at serve time from `~/.decklight/plugins/`, so the deck on disk is untouched and the same file presented on a machine without them is identical slides with no warning. This is defensible for the reason a build-time transform is (`EXTENSIONS`): **the installer is the risk-bearer, and nothing travels**. A plugin is two files, `plugin.json` and `plugin.js`. **Scope is chrome only, and the browser is what enforces it**: the code runs inside `<iframe sandbox="allow-scripts" srcdoc=…>` with no `allow-same-origin`, so the frame holds an **opaque origin** and `parent.document` throws. There is no handle on a slide to misuse, which is a different thing from a rule against reaching for one. A deck has to stay a deterministic artifact, or two people presenting the same file are presenting different decks. Two checks sit *in front* of that boundary and neither carries it: the manifest vocabulary is **closed** the way the wizard's field types are (`slot` from a fixed list so a plugin cannot place itself over the stage, sizes clamped for the same reason, unknown keys refused rather than ignored), and a **lint** rejects source that reaches for the deck's document, which already fails at run time, so catching it at install turns a `SecurityError` nobody is watching into a sentence. What crosses into the frame is a one-way push with no request channel: deck position, build step, elapsed time, and **speaker notes only to a plugin that declared `needs: ["notes"]`**, which `plugin list` and the `--no-trust` startup line both name. Reading notes is not transforming them, and the speaker view already shows those words on that machine, but a timer never sees a line of the talk. A plugin **never enters the ingredients label**: the label is an inventory of the file (`NO_TRUST#AUDIT`), the chrome is injected after the audit has read the bytes and after strict mode has stripped what it could not account for, and it is reported on its own line as the presenter's own. It **registers no route and widens no policy**: a `srcdoc` frame is never fetched, so `frame-src` has no URL to judge and it loads under the deck's existing CSP untouched. A broken plugin is skipped with a reason rather than being fatal (`NO_TRUST#STRICT`'s argument: nothing about a timer should cost someone their talk), `--no-plugins` presents without the library, and with nothing installed `--no-trust` serves a deck byte for byte as it did before any of this existed.
 
 ### PRESENTING_EDITING · Editing a deck in the browser
+
+A file opened from disk remains read-only. When it sees a local edit server
+with the same filename, it compares path fingerprints, including the server's
+launch and real paths. A different file is told to start its own server. To
+edit the matching file, open the URL printed by its server.
+
+Undo records changes made outside the editor by name. Nearby outside changes
+join into one undo step when they do not move recordings. Editor undo and redo
+check that the file is still the expected revision. The history retains up
+to 256 MiB of deck snapshots and sidecar text and drops the oldest entries
+when it reaches the limit.
+
+Git runs in a queue. Ping reports the last Git measurement immediately while
+refreshing it in the background. Opening the commit window asks for the
+current measurement. Deck edits can save while a commit hook runs. On exit,
+the server waits for Git and saves the session's final state.
+
 
 - **Editing** (write mode, on by default; `src/core/editbar.js`).
   Write mode has always had several ways to change a deck, each learnt on its own: a double-click, a drop, `L`, `S`, a right-click menu, five palette rows, `Z`.

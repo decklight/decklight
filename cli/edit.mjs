@@ -117,7 +117,7 @@ import { argReader, firstPositional, isMain, parsePort, badPort } from '../tools
 import { runMain, afterOutput } from './util.mjs';
 import { PKG, AGENTS_MARKER, skillVersionOf } from './skill-content.mjs';
 import { selfCommand } from './pkg.mjs';
-import { slidesSinceHead, slideRenumber } from './commit-split.mjs';
+import { slideRenumber } from './commit-split.mjs';
 import { outsideEdit } from './outside-edit.mjs';
 import { semverCompare } from '../tools/semver.mjs';
 
@@ -157,6 +157,8 @@ import { registerSlideRoutes, relativeSrc } from './edit-slides.mjs';
 // window, the deck's history, restore).
 import { registerLookRoutes, runMarketplace, autoCheckInBackground } from './edit-look.mjs';
 import { registerHandoverRoutes } from './edit-handover.mjs';
+import { badRequest, editError } from './edit-errors.mjs';
+import { createGitQueue } from './edit-jobs.mjs';
 import { registerGitRoutes } from './edit-git.mjs';
 import { registerOpenRoutes } from './edit-open.mjs';
 import { registerFixReviewRoutes, adjustPrompt } from './fix-review.mjs';
@@ -184,8 +186,8 @@ import { createDeckRoutes } from './deck-routes.mjs';
 import { commentProblem, reviewRecord } from './review-routes.mjs';
 import { foldReview } from '../tools/review-anchor.mjs';
 import { recordingImpact, impactWarning, slidesFromFiles } from '../tools/recording-impact.mjs';
-import { indexDeckFile, slideTextOf, knowsCommit } from './comments.mjs';
-import { deckAt } from './restore.mjs';
+import { indexDeckFile, slideTextOf } from './comments.mjs';
+import { isCommitHash } from './restore.mjs';
 import { escapeHtml, staticFiles, listenTakingOverIfNeeded, gateRequest, lanAddress, isOwnOrigin, CSP } from './serve.mjs';
 import { reviewsWaiting, reviewLine, reviewCheckSuppressed } from './review-remote.mjs';
 import { configureEngine, loadCredentials, forgetCredentials, redactAnswers, validateSchema, provenance, BRIDGE_ADDR, CONFIGURED, UNREACHABLE, PREREQUISITE } from './wizard.mjs';
@@ -430,11 +432,11 @@ export const LAYOUTS = ['auto', 'centered', 'pinned', 'top', 'split', 'split-fli
 
 /** Set (or, for 'auto', remove) slide N's data-layout attribute in the deck html. */
 export function setSlideLayout(html, slide, name) {
-  if (!LAYOUTS.includes(name)) throw new Error(`unknown layout "${name}"`);
+  if (!LAYOUTS.includes(name)) throw badRequest(`unknown layout "${name}"`);
   const { parts, idx } = locateSlide(html, slide);
   const seg = parts[idx];
   const gt = seg.indexOf('>');
-  if (gt < 0) throw new Error(`slide ${slide}: malformed <section> tag`);
+  if (gt < 0) throw badRequest(`slide ${slide}: malformed <section> tag`);
   let head = seg.slice(0, gt).replace(/\s+data-layout=("[^"]*"|'[^']*')/, '');
   if (name !== 'auto') head += ` data-layout="${name}"`;
   parts[idx] = head + seg.slice(gt);
@@ -451,7 +453,7 @@ export function setSlideTiming(html, slide, seconds) {
   const { parts, idx } = locateSlide(html, slide);
   const seg = parts[idx];
   const gt = seg.indexOf('>');
-  if (gt < 0) throw new Error(`slide ${slide}: malformed <section> tag`);
+  if (gt < 0) throw badRequest(`slide ${slide}: malformed <section> tag`);
   let head = seg.slice(0, gt).replace(/\s+data-timing=("[^"]*"|'[^']*')/, '');
   const n = Math.round(Number(seconds));
   if (Number.isFinite(n) && n > 0) head += ` data-timing="${n}"`;
@@ -468,7 +470,7 @@ export function setSlideHidden(html, slide, hidden) {
   const { parts, idx } = locateSlide(html, slide);
   const seg = parts[idx];
   const gt = seg.indexOf('>');
-  if (gt < 0) throw new Error(`slide ${slide}: malformed <section> tag`);
+  if (gt < 0) throw badRequest(`slide ${slide}: malformed <section> tag`);
   let head = seg.slice(0, gt).replace(/\s+data-hidden(?:=("[^"]*"|'[^']*'))?(?=[\s>\/]|$)/, '');
   if (hidden) head += ' data-hidden';
   parts[idx] = head + seg.slice(gt);
@@ -484,7 +486,7 @@ export function setSlideFace(html, slide, face, atBeat = null) {
   const { parts, idx } = locateSlide(html, slide);
   const seg = parts[idx];
   const gt = seg.indexOf('>');
-  if (gt < 0) throw new Error(`slide ${slide}: malformed <section> tag`);
+  if (gt < 0) throw badRequest(`slide ${slide}: malformed <section> tag`);
   const attr = /\s+data-face(?:=("[^"]*"|'[^']*'|[^\s>]*))?(?=[\s>\/]|$)/;
   const opening = seg.slice(0, gt);
   if (atBeat != null) {
@@ -555,7 +557,7 @@ function removalRanges(e, path, tag) {
  * that goes taken with it, never twice.
  */
 export function removeNestedElements(html, slide, index, nodes) {
-  if (!Array.isArray(nodes) || !nodes.length || nodes.length > 200) throw new Error('bad nodes');
+  if (!Array.isArray(nodes) || !nodes.length || nodes.length > 200) throw badRequest('bad nodes');
   const e = openElement(html, slide, index);
   const all = nodes.flatMap((n) => removalRanges(e, n?.path, n?.tag ?? null)).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
   // one range a node: what another holds goes with it
@@ -634,14 +636,14 @@ const valueShape = (prop) => (STYLE_PROPS.has(prop) ? STYLE_VALUE : WIDTH_PROPS.
  * legible where it sits — `data-nest="off"` in the markup is the opt-out.
  */
 export function setElementStyles(html, slide, index, edits) {
-  if (!Array.isArray(edits) || !edits.length || edits.length > 400) throw new Error('bad edits');
+  if (!Array.isArray(edits) || !edits.length || edits.length > 400) throw badRequest('bad edits');
   const e = openElement(html, slide, index);
   // each edit re-walks from the top: the one before it changed the offsets
   for (const ed of edits) {
     checkPath(ed?.path);
     const kind = kindOf(ed.prop);
-    if (!kind) throw new Error(`not a property this server writes: ${String(ed.prop).slice(0, 40)}`);
-    if (ed.value !== null && (typeof ed.value !== 'string' || !valueShape(ed.prop).test(ed.value))) throw new Error(`not a ${kind} this server writes: ${String(ed.value).slice(0, 40)}`);
+    if (!kind) throw badRequest(`not a property this server writes: ${String(ed.prop).slice(0, 40)}`);
+    if (ed.value !== null && (typeof ed.value !== 'string' || !valueShape(ed.prop).test(ed.value))) throw badRequest(`not a ${kind} this server writes: ${String(ed.value).slice(0, 40)}`);
     e.edit(ed.path, ed.tag, (attrs) => {
       const styled = withStyle(attrs, ed.prop, ed.value);
       return Object.hasOwn(LINE_VALUES, ed.prop) ? withAttr(styled, ed.prop, null) : styled;
@@ -672,8 +674,8 @@ const ATTR_NAMES = new Set(['data-concept']);
 const ATTR_VALUE = /^[a-z][a-z0-9-]{0,40}$/i;
 export function setElementAttr(html, slide, index, { path, tag, name, value }) {
   checkPath(path);
-  if (!ATTR_NAMES.has(name)) throw new Error(`not an attribute this server writes: ${name}`);
-  if (value !== null && (typeof value !== 'string' || !ATTR_VALUE.test(value))) throw new Error(`not a name: ${String(value).slice(0, 40)}`);
+  if (!ATTR_NAMES.has(name)) throw badRequest(`not an attribute this server writes: ${name}`);
+  if (value !== null && (typeof value !== 'string' || !ATTR_VALUE.test(value))) throw badRequest(`not a name: ${String(value).slice(0, 40)}`);
   const e = openElement(html, slide, index);
   e.edit(path, tag, (attrs) => withAttr(attrs, name, value));
   return e.html();
@@ -695,16 +697,16 @@ const sameWords = (a, b) => String(a).replace(/\s+/g, ' ').trim() === String(b).
 const LABEL_TAGS = new Set(['text', 'tspan']);
 export function setElementText(html, slide, index, { path, tag, was, text }) {
   checkPath(path);
-  if (typeof text !== 'string' || text.length > 400 || /[\u0000-\u001f\u007f]/.test(text)) throw new Error('a label is one line of at most 400 characters');
-  if (typeof was !== 'string') throw new Error('bad payload');
+  if (typeof text !== 'string' || text.length > 400 || /[\u0000-\u001f\u007f]/.test(text)) throw badRequest('a label is one line of at most 400 characters');
+  if (typeof was !== 'string') throw badRequest();
   const e = openElement(html, slide, index);
   const at = e.at(path, tag);
-  if (!LABEL_TAGS.has(at.found)) throw new Error(`not a diagram label: <${at.found}>`);
+  if (!LABEL_TAGS.has(at.found)) throw badRequest(`not a diagram label: <${at.found}>`);
   const { attrs, close, rest } = splitOpenTag(e.src(at));
   const closeAt = rest.toLowerCase().lastIndexOf(`</${at.found}`);
-  if (close.endsWith('/>') || closeAt < 0) throw new Error(`<${at.found}> has no words to edit`);
+  if (close.endsWith('/>') || closeAt < 0) throw badRequest(`<${at.found}> has no words to edit`);
   const inner = rest.slice(0, closeAt);
-  if (/<(?!!--)/.test(inner)) throw new Error(`this <${at.found}> holds other elements — edit one line at a time`);
+  if (/<(?!!--)/.test(inner)) throw badRequest(`this <${at.found}> holds other elements — edit one line at a time`);
   if (!sameWords(decodeText(inner.replace(/<!--[\s\S]*?-->/g, '')), was)) {
     throw stale(`slide ${slide} #${index}: the file's label is not the one the page showed — reload and try again`);
   }
@@ -733,17 +735,17 @@ export function setElementLines(html, slide, index, { path, tag = 'text', was, l
   checkPath(path);
   if (!Array.isArray(lines) || !lines.length || lines.length > MAX_LINES
     || lines.some((l) => typeof l !== 'string' || !l.trim() || /[\u0000-\u001f\u007f]/.test(l))
-    || lines.join(' ').length > 400) throw new Error(`a label is 1 to ${MAX_LINES} lines of words, at most 400 characters in all`);
-  if (typeof was !== 'string') throw new Error('bad payload');
+    || lines.join(' ').length > 400) throw badRequest(`a label is 1 to ${MAX_LINES} lines of words, at most 400 characters in all`);
+  if (typeof was !== 'string') throw badRequest();
   const e = openElement(html, slide, index);
   const at = e.at(path, tag);
-  if (at.found !== 'text') throw new Error(`lines are written to a diagram's <text>, not a <${at.found}>`);
+  if (at.found !== 'text') throw badRequest(`lines are written to a diagram's <text>, not a <${at.found}>`);
   const { attrs, close, rest } = splitOpenTag(e.src(at));
   const closeAt = rest.toLowerCase().lastIndexOf('</text');
-  if (close.endsWith('/>') || closeAt < 0) throw new Error('this <text> has no words to edit');
+  if (close.endsWith('/>') || closeAt < 0) throw badRequest('this <text> has no words to edit');
   const inner = rest.slice(0, closeAt).replace(/<!--[\s\S]*?-->/g, '');
   const now = labelLinesOf(inner);
-  if (!now) throw new Error('this <text> holds runs or other elements: edit its words one line at a time');
+  if (!now) throw badRequest('this <text> holds runs or other elements: edit its words one line at a time');
   if (!sameWords(now.join(' '), was.replace(/\n/g, ' '))) {
     throw stale(`slide ${slide} #${index}: the file's label is not the one the page showed — reload and try again`);
   }
@@ -756,7 +758,7 @@ export function setElementLines(html, slide, index, { path, tag = 'text', was, l
     words = plain && raw.trim() ? /^\s*/.exec(raw)[0] + esc(lines[0]) + /\s*$/.exec(raw)[0] : esc(lines[0]);
   } else {
     const x = attrOf(attrs, 'x');
-    if (x === null || !COORD.test(x.trim())) throw new Error('a label of several lines needs the x it is written at');
+    if (x === null || !COORD.test(x.trim())) throw badRequest('a label of several lines needs the x it is written at');
     const first = formatCoord(-((lines.length - 1) * LINE_HEIGHT_EM) / 2);
     words = lines.map((l, i) => `<tspan x="${x.trim()}" dy="${i ? LINE_HEIGHT_EM : first}em">${esc(l)}</tspan>`).join('');
   }
@@ -843,7 +845,7 @@ export function moveSlideElement(html, slide, index, { to, path = null, tag = nu
   const ranges = sectionChildRanges(seg);
   const r = ranges[index];
   if (!r) throw stale(`slide ${slide}: the file has no element at ${index} (it has ${ranges.length}) — reload and try again`);
-  if (!Number.isInteger(to) || to < 0) throw new Error('bad position');
+  if (!Number.isInteger(to) || to < 0) throw badRequest('bad position');
   if (path?.length) {
     const el = seg.slice(r.start, r.end);
     const { parent } = nodeAt(el, path, { slide, index, tag });
@@ -873,14 +875,14 @@ export function moveSlideElement(html, slide, index, { to, path = null, tag = nu
 
 /** `items` (`[{ index, tag? }]`) checked against the file: each a different element, with the tag the page saw. Sorted by index. */
 function batchOf(html, slide, items) {
-  if (!Array.isArray(items) || !items.length || items.length > 64) throw new Error('items are the elements selected, one to 64');
+  if (!Array.isArray(items) || !items.length || items.length > 64) throw badRequest('items are the elements selected, one to 64');
   const { parts, idx } = locateSlide(String(html ?? ''), slide);
   const ranges = sectionChildRanges(parts[idx]);
   const seen = new Set();
   for (const it of items) {
-    if (!it || !Number.isInteger(it.index) || it.index < 0) throw new Error('bad item');
-    if (it.tag != null && typeof it.tag !== 'string') throw new Error('bad tag');
-    if (seen.has(it.index)) throw new Error(`element ${it.index} is named twice`);
+    if (!it || !Number.isInteger(it.index) || it.index < 0) throw badRequest('bad item');
+    if (it.tag != null && typeof it.tag !== 'string') throw badRequest('bad tag');
+    if (seen.has(it.index)) throw badRequest(`element ${it.index} is named twice`);
     seen.add(it.index);
     const r = ranges[it.index];
     if (!r) throw stale(`slide ${slide}: the file has no element at ${it.index} (it has ${ranges.length}) — reload and try again`);
@@ -926,7 +928,7 @@ export function duplicateSlideElements(html, slide, items) {
  * one is now, in slide order.
  */
 export function moveSlideElements(html, slide, items, dir) {
-  if (dir !== -1 && dir !== 1) throw new Error('dir is -1 (up) or 1 (down)');
+  if (dir !== -1 && dir !== 1) throw badRequest('dir is -1 (up) or 1 (down)');
   batchOf(html, slide, items);
   const contentOf = (h) => {
     const { parts, idx } = locateSlide(String(h), slide);
@@ -958,9 +960,9 @@ export function moveSlideElements(html, slide, items, dir) {
  * lines. One edit. Returns `{ html, index }`, where the joined block is.
  */
 export function joinSlideElements(html, slide, items, markup) {
-  if (typeof markup !== 'string' || !markup.trim() || markup.length > 200_000) throw new Error('the joined block is its markup');
+  if (typeof markup !== 'string' || !markup.trim() || markup.length > 200_000) throw badRequest('the joined block is its markup');
   const sorted = batchOf(html, slide, items);
-  if (sorted.length < 2) throw new Error('joining takes two elements or more');
+  if (sorted.length < 2) throw badRequest('joining takes two elements or more');
   const { parts, idx } = locateSlide(String(html), slide);
   const seg = parts[idx];
   const ranges = sectionChildRanges(seg);
@@ -988,17 +990,17 @@ export const ORDER_MOVES = ['front', 'forward', 'backward', 'back'];
  * Refused: a node outside a diagram, a move it is already at the end for.
  */
 export function setDiagramOrder(html, slide, index, { path, tag = null, to }) {
-  if (!ORDER_MOVES.includes(to)) throw new Error(`front, forward, backward or back, not: ${String(to).slice(0, 20)}`);
+  if (!ORDER_MOVES.includes(to)) throw badRequest(`front, forward, backward or back, not: ${String(to).slice(0, 20)}`);
   checkPath(path);
-  if (!path?.length) throw new Error('front and back is for a node inside a diagram');
+  if (!path?.length) throw badRequest('front and back is for a node inside a diagram');
   const e = openElement(html, slide, index);
   const at = e.at(path, tag);
-  if (!at.inSvg || at.found === 'svg') throw new Error(`front and back is for a node inside a diagram, not a <${at.found}>`);
+  if (!at.inSvg || at.found === 'svg') throw badRequest(`front and back is for a node inside a diagram, not a <${at.found}>`);
   const parentPath = path.slice(0, -1);
   const parent = parentPath.length ? e.at(parentPath) : { start: 0, end: e.el.length };
   const kids = elementChildRanges(e.el.slice(parent.start, parent.end));
   const from = path.at(-1);
-  if (NOT_PAINTED.has(kids[from]?.tag)) throw new Error(`a <${kids[from]?.tag}> is not drawn: it has no front or back`);
+  if (NOT_PAINTED.has(kids[from]?.tag)) throw badRequest(`a <${kids[from]?.tag}> is not drawn: it has no front or back`);
   const drawn = kids.map((k, i) => ({ ...k, i })).filter((k) => !NOT_PAINTED.has(k.tag));
   const here = drawn.findIndex((k) => k.i === from);
   const want = to === 'front' ? drawn.length - 1 : to === 'back' ? 0 : here + (to === 'forward' ? 1 : -1);
@@ -1097,15 +1099,15 @@ function wireEnd(n, which) {
  * group, in the file's order.
  */
 export function groupDiagramNodes(html, slide, index, { op, paths = null, path = null, tag = null, frozen = false }) {
-  if (!GROUP_OPS.includes(op)) throw new Error(`group, ungroup or mark, not: ${String(op).slice(0, 20)}`);
+  if (!GROUP_OPS.includes(op)) throw badRequest(`group, ungroup or mark, not: ${String(op).slice(0, 20)}`);
   const e = openElement(html, slide, index);
   if (op === 'group') {
-    if (!Array.isArray(paths) || paths.length > 100) throw new Error('bad paths');
+    if (!Array.isArray(paths) || paths.length > 100) throw badRequest('bad paths');
     if (paths.length < 2) throw refusedMove('a group is two shapes or more: ⇧-click another to add it');
     const ats = paths.map((p) => { checkPath(p?.path, { nested: true }); return { ...e.at(p.path, p.tag ?? null), path: p.path }; });
-    for (const a of ats) if (!a.inSvg || !DIAGRAM_NODES.has(a.found) || a.found === 'tspan') throw new Error(`a group is made of a diagram's shapes, not a <${a.found}>`);
+    for (const a of ats) if (!a.inSvg || !DIAGRAM_NODES.has(a.found) || a.found === 'tspan') throw badRequest(`a group is made of a diagram's shapes, not a <${a.found}>`);
     if (new Set(ats.map((a) => a.path.slice(0, -1).join('.'))).size !== 1) throw refusedMove('these do not stand side by side in the file (one is inside a group or a box of its own): group shapes that share a parent');
-    if (new Set(ats.map((a) => a.path.at(-1))).size !== ats.length) throw new Error('the same shape twice');
+    if (new Set(ats.map((a) => a.path.at(-1))).size !== ats.length) throw badRequest('the same shape twice');
     if (buildsIn(e.src(ats[0].svg)) && !frozen) throw refusedMove(NOT_FROZEN);
     const sorted = [...ats].sort((a, b) => a.start - b.start);
     const front = sorted.at(-1);
@@ -1134,7 +1136,7 @@ export function groupDiagramNodes(html, slide, index, { op, paths = null, path =
   }
   checkPath(path, { nested: true });
   let at = e.at(path, tag);
-  if (at.found !== 'g' || !at.inSvg) throw new Error(`${op === 'mark' ? 'Make it a group' : 'Ungroup'} is for a group in a diagram, not a <${at.found}>`);
+  if (at.found !== 'g' || !at.inSvg) throw badRequest(`${op === 'mark' ? 'Make it a group' : 'Ungroup'} is for a group in a diagram, not a <${at.found}>`);
   if (op === 'mark') {
     if (attrOf(splitOpenTag(e.src(at)).attrs, 'data-group') !== null) throw refusedMove('it is a group already');
     e.edit(path, 'g', (a) => withAttr(a, 'data-group', true));
@@ -1232,18 +1234,18 @@ export function setDiagramCanvas(html, slide, index, { path = [], tag = 'svg', v
   checkPath(path);
   const v = viewBox ?? {};
   const [x, y, w, h] = ['x', 'y', 'w', 'h'].map((k) => coordOf(v[k]));
-  if (![x, y, w, h].every(Number.isFinite) || w < 1 || h < 1) throw new Error('a canvas is x, y, a width and a height, the sizes at least 1');
+  if (![x, y, w, h].every(Number.isFinite) || w < 1 || h < 1) throw badRequest('a canvas is x, y, a width and a height, the sizes at least 1');
   const size = (n, what) => {
     if (n === null || n === undefined) return null;
     const c = coordOf(n);
-    if (!Number.isFinite(c) || c < 1 || c > 4096) throw new Error(`not a ${what} on the slide: ${String(n).slice(0, 20)}`);
+    if (!Number.isFinite(c) || c < 1 || c > 4096) throw badRequest(`not a ${what} on the slide: ${String(n).slice(0, 20)}`);
     return formatCoord(c);
   };
   const wOn = size(width, 'width'); const hOn = size(height, 'height');
   const e = openElement(html, slide, index);
   e.edit(path, tag, (attrs, at) => {
-    if (at.found !== 'svg') throw new Error(`a canvas is a diagram's <svg>, not a <${at.found}>`);
-    if (/\sdata-chart\b/i.test(attrs)) throw new Error('a chart draws itself from its data');
+    if (at.found !== 'svg') throw badRequest(`a canvas is a diagram's <svg>, not a <${at.found}>`);
+    if (/\sdata-chart\b/i.test(attrs)) throw badRequest('a chart draws itself from its data');
     const value = [x, y, w, h].map(formatCoord).join(' ');
     // the name as the file wrote it (`viewBox`, or `viewbox`), and `viewBox` when it had none
     let out = attrOf(attrs, 'viewbox') !== null ? withAttr(attrs, 'viewbox', value) : withAttr(attrs, 'viewBox', value);
@@ -1326,36 +1328,36 @@ const MAX_POINTS = 500;
 /** Path data in its canonical spelling, or a refusal saying what it cannot be. */
 export function pathDataValue(value) {
   const src = String(value ?? '').trim();
-  if (src.length > 6000 || !/^[MLHVCQZ\s\d.,-]*$/.test(src)) throw new Error(`path data is absolute M, L, H, V, C, Q and Z with numbers: ${src.slice(0, 40)}`);
+  if (src.length > 6000 || !/^[MLHVCQZ\s\d.,-]*$/.test(src)) throw badRequest(`path data is absolute M, L, H, V, C, Q and Z with numbers: ${src.slice(0, 40)}`);
   const tokens = src.match(/[MLHVCQZ]|-?\d+(?:\.\d+)?/g) ?? [];
-  if (tokens.join('').length !== src.replace(/[\s,]/g, '').length) throw new Error(`not path data: ${src.slice(0, 40)}`);
-  if (tokens[0] !== 'M') throw new Error('path data starts with M');
+  if (tokens.join('').length !== src.replace(/[\s,]/g, '').length) throw badRequest(`not path data: ${src.slice(0, 40)}`);
+  if (tokens[0] !== 'M') throw badRequest('path data starts with M');
   const out = [];
   let cmd = null; let args = [];
   const flush = () => {
     if (!cmd) return;
     const n = PATH_ARGS[cmd];
-    if (n === 0) { if (args.length) throw new Error('Z takes no numbers'); out.push('Z'); return; }
-    if (!args.length || args.length % n) throw new Error(`${cmd} takes ${n} number${n === 1 ? '' : 's'} at a time`);
+    if (n === 0) { if (args.length) throw badRequest('Z takes no numbers'); out.push('Z'); return; }
+    if (!args.length || args.length % n) throw badRequest(`${cmd} takes ${n} number${n === 1 ? '' : 's'} at a time`);
     for (let i = 0; i < args.length; i += n) out.push(`${cmd} ${args.slice(i, i + n).map(formatCoord).join(' ')}`);
   };
   for (const t of tokens) {
     if (t in PATH_ARGS) { flush(); cmd = t; args = []; continue; }
     const n = coordOf(t);
-    if (!Number.isFinite(n)) throw new Error(`not a coordinate: ${t.slice(0, 20)}`);
+    if (!Number.isFinite(n)) throw badRequest(`not a coordinate: ${t.slice(0, 20)}`);
     args.push(n);
   }
   flush();
-  if (out.length > MAX_PATH_COMMANDS) throw new Error('too long a path');
+  if (out.length > MAX_PATH_COMMANDS) throw badRequest('too long a path');
   return out.join(' ');
 }
 
 /** A list of points in its canonical spelling, `x,y x,y`, or a refusal. */
 export function pointsValue(value) {
   const nums = String(value ?? '').trim().split(/[\s,]+/).filter(Boolean);
-  if (nums.length < 4 || nums.length % 2 || nums.length > 2 * MAX_POINTS) throw new Error('points are pairs of numbers, two pairs at least');
+  if (nums.length < 4 || nums.length % 2 || nums.length > 2 * MAX_POINTS) throw badRequest('points are pairs of numbers, two pairs at least');
   const n = nums.map(coordOf);
-  if (n.some((v) => !Number.isFinite(v))) throw new Error(`not a list of coordinates: ${String(value).slice(0, 40)}`);
+  if (n.some((v) => !Number.isFinite(v))) throw badRequest(`not a list of coordinates: ${String(value).slice(0, 40)}`);
   const out = [];
   for (let i = 0; i < n.length; i += 2) out.push(`${formatCoord(n[i])},${formatCoord(n[i + 1])}`);
   return out.join(' ');
@@ -1367,19 +1369,19 @@ function geometryValue(attr, value) {
   // where a wire's label sits along it (SVG_DIAGRAMS): a fraction of its length
   if (attr === 'data-along') {
     const n = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(n) || n < 0 || n > 1) throw new Error(`a label sits 0 to 1 along its wire, not: ${String(value).slice(0, 20)}`);
+    if (!Number.isFinite(n) || n < 0 || n > 1) throw badRequest(`a label sits 0 to 1 along its wire, not: ${String(value).slice(0, 20)}`);
     return String(Math.round(n * 1000) / 1000);
   }
   if (attr === 'points') return pointsValue(value);
   if (attr === 'transform') {
     const m = TRANSLATE_VALUE.exec(String(value ?? '').trim());
     const x = m ? coordOf(m[1]) : NaN; const y = m ? coordOf(m[2] ?? '0') : NaN;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`a move is written as translate(x y), not: ${String(value).slice(0, 40)}`);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw badRequest(`a move is written as translate(x y), not: ${String(value).slice(0, 40)}`);
     return { x, y };
   }
   const n = coordOf(value);
-  if (!Number.isFinite(n)) throw new Error(`not a coordinate: ${String(value).slice(0, 40)}`);
-  if (NON_NEGATIVE.has(attr) && n < 0) throw new Error(`${attr} cannot be negative`);
+  if (!Number.isFinite(n)) throw badRequest(`not a coordinate: ${String(value).slice(0, 40)}`);
+  if (NON_NEGATIVE.has(attr) && n < 0) throw badRequest(`${attr} cannot be negative`);
   return formatCoord(n);
 }
 
@@ -1402,7 +1404,7 @@ function geometryValue(attr, value) {
  */
 export function setElementGeometry(html, slide, index, edits) {
   // several shapes moved together, their wires and labels with them, are one write (SVG_DIAGRAMS)
-  if (!Array.isArray(edits) || !edits.length || edits.length > 600) throw new Error('bad edits');
+  if (!Array.isArray(edits) || !edits.length || edits.length > 600) throw badRequest('bad edits');
   let e = openElement(html, slide, index);
   for (const ed of edits) {
     // a label re-wrapped by the resize of its shape: its lines, in the same write (SVG_DIAGRAMS)
@@ -1410,19 +1412,19 @@ export function setElementGeometry(html, slide, index, edits) {
       e = openElement(setElementLines(e.html(), slide, index, { path: ed.path, tag: ed.tag ?? 'text', was: ed.was, lines: ed.lines }), slide, index);
       continue;
     }
-    if (!GEOMETRY_ATTRS.has(ed?.attr)) throw new Error(`not an attribute this server moves: ${String(ed?.attr).slice(0, 40)}`);
+    if (!GEOMETRY_ATTRS.has(ed?.attr)) throw badRequest(`not an attribute this server moves: ${String(ed?.attr).slice(0, 40)}`);
     // a box's corners squared again (Corners ▸ square): its rx and ry taken off
     if (ed.value === null && CORNER_ATTRS.has(ed.attr)) {
       e.edit(ed.path, ed.tag, (attrs, at) => {
-        if (!at.inSvg || at.found !== 'rect') throw new Error(`only a box's corners are squared, not a <${at.found}>'s`);
+        if (!at.inSvg || at.found !== 'rect') throw badRequest(`only a box's corners are squared, not a <${at.found}>'s`);
         return withAttr(attrs, ed.attr, null);
       });
       continue;
     }
     const value = geometryValue(ed.attr, ed.value);
     e.edit(ed.path, ed.tag, (attrs, at) => {
-      if (!at.inSvg || !DIAGRAM_NODES.has(at.found)) throw new Error(`not a node of a diagram: <${at.found}>`);
-      if (SHAPE_DATA[ed.attr] && !SHAPE_DATA[ed.attr].has(at.found)) throw new Error(`a <${at.found}> has no ${ed.attr}`);
+      if (!at.inSvg || !DIAGRAM_NODES.has(at.found)) throw badRequest(`not a node of a diagram: <${at.found}>`);
+      if (SHAPE_DATA[ed.attr] && !SHAPE_DATA[ed.attr].has(at.found)) throw badRequest(`a <${at.found}> has no ${ed.attr}`);
       return ed.attr === 'transform' ? withAttr(attrs, 'transform', withTranslate(attrOf(attrs, 'transform'), value.x, value.y) || null)
         : withAttr(attrs, ed.attr, value);
     });
@@ -1494,7 +1496,7 @@ function shiftSource(src, dx, dy, { step = false } = {}) {
   const { attrs, close, rest } = splitOpenTag(src);
   const set = (head, pairs) => pairs.reduce((h, [name, d]) => {
     const moved = shiftList(attrOf(h, name), d);
-    if (moved === null) throw new Error(`<${tag}> has a ${name} this cannot move`);
+    if (moved === null) throw badRequest(`<${tag}> has a ${name} this cannot move`);
     return withAttr(h, name, moved);
   }, head);
   const translate = (head) => {
@@ -1512,7 +1514,7 @@ function shiftSource(src, dx, dy, { step = false } = {}) {
       for (const [name, d] of [['x', dx], ['y', dy]]) {
         if (attrOf(o, name) === null) continue;
         const moved = shiftList(attrOf(o, name), d);
-        if (moved === null) throw new Error(`a line of this label has a ${name} this cannot move`);
+        if (moved === null) throw badRequest(`a line of this label has a ${name} this cannot move`);
         o = withAttr(o, name, moved);
       }
       return o;
@@ -1522,12 +1524,12 @@ function shiftSource(src, dx, dy, { step = false } = {}) {
   if (!step) return translate(attrs) + close + rest;
   if (tag === 'polygon' || tag === 'polyline') {
     const pts = shiftPoints(attrOf(attrs, 'points'), dx, dy);
-    if (pts === null) throw new Error(`<${tag}> has points this cannot move`);
+    if (pts === null) throw badRequest(`<${tag}> has points this cannot move`);
     return withAttr(attrs, 'points', pts) + close + rest;
   }
   if (tag === 'path') {
     const d = shiftPathData(attrOf(attrs, 'd'), dx, dy);
-    if (d === null) throw new Error('<path> has a d this cannot move');
+    if (d === null) throw badRequest('<path> has a d this cannot move');
     return withAttr(attrs, 'd', d) + close + rest;
   }
   if (tag === 'g' || tag === 'a') {
@@ -1538,7 +1540,7 @@ function shiftSource(src, dx, dy, { step = false } = {}) {
     }
     return out;
   }
-  throw new Error(`<${tag}> cannot be moved`);
+  throw badRequest(`<${tag}> cannot be moved`);
 }
 
 /** A copy's markup with every `id` taken off: two nodes with one id would be one target for every `url(#…)`. */
@@ -1723,15 +1725,15 @@ function layoutOf(svgSrc, svgLineIndent) {
  */
 export const SHAPE_KINDS = ['box', 'ellipse', 'label', 'line', ...Object.keys(SHAPES)];
 export function addDiagramShape(html, slide, index, { path, tag = 'svg', kind, at = null }) {
-  if (!SHAPE_KINDS.includes(kind)) throw new Error(`not a shape this server adds: ${String(kind).slice(0, 20)}`);
-  if (at !== null && (typeof at !== 'object' || !Number.isFinite(coordOf(at.x)) || !Number.isFinite(coordOf(at.y)))) throw new Error('bad position');
+  if (!SHAPE_KINDS.includes(kind)) throw badRequest(`not a shape this server adds: ${String(kind).slice(0, 20)}`);
+  if (at !== null && (typeof at !== 'object' || !Number.isFinite(coordOf(at.x)) || !Number.isFinite(coordOf(at.y)))) throw badRequest('bad position');
   const e = openElement(html, slide, index);
   const node = e.at(path, tag);
-  if (node.found !== 'svg') throw new Error(`shapes are added to a diagram's <svg>, not a <${node.found}>`);
+  if (node.found !== 'svg') throw badRequest(`shapes are added to a diagram's <svg>, not a <${node.found}>`);
   let svgSrc = e.src(node);
   const { attrs: svgAttrs, close: svgClose } = splitOpenTag(svgSrc);
-  if (svgClose.endsWith('/>')) throw new Error('this <svg> is empty and self-closed: give it a closing tag first');
-  if (/\sdata-chart\b/i.test(svgAttrs)) throw new Error('a chart draws itself from its data');
+  if (svgClose.endsWith('/>')) throw badRequest('this <svg> is empty and self-closed: give it a closing tag first');
+  if (/\sdata-chart\b/i.test(svgAttrs)) throw badRequest('a chart draws itself from its data');
   const vb = viewBoxOf(svgAttrs);
   const c = at ? { x: coordOf(at.x), y: coordOf(at.y) } : { x: vb.x + vb.w / 2, y: vb.y + vb.h / 2 };
   const f = formatCoord;
@@ -1876,7 +1878,7 @@ function withMarker(svgSrc, marker, lay, path) {
  * added: [{ path, html }] }`, in the order asked, each copy where it ends up.
  */
 export function duplicateDiagramNodes(html, slide, index, nodes, { by = null } = {}) {
-  if (!Array.isArray(nodes) || !nodes.length || nodes.length > 100) throw new Error('bad nodes');
+  if (!Array.isArray(nodes) || !nodes.length || nodes.length > 100) throw badRequest('bad nodes');
   for (const n of nodes) checkPath(n?.path);
   const later = (a, b) => { for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return b[i] - a[i]; return b.length - a.length; };
   const order = nodes.map((n, i) => ({ ...n, i })).sort((a, b) => later(a.path, b.path));
@@ -1902,10 +1904,10 @@ export function duplicateDiagramNodes(html, slide, index, nodes, { by = null } =
 
 export function duplicateDiagramNode(html, slide, index, { path, tag = null, by = null }) {
   checkPath(path, { nested: true });
-  if (by !== null && (typeof by !== 'object' || !Number.isFinite(coordOf(by.dx)) || !Number.isFinite(coordOf(by.dy)))) throw new Error('bad step');
+  if (by !== null && (typeof by !== 'object' || !Number.isFinite(coordOf(by.dx)) || !Number.isFinite(coordOf(by.dy)))) throw badRequest('bad step');
   const e = openElement(html, slide, index);
   const at = e.at(path, tag);
-  if (!at.inSvg || !DIAGRAM_NODES.has(at.found) || at.found === 'tspan') throw new Error(`not a node of a diagram: <${at.found}>`);
+  if (!at.inSvg || !DIAGRAM_NODES.has(at.found) || at.found === 'tspan') throw badRequest(`not a node of a diagram: <${at.found}>`);
   const step = by ? null : Math.max(4, Math.round(viewBoxOf(splitOpenTag(e.src(at.svg)).attrs).w / 50));
   const dx = by ? coordOf(by.dx) : step; const dy = by ? coordOf(by.dy) : step;
   const isStep = attrOf(splitOpenTag(e.src(at.parent)).attrs, 'data-build') !== null;
@@ -1953,7 +1955,7 @@ export function duplicateSlideElement(html, slide, index, { path = null, tag = n
   }
   const e = openElement(html, slide, index);
   const at = e.at(nested ? path : [], nested ? tag : null);
-  if (nested && at.inSvg) throw new Error('a node of a diagram is duplicated by the shape route');
+  if (nested && at.inSvg) throw badRequest('a node of a diagram is duplicated by the shape route');
   const copy = ownNames(withoutPageIds(e.src(at)), seg);
   // on its own line(s) when the original stands on its own
   const lead = e.lead(at);
@@ -2017,12 +2019,12 @@ function wireNamesIn(src) {
  */
 function labelWire(e, { wPath, tag, svgPath, head, ends }, req) {
   const text = typeof req.text === 'string' ? req.text.replace(/\s+/g, ' ').trim() : '';
-  if (!text || text.length > 120 || /[\u0000-\u001f\u007f]/.test(text)) throw new Error('a wire\'s label is one line of at most 120 characters');
+  if (!text || text.length > 120 || /[\u0000-\u001f\u007f]/.test(text)) throw badRequest('a wire\'s label is one line of at most 120 characters');
   const x = coordOf(req.at?.x); const y = coordOf(req.at?.y);
-  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('bad position');
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw badRequest('bad position');
   let svg = e.at(svgPath, 'svg');
   let name = attrOf(head, 'data-wire');
-  if (name && new RegExp(`\\sdata-on-wire\\s*=\\s*["']${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`).test(e.src(svg))) throw new Error('this wire has a label: double-click it to change its words');
+  if (name && new RegExp(`\\sdata-on-wire\\s*=\\s*["']${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`).test(e.src(svg))) throw badRequest('this wire has a label: double-click it to change its words');
   if (!name) {
     name = uniqueName(slugNode([ends.from, ends.to].filter(Boolean).join(' ') || 'wire'), new Set(wireNamesIn(e.src(svg))));
     e.edit(wPath, tag, (a) => withAttr(a, 'data-wire', name));
@@ -2052,7 +2054,7 @@ function labelWire(e, { wPath, tag, svgPath, head, ends }, req) {
  */
 function tokenWire(e, { wPath, tag, svgPath, head, ends }) {
   let svg = e.at(svgPath, 'svg');
-  if (/\sdata-chart\b/i.test(splitOpenTag(e.src(svg)).attrs)) throw new Error('a chart draws itself from its data');
+  if (/\sdata-chart\b/i.test(splitOpenTag(e.src(svg)).attrs)) throw badRequest('a chart draws itself from its data');
   let name = attrOf(head, 'data-wire');
   if (!name) {
     name = uniqueName(slugNode([ends.from, ends.to].filter(Boolean).join(' ') || 'wire'), new Set(wireNamesIn(e.src(svg))));
@@ -2146,10 +2148,10 @@ export function pasteSlideElement(html, slide, { index = null, path = null, mark
 
 /** A wire's geometry as a `<tag>` is written with it, each value in its closed shape: `{ attr: value }`, or a refusal. */
 function connectorGeometry(tag, geometry) {
-  if (!geometry || typeof geometry !== 'object' || Array.isArray(geometry)) throw new Error('a connector is written with its geometry');
+  if (!geometry || typeof geometry !== 'object' || Array.isArray(geometry)) throw badRequest('a connector is written with its geometry');
   const want = tag === 'line' ? LINE_GEOMETRY : tag === 'path' ? ['d'] : ['points'];
   const keys = Object.keys(geometry);
-  if (keys.length !== want.length || !want.every((k) => keys.includes(k))) throw new Error(`a <${tag}> wire is written with ${want.join(', ')}`);
+  if (keys.length !== want.length || !want.every((k) => keys.includes(k))) throw badRequest(`a <${tag}> wire is written with ${want.join(', ')}`);
   return Object.fromEntries(want.map((k) => [k, geometryValue(k, geometry[k])]));
 }
 /** The element a wire is once routed: a line that bends becomes a path, and so does a polyline that curves. */
@@ -2204,12 +2206,12 @@ function retag(src, to) {
  */
 export function editConnector(html, slide, index, req) {
   const { op } = req ?? {};
-  if (!CONNECTOR_OPS.includes(op)) throw new Error(`not a connector edit: ${String(op).slice(0, 20)}`);
+  if (!CONNECTOR_OPS.includes(op)) throw badRequest(`not a connector edit: ${String(op).slice(0, 20)}`);
   const e = openElement(html, slide, index);
   const loc = e.at;
   const setAttrs = (p, tag, fn) => e.edit(p, tag, fn);
   const ref = (n, what) => {
-    if (!n || typeof n !== 'object' || !Array.isArray(n.path)) throw new Error(`which ${what}?`);
+    if (!n || typeof n !== 'object' || !Array.isArray(n.path)) throw badRequest(`which ${what}?`);
     return n;
   };
   /** The name of a node of the svg at `svgPath`, given one when it has none. */
@@ -2217,10 +2219,10 @@ export function editConnector(html, slide, index, req) {
     ref(n, 'node');
     const svg = loc(svgPath, 'svg');
     const at = loc(n.path, n.tag ?? null);
-    if (!NODE_TAGS.has(at.found)) throw new Error(`a connector joins shapes and boxes, not a <${at.found}>`);
-    if (!at.svg || at.svg.start !== svg.start || n.path.length <= svgPath.length) throw new Error('a connector joins nodes of its own diagram');
+    if (!NODE_TAGS.has(at.found)) throw badRequest(`a connector joins shapes and boxes, not a <${at.found}>`);
+    if (!at.svg || at.svg.start !== svg.start || n.path.length <= svgPath.length) throw badRequest('a connector joins nodes of its own diagram');
     const head = splitOpenTag(e.src(at)).attrs;
-    if (attrOf(head, 'data-from') !== null || attrOf(head, 'data-to') !== null) throw new Error('a connector joins shapes, not another connector');
+    if (attrOf(head, 'data-from') !== null || attrOf(head, 'data-to') !== null) throw badRequest('a connector joins shapes, not another connector');
     const own = attrOf(head, 'data-node');
     if (own) return own;
     const said = wordsOf(e.src(at)) || (typeof n.label === 'string' ? n.label.slice(0, 80) : '');
@@ -2233,11 +2235,11 @@ export function editConnector(html, slide, index, req) {
   if (op === 'add') {
     const svgPath = ref(req, 'diagram').path;
     let svg = loc(svgPath, req.tag ?? 'svg');
-    if (svg.found !== 'svg') throw new Error(`a connector is added to a diagram's <svg>, not a <${svg.found}>`);
-    if (/\sdata-chart\b/i.test(splitOpenTag(e.src(svg)).attrs)) throw new Error('a chart draws itself from its data');
+    if (svg.found !== 'svg') throw badRequest(`a connector is added to a diagram's <svg>, not a <${svg.found}>`);
+    if (/\sdata-chart\b/i.test(splitOpenTag(e.src(svg)).attrs)) throw badRequest('a chart draws itself from its data');
     const ends = req.nodes ?? {};
     ref(ends.from, 'node'); ref(ends.to, 'node');
-    if (JSON.stringify(ends.from.path) === JSON.stringify(ends.to.path)) throw new Error('a connector joins two different nodes');
+    if (JSON.stringify(ends.from.path) === JSON.stringify(ends.to.path)) throw badRequest('a connector joins two different nodes');
     const geom = connectorGeometry('line', req.geometry);
     const from = nameNode(ends.from, svgPath);
     const to = nameNode(ends.to, svgPath);
@@ -2261,22 +2263,22 @@ export function editConnector(html, slide, index, req) {
   const w = ref(req.wire, 'wire');
   let wPath = w.path;
   const wAt = loc(wPath, w.tag ?? null);
-  if (!wAt.inSvg || !WIRE_TAGS.has(wAt.found)) throw new Error(`not a wire: <${wAt.found}>`);
+  if (!wAt.inSvg || !WIRE_TAGS.has(wAt.found)) throw badRequest(`not a wire: <${wAt.found}>`);
   const svgPath = wPath.slice(0, wAt.chain.map((c) => c.tag).lastIndexOf('svg'));
   let tag = wAt.found;
   const head0 = splitOpenTag(e.src(wAt)).attrs;
   const ends = { from: attrOf(head0, 'data-from'), to: attrOf(head0, 'data-to') };
   if (op === 'label') return finish(labelWire(e, { wPath, tag, svgPath, head: head0, ends }, req));
   if (op === 'token') return finish(tokenWire(e, { wPath, tag, svgPath, head: head0, ends }));
-  if ((op === 'reconnect' || op === 'detach') && !['from', 'to'].includes(req.end)) throw new Error('which end: from or to?');
-  if (op === 'route' && !CONNECTOR_ROUTES.includes(req.route)) throw new Error(`a route is straight, elbow or curve, not: ${String(req.route).slice(0, 20)}`);
-  if (op === 'arrows' && !CONNECTOR_ARROWS.includes(req.arrows)) throw new Error(`arrows are none, end or both, not: ${String(req.arrows).slice(0, 20)}`);
+  if ((op === 'reconnect' || op === 'detach') && !['from', 'to'].includes(req.end)) throw badRequest('which end: from or to?');
+  if (op === 'route' && !CONNECTOR_ROUTES.includes(req.route)) throw badRequest(`a route is straight, elbow or curve, not: ${String(req.route).slice(0, 20)}`);
+  if (op === 'arrows' && !CONNECTOR_ARROWS.includes(req.arrows)) throw badRequest(`arrows are none, end or both, not: ${String(req.arrows).slice(0, 20)}`);
   const toTag = op === 'route' ? tagForRoute(tag, req.route) : tag;
   const geom = op === 'arrows' ? null : connectorGeometry(toTag, req.geometry);
   let named = null;
   if (op === 'reconnect') {
     named = nameNode(req.node, svgPath);
-    if (ends[req.end === 'from' ? 'to' : 'from'] === named) throw new Error('both ends of a connector on one node');
+    if (ends[req.end === 'from' ? 'to' : 'from'] === named) throw badRequest('both ends of a connector on one node');
   }
   const edit = (fn) => setAttrs(wPath, tag, fn);
   if (op === 'reconnect') edit((a) => withAttr(a, `data-${req.end}`, named));
@@ -2775,7 +2777,7 @@ export const BUILD_EFFECTS = ['fade', 'fade-up', 'fade-down', 'zoom', 'pop', 'dr
  * by a second one the first would win over, and removed by null.
  */
 export function setSlideElementBuild(html, slide, index, effect, { path = [], tag = null } = {}) {
-  if (effect !== null && !BUILD_EFFECTS.includes(effect)) throw new Error(`unknown build effect "${effect}"`);
+  if (effect !== null && !BUILD_EFFECTS.includes(effect)) throw badRequest(`unknown build effect "${effect}"`);
   checkPath(path);
   const e = openElement(html, slide, index);
   e.edit(path, tag, (attrs) => withAttr(attrs, 'data-build', effect));
@@ -2817,26 +2819,26 @@ export const ARRIVALS = Object.freeze([...attributeEntry('data-arrive').values])
 
 export function setElementBuildAttrs(html, slide, index, { path = [], tag = null, effect, stay, self, animate, drawStops, drawSpeed, travelMs, arrive, repeat } = {}) {
   checkPath(path);
-  if (effect !== undefined && effect !== null && effect !== '' && !BUILD_EFFECTS.includes(effect)) throw new Error(`unknown build effect "${effect}"`);
-  for (const [k, v] of [['stay', stay], ['self', self]]) if (v !== undefined && typeof v !== 'boolean') throw new Error(`${k} is true or false`);
-  if (animate !== undefined && animate !== null && !ANIMATIONS.includes(animate)) throw new Error(`unknown animation "${animate}"`);
+  if (effect !== undefined && effect !== null && effect !== '' && !BUILD_EFFECTS.includes(effect)) throw badRequest(`unknown build effect "${effect}"`);
+  for (const [k, v] of [['stay', stay], ['self', self]]) if (v !== undefined && typeof v !== 'boolean') throw badRequest(`${k} is true or false`);
+  if (animate !== undefined && animate !== null && !ANIMATIONS.includes(animate)) throw badRequest(`unknown animation "${animate}"`);
   if (drawStops !== undefined && drawStops !== null) {
     const f = typeof drawStops === 'string' ? drawStops.trim().split(/\s+/).map(Number) : [];
     if (!f.length || f.length > 32 || f.some((x) => !(x > 0 && x <= 1)) || f.some((x, i) => i && x <= f[i - 1]) || f.at(-1) !== 1) {
-      throw new Error('a stroke\'s stages are fractions of its length, rising, the last 1');
+      throw badRequest('a stroke\'s stages are fractions of its length, rising, the last 1');
     }
   }
   if (drawSpeed !== undefined && drawSpeed !== null
       && (typeof drawSpeed !== 'number' || !Number.isFinite(drawSpeed) || drawSpeed < DRAW_SPEED.min || drawSpeed > DRAW_SPEED.max)) {
-    throw new Error(`a stroke's pace is ${DRAW_SPEED.min} to ${DRAW_SPEED.max} path units a second, or null`);
+    throw badRequest(`a stroke's pace is ${DRAW_SPEED.min} to ${DRAW_SPEED.max} path units a second, or null`);
   }
   if (travelMs !== undefined && travelMs !== null
       && (typeof travelMs !== 'number' || !Number.isFinite(travelMs) || travelMs < TRAVEL_MS.min || travelMs > TRAVEL_MS.max)) {
-    throw new Error(`a token's trip takes ${TRAVEL_MS.min} to ${TRAVEL_MS.max} ms, or null`);
+    throw badRequest(`a token's trip takes ${TRAVEL_MS.min} to ${TRAVEL_MS.max} ms, or null`);
   }
-  if (arrive !== undefined && arrive !== null && !ARRIVALS.includes(arrive)) throw new Error(`a token arrives ${ARRIVALS.join(', ')}, not "${String(arrive).slice(0, 20)}"`);
-  if (repeat !== undefined && typeof repeat !== 'boolean') throw new Error('repeat is true or false');
-  if ([effect, stay, self, animate, drawStops, drawSpeed, travelMs, arrive, repeat].every((v) => v === undefined)) throw new Error('nothing to set');
+  if (arrive !== undefined && arrive !== null && !ARRIVALS.includes(arrive)) throw badRequest(`a token arrives ${ARRIVALS.join(', ')}, not "${String(arrive).slice(0, 20)}"`);
+  if (repeat !== undefined && typeof repeat !== 'boolean') throw badRequest('repeat is true or false');
+  if ([effect, stay, self, animate, drawStops, drawSpeed, travelMs, arrive, repeat].every((v) => v === undefined)) throw badRequest('nothing to set');
   const e = openElement(html, slide, index);
   // a diagram's group made one step ("all at once", SVG_DIAGRAMS): it plays on its first member's click,
   // the key its members had (Group froze them); made one step an item again, they play on their own
@@ -2895,19 +2897,19 @@ const fileBefore = (a, b) => {
  * order the file's positions give is about to change.
  */
 export function setSlideBuildOrder(html, slide, groups, { freeze = false } = {}) {
-  if (!Array.isArray(groups) || !groups.length || groups.some((g) => !Array.isArray(g) || !g.length)) throw new Error('groups are lists of the nodes each click brings');
+  if (!Array.isArray(groups) || !groups.length || groups.some((g) => !Array.isArray(g) || !g.length)) throw badRequest('groups are lists of the nodes each click brings');
   const flat = groups.flat();
-  if (flat.length > 512) throw new Error('too many steps');
+  if (flat.length > 512) throw badRequest('too many steps');
   for (const n of flat) {
-    if (!n || !Number.isInteger(n.index) || n.index < 0) throw new Error('bad node');
+    if (!n || !Number.isInteger(n.index) || n.index < 0) throw badRequest('bad node');
     checkPath(n.path ?? []);
-    if (n.tag != null && typeof n.tag !== 'string') throw new Error('bad tag');
-    if (n.count !== undefined && (!Number.isInteger(n.count) || n.count < 1 || n.count > 256)) throw new Error('bad count');
+    if (n.tag != null && typeof n.tag !== 'string') throw badRequest('bad tag');
+    if (n.count !== undefined && (!Number.isInteger(n.count) || n.count < 1 || n.count > 256)) throw badRequest('bad count');
   }
   const seen = new Set();
   for (const n of flat) {
     const k = `${n.index}:${(n.path ?? []).join('.')}`;
-    if (seen.has(k)) throw new Error(`a node is named twice: #${n.index}${n.path?.length ? ` › ${n.path.join('.')}` : ''}`);
+    if (seen.has(k)) throw badRequest(`a node is named twice: #${n.index}${n.path?.length ? ` › ${n.path.join('.')}` : ''}`);
     seen.add(k);
   }
   const at = (n) => ({ index: n.index, path: n.path ?? [] });
@@ -2958,18 +2960,18 @@ const SIZED = new Set(['img', 'svg', 'iframe']);
 export function setElementPicture(html, slide, index, { path = [], tag = 'img', width, alt, src, caption } = {}) {
   if (width !== undefined && width !== null
       && (typeof width !== 'number' || !Number.isFinite(width) || Math.round(width) < PICTURE_WIDTH.min || Math.round(width) > PICTURE_WIDTH.max)) {
-    throw new Error(`a picture's width is a number of deck units from ${PICTURE_WIDTH.min} to ${PICTURE_WIDTH.max}, or null for its own size`);
+    throw badRequest(`a picture's width is a number of deck units from ${PICTURE_WIDTH.min} to ${PICTURE_WIDTH.max}, or null for its own size`);
   }
-  if (alt !== undefined && (typeof alt !== 'string' || alt.length > 2000)) throw new Error('alt text is a string of at most 2000 characters');
-  if (src !== undefined && !relativeSrc(src)) throw new Error('an image src must be a relative path beside the deck');
-  if (caption !== undefined && (typeof caption !== 'string' || caption.length > 400 || /[\u0000-\u001f\u007f]/.test(caption))) throw new Error('a caption is one line of at most 400 characters');
-  if (width === undefined && alt === undefined && src === undefined && caption === undefined) throw new Error('nothing to change on the picture');
+  if (alt !== undefined && (typeof alt !== 'string' || alt.length > 2000)) throw badRequest('alt text is a string of at most 2000 characters');
+  if (src !== undefined && !relativeSrc(src)) throw badRequest('an image src must be a relative path beside the deck');
+  if (caption !== undefined && (typeof caption !== 'string' || caption.length > 400 || /[\u0000-\u001f\u007f]/.test(caption))) throw badRequest('a caption is one line of at most 400 characters');
+  if (width === undefined && alt === undefined && src === undefined && caption === undefined) throw badRequest('nothing to change on the picture');
   const e = openElement(html, slide, index);
   const at = e.at(path, tag);
   // a diagram and a framed web page are sized the way a picture is, by its
   // width alone; the rest (alt, a new file, a caption) is a picture's
-  if (!SIZED.has(at.found)) throw new Error(`not a picture: <${at.found}>`);
-  if (at.found !== 'img' && (alt !== undefined || src !== undefined || caption !== undefined)) throw new Error(`a <${at.found}> takes a width, nothing else of a picture's`);
+  if (!SIZED.has(at.found)) throw badRequest(`not a picture: <${at.found}>`);
+  if (at.found !== 'img' && (alt !== undefined || src !== undefined || caption !== undefined)) throw badRequest(`a <${at.found}> takes a width, nothing else of a picture's`);
   let { attrs, close, rest } = splitOpenTag(e.src(at));
   if (width !== undefined) {
     attrs = withAttr(withAttr(attrs, 'height', null), 'width', width === null ? null : Math.round(width));
@@ -2979,7 +2981,7 @@ export function setElementPicture(html, slide, index, { path = [], tag = 'img', 
   if (src !== undefined) attrs = withAttr(attrs, 'src', src);
   let node = attrs + close + rest;
   if (caption !== undefined) {
-    if (at.parent?.tag === 'figure') throw new Error('this picture has a caption already: it is in a <figure>');
+    if (at.parent?.tag === 'figure') throw badRequest('this picture has a caption already: it is in a <figure>');
     const words = escapeHtml(caption);
     // the figure opens where the picture's line did, one step in for what it holds
     const lead = e.lead(at);
@@ -3006,10 +3008,10 @@ export const TURN_OPS = ['role', 'kind', 'add', 'remove'];
  * A path that is not a turn of a conversation is refused, as a stale one is.
  */
 export function setConversationTurn(html, slide, index, { path = [], tag = 'p', op, value = null } = {}) {
-  if (!TURN_OPS.includes(op)) throw new Error(`a turn's edit is ${TURN_OPS.join(', ')}`);
+  if (!TURN_OPS.includes(op)) throw badRequest(`a turn's edit is ${TURN_OPS.join(', ')}`);
   checkPath(path, { nested: true });
-  if (op === 'role' && !(typeof value === 'string' && ROLE_WORD.test(value))) throw new Error('a role is one word, like user, agent, tool or system');
-  if (op === 'kind' && !TURN_KINDS.includes(value)) throw new Error(`a turn's kind is ${TURN_KINDS.join(', ')}`);
+  if (op === 'role' && !(typeof value === 'string' && ROLE_WORD.test(value))) throw badRequest('a role is one word, like user, agent, tool or system');
+  if (op === 'kind' && !TURN_KINDS.includes(value)) throw badRequest(`a turn's kind is ${TURN_KINDS.join(', ')}`);
   const e = openElement(html, slide, index);
   const at = e.at(path, tag);
   const holder = e.at(path.slice(0, -1));
@@ -3021,7 +3023,7 @@ export function setConversationTurn(html, slide, index, { path = [], tag = 'p', 
   if (op === 'kind') { e.edit(path, tag, (attrs) => withAttr(attrs, 'data-kind', value === 'speech' ? null : value)); return { html: e.html(), path }; }
   const turns = elementChildRanges(e.el.slice(holder.start, holder.end)).filter((r) => !['aside', 'script', 'style', 'template'].includes(r.tag));
   if (op === 'remove') {
-    if (turns.length <= 1) throw new Error('a conversation keeps one turn: remove the conversation instead');
+    if (turns.length <= 1) throw badRequest('a conversation keeps one turn: remove the conversation instead');
     e.el = withoutNodes(e.el, [[at.start, at.end]]);
     return { html: e.html(), path };
   }
@@ -3081,23 +3083,23 @@ const COUNT_FROM = /^-?\d{1,12}(?:\.\d{1,6})?$/;
  */
 export function setElementOptions(html, slide, index, { path = [], tag = 'pre', set } = {}) {
   const names = ELEMENT_OPTIONS[String(tag)];
-  if (!names) throw new Error(`no settings are written for <${tag}>`);
-  if (!set || typeof set !== 'object' || Array.isArray(set) || !Object.keys(set).length) throw new Error('nothing to change');
+  if (!names) throw badRequest(`no settings are written for <${tag}>`);
+  if (!set || typeof set !== 'object' || Array.isArray(set) || !Object.keys(set).length) throw badRequest('nothing to change');
   for (const [k, v] of Object.entries(set)) {
-    if (!names.includes(k)) throw new Error(`${OPTION_HOLDER[tag]} has no setting ${JSON.stringify(k).slice(0, 40)}`);
-    if (BARE_OPTIONS.has(k) && v !== true && v !== null) throw new Error(`${k} is on (true) or off (null)`);
-    if (tag === 'iframe' && k === 'src' && !webAddress(v)) throw new Error('a web page is an https address (https://example.com/page)');
-    if (tag === 'iframe' && k === 'title' && !(typeof v === 'string' && v.trim() && v.length <= 120 && !/[\u0000-\u001f]/.test(v))) throw new Error('a web page keeps a title, one line of at most 120 characters: a screen reader says it');
-    if (tag === 'video' && k === 'src' && !(relativeSrc(v) && /\.(mp4|webm)$/i.test(v))) throw new Error('a video is an mp4 or a webm beside the deck, given by its relative path');
-    if (k === 'poster' && v !== null && !(relativeSrc(v) && /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(v))) throw new Error('a poster is a picture beside the deck, given by its relative path, or null for none');
-    if (tag === 'div' && v !== null && !TERMINAL_SHAPES[k][0](v)) throw new Error(TERMINAL_SHAPES[k][1]);
-    if (tag === 'div' && k === 'data-cast' && v === null) throw new Error('a terminal keeps its recording: remove the terminal instead');
-    if (k === 'language' && v !== null && v !== '' && !CODE_LANGUAGES.some(([l]) => l === v)) throw new Error(`not a language the runtime highlights: ${String(v).slice(0, 40)}`);
-    if (k === 'data-lines' && v !== null && (typeof v !== 'string' || v.length > 400)) throw new Error('data-lines is its steps, like 1-2|4, or null');
-    if (k === 'data-fit' && v !== true && v !== 'fill' && v !== null) throw new Error('a fit is shrink (true), fill ("fill") or off (null)');
-    if (k === 'data-lines-end' && v !== null && v !== 'all') throw new Error('a line walk ends lit (all) or on its last step (null)');
-    if (k === 'data-count-from' && v !== null && !COUNT_FROM.test(String(v))) throw new Error('a count starts from a plain number, like 0, 50 or 1.5, or null for 0');
-    if (k === 'data-callouts' && v !== null && !(typeof v === 'string' && v.length <= 2000 && !/[\u0000-\u001f]/.test(v))) throw new Error('data-callouts is a label a step, like The model|The tools, or null');
+    if (!names.includes(k)) throw badRequest(`${OPTION_HOLDER[tag]} has no setting ${JSON.stringify(k).slice(0, 40)}`);
+    if (BARE_OPTIONS.has(k) && v !== true && v !== null) throw badRequest(`${k} is on (true) or off (null)`);
+    if (tag === 'iframe' && k === 'src' && !webAddress(v)) throw badRequest('a web page is an https address (https://example.com/page)');
+    if (tag === 'iframe' && k === 'title' && !(typeof v === 'string' && v.trim() && v.length <= 120 && !/[\u0000-\u001f]/.test(v))) throw badRequest('a web page keeps a title, one line of at most 120 characters: a screen reader says it');
+    if (tag === 'video' && k === 'src' && !(relativeSrc(v) && /\.(mp4|webm)$/i.test(v))) throw badRequest('a video is an mp4 or a webm beside the deck, given by its relative path');
+    if (k === 'poster' && v !== null && !(relativeSrc(v) && /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(v))) throw badRequest('a poster is a picture beside the deck, given by its relative path, or null for none');
+    if (tag === 'div' && v !== null && !TERMINAL_SHAPES[k][0](v)) throw badRequest(TERMINAL_SHAPES[k][1]);
+    if (tag === 'div' && k === 'data-cast' && v === null) throw badRequest('a terminal keeps its recording: remove the terminal instead');
+    if (k === 'language' && v !== null && v !== '' && !CODE_LANGUAGES.some(([l]) => l === v)) throw badRequest(`not a language the runtime highlights: ${String(v).slice(0, 40)}`);
+    if (k === 'data-lines' && v !== null && (typeof v !== 'string' || v.length > 400)) throw badRequest('data-lines is its steps, like 1-2|4, or null');
+    if (k === 'data-fit' && v !== true && v !== 'fill' && v !== null) throw badRequest('a fit is shrink (true), fill ("fill") or off (null)');
+    if (k === 'data-lines-end' && v !== null && v !== 'all') throw badRequest('a line walk ends lit (all) or on its last step (null)');
+    if (k === 'data-count-from' && v !== null && !COUNT_FROM.test(String(v))) throw badRequest('a count starts from a plain number, like 0, 50 or 1.5, or null for 0');
+    if (k === 'data-callouts' && v !== null && !(typeof v === 'string' && v.length <= 2000 && !/[\u0000-\u001f]/.test(v))) throw badRequest('data-callouts is a label a step, like The model|The tools, or null');
   }
   const e = openElement(html, slide, index);
   const at = e.at(path, tag);
@@ -3106,12 +3108,12 @@ export function setElementOptions(html, slide, index, { path = [], tag = 'pre', 
     return e.html();
   }
   if (tag === 'p') {
-    if (attrOf(splitOpenTag(e.src(at)).attrs, 'data-figure') === null) throw new Error('only a figure\'s value (data-figure) has these settings');
+    if (attrOf(splitOpenTag(e.src(at)).attrs, 'data-figure') === null) throw badRequest('only a figure\'s value (data-figure) has these settings');
     e.edit(path, tag, (attrs) => Object.entries(set).reduce((a, [n, v]) => withAttr(a, n, v === null || v === true ? v : String(v)), attrs));
     return e.html();
   }
   if (tag === 'div') {
-    if (!/(^|\s)terminal(\s|$)/.test(attrOf(splitOpenTag(e.src(at)).attrs, 'class') ?? '')) throw new Error('only a terminal has these settings');
+    if (!/(^|\s)terminal(\s|$)/.test(attrOf(splitOpenTag(e.src(at)).attrs, 'class') ?? '')) throw badRequest('only a terminal has these settings');
     e.edit(path, tag, (attrs) => Object.entries(set).reduce((a, [n, v]) => withAttr(a, n, v === null ? null : String(v)), attrs));
     return e.html();
   }
@@ -3119,18 +3121,18 @@ export function setElementOptions(html, slide, index, { path = [], tag = 'pre', 
     // one that plays on arrival is muted: a browser refuses to start one with sound
     const had = splitOpenTag(e.src(at)).attrs;
     const on = (k) => (Object.hasOwn(set, k) ? set[k] === true : attrOf(had, k) !== null);
-    if (on('autoplay') && !on('muted')) throw new Error('a video that plays when its slide arrives is muted: a browser will not start one with sound');
+    if (on('autoplay') && !on('muted')) throw badRequest('a video that plays when its slide arrives is muted: a browser will not start one with sound');
     e.edit(path, tag, (attrs) => Object.entries(set).reduce((a, [n, v]) => withAttr(a, n, v), attrs));
     return e.html();
   }
   const kids = elementChildRanges(e.src(at));
   const k = kids.findIndex((r) => r.tag === 'code');
-  if (k < 0) throw new Error('this code block has no <code> in the file');
+  if (k < 0) throw badRequest('this code block has no <code> in the file');
   const codeAt = e.at([...path, k], 'code');
   if (typeof set['data-lines'] === 'string') {
     const total = lineCount(decodeText(splitOpenTag(e.src(codeAt)).rest.replace(/<\/code>\s*$/i, '')));
     const why = linesError(set['data-lines'], total);
-    if (why) throw new Error(why);
+    if (why) throw badRequest(why);
   }
   // the <code> first: it is inside the <pre>, so the <pre>'s edit moves nothing it needs
   if (Object.hasOwn(set, 'language')) {
@@ -3160,7 +3162,7 @@ const BACKGROUND_TUNING = ['data-background-size', 'data-background-position', '
  * still there to be tuned.
  */
 export function setSlideBackground(html, slide, src) {
-  if (src !== null && !relativeSrc(src)) throw new Error('a background src must be a relative path beside the deck');
+  if (src !== null && !relativeSrc(src)) throw badRequest('a background src must be a relative path beside the deck');
   const { parts, idx } = locateSlide(html, slide);
   const { attrs: had, close, rest } = splitOpenTag(parts[idx]);
   let attrs = withAttr(had, 'data-background-image', src);
@@ -3183,9 +3185,9 @@ export function setSlideBackground(html, slide, src) {
 export function pictureToBackground(html, slide, index, { path = [], tag = 'img' } = {}) {
   const e = openElement(html, slide, index);
   const at = e.at(path, tag);
-  if (at.found !== 'img') throw new Error(`not a picture: <${at.found}>`);
+  if (at.found !== 'img') throw badRequest(`not a picture: <${at.found}>`);
   const src = attrOf(splitOpenTag(e.src(at)).attrs, 'src');
-  if (!relativeSrc(src)) throw new Error('only a picture beside the deck can become its background (this one is inline or a link)');
+  if (!relativeSrc(src)) throw badRequest('only a picture beside the deck can become its background (this one is inline or a link)');
   const removed = at.parent?.tag === 'figure' && elementChildRanges(e.src(at.parent)).length === 1 ? path.slice(0, -1) : path;
   const out = removed.length ? removeNestedElement(html, slide, index, { path: removed }) : removeSlideElement(html, slide, index);
   return { html: setSlideBackground(out, slide, src), src, removed };
@@ -3245,13 +3247,13 @@ export const SLIDE_ATTR_NAMES = Object.freeze(Object.keys(SLIDE_ATTRS));
  * and value is checked first (SLIDE_ATTRS), so a refusal writes nothing.
  */
 export function setSlideAttrs(html, slide, set) {
-  if (!set || typeof set !== 'object' || Array.isArray(set)) throw new Error('bad set');
+  if (!set || typeof set !== 'object' || Array.isArray(set)) throw badRequest('bad set');
   const entries = Object.entries(set);
-  if (!entries.length || entries.length > SLIDE_ATTR_NAMES.length) throw new Error('bad set');
+  if (!entries.length || entries.length > SLIDE_ATTR_NAMES.length) throw badRequest('bad set');
   for (const [name, value] of entries) {
     const ok = Object.hasOwn(SLIDE_ATTRS, name) ? SLIDE_ATTRS[name] : null;
-    if (!ok) throw new Error(`not a slide attribute this server writes: ${String(name).slice(0, 40)}`);
-    if (value !== null && !ok(value)) throw new Error(`not a value ${name} takes: ${String(value).slice(0, 40)}`);
+    if (!ok) throw badRequest(`not a slide attribute this server writes: ${String(name).slice(0, 40)}`);
+    if (value !== null && !ok(value)) throw badRequest(`not a value ${name} takes: ${String(value).slice(0, 40)}`);
   }
   const { parts, idx } = locateSlide(html, slide);
   const { attrs: had, close, rest } = splitOpenTag(parts[idx]);
@@ -3392,37 +3394,89 @@ export function describeReload({ write = null, agent = null, now = Date.now(), b
  * one: the entry keeps the text from before the stretch began.
  */
 export const STRETCH_MS = 60_000;
-export function createHistory(limit = 200, { describe = () => null, clock = Date.now } = {}) {
+export const HISTORY_MAX_BYTES = 256 * 1024 * 1024;
+const snapshotText = (entry) => typeof entry === 'string' ? entry : entry?.deck;
+
+export function createHistory(limit = 200, { describe = () => null, clock = Date.now, maxBytes = HISTORY_MAX_BYTES } = {}) {
   const past = [];
   const future = [];
+  let sizes = new Map();
+  function intern(entry) {
+    const text = (value) => {
+      if (typeof value !== 'string') return value;
+      const saved = sizes.get(value);
+      if (saved) return saved.text;
+      sizes.set(value, { text: value, bytes: Buffer.byteLength(value) });
+      return value;
+    };
+    if (typeof entry !== 'object' || entry === null) return text(entry);
+    return {
+      ...entry, deck: text(entry.deck),
+      ...(entry.files ? { files: Object.fromEntries(Object.entries(entry.files).map(([name, value]) => [name, text(value)])) } : {}),
+    };
+  }
   const now = (current, entry) => (typeof current === 'function' ? current(entry) : current);
+  function trim() {
+    const next = new Map();
+    const refs = new Map();
+    let bytes = 0;
+    function texts(item) {
+      return [snapshotText(item.entry), item.after, ...Object.values(item.entry?.files ?? {})]
+        .filter((text) => typeof text === 'string');
+    }
+    for (const item of [...past, ...future]) {
+      for (const text of texts(item)) {
+        if (!refs.has(text)) {
+          const size = sizes.get(text) ?? { text, bytes: Buffer.byteLength(text) };
+          next.set(text, size);
+          bytes += size.bytes;
+        }
+        refs.set(text, (refs.get(text) ?? 0) + 1);
+      }
+    }
+    while (past.length + future.length > limit || bytes > maxBytes) {
+      const dropped = past.length ? past.shift() : future.shift();
+      for (const text of texts(dropped)) {
+        const left = refs.get(text) - 1;
+        if (left) refs.set(text, left);
+        else { bytes -= next.get(text).bytes; next.delete(text); refs.delete(text); }
+      }
+    }
+    sizes = next;
+  }
+  function move(from, to, current, apply = () => {}) {
+    const item = from.at(-1);
+    if (!item) return null;
+    const inverse = now(current, item.entry);
+    apply(item.entry);
+    from.pop();
+    to.push({ ...item, entry: intern(inverse), after: snapshotText(item.entry) });
+    trim();
+    return item.entry;
+  }
   return {
     record(before, meta = describe(), after = undefined) {
+      before = intern(before);
+      after = intern(after);
       const at = clock();
       const top = past.at(-1);
       if (meta?.stretch && top?.meta?.stretch === meta.stretch && !future.length
         && at - top.at <= STRETCH_MS && typeof before === 'string' && before === top.after) {
         top.at = at;
         top.after = after;
-        return;
+      } else {
+        past.push({ entry: before, meta: meta ?? null, at, after });
       }
-      past.push({ entry: before, meta: meta ?? null, at, after });
-      if (past.length > limit) past.shift();
       future.length = 0;
+      trim();
     },
-    undo(current) {
-      if (!past.length) return null;
-      const it = past.pop();
-      future.push({ ...it, entry: now(current, it.entry), after: undefined });
-      return it.entry;
+    undo: (current, apply) => move(past, future, current, apply),
+    redo: (current, apply) => move(future, past, current, apply),
+    matches(dir, current) {
+      const entry = (dir === 'redo' ? future : past).at(-1);
+      return entry?.after === undefined || entry.after === current;
     },
-    redo(current) {
-      if (!future.length) return null;
-      const it = future.pop();
-      past.push({ ...it, entry: now(current, it.entry), after: undefined });
-      return it.entry;
-    },
-    /** What the next undo (or redo) takes back, `{ what, slide }`, or null when it was not said. */
+    /** What the next undo (or redo) takes back, or null when it was not said. */
     next(dir) {
       const meta = (dir === 'redo' ? future : past).at(-1)?.meta;
       return meta ? { what: meta.what ?? null, slide: meta.slide ?? null } : null;
@@ -3497,11 +3551,11 @@ export function undoMeta(route, body = '') {
 // The plumbing lives in git.mjs now; imported for editMain's use below and
 // re-exported so long-standing importers (init, the tests) keep finding it
 // where edit grew it.
-import { inGitRepo, gitAvailable, createRepo, STARTER_GITIGNORE, gitAutocommit, lastCommitSha, resolveGitMode, shouldCommit, commitSubject, untrackedFiles, exitPushLine, oneline, remoteState } from './git.mjs';
+import { inGitRepo, gitAvailable, createRepo, STARTER_GITIGNORE, gitAutocommit, gitAutocommitAsync, gitAsync, resolveGitMode, shouldCommit, commitSubject, exitPushLine, oneline } from './git.mjs';
 import {
-  describeCommit, messagesLine, deckOutline,
+  messagesLine, deckOutline,
 } from './commit-message.mjs';
-import { WIP_REF, deckDirty, nagText, planNag, snapshotWip, wipLine } from './commit-flow.mjs';
+import { WIP_REF, nagText, planNag, wipLine } from './commit-flow.mjs';
 export { inGitRepo, createRepo, STARTER_GITIGNORE, gitAutocommit };
 
 /** Who the author is, from git's own answer — see cli/review-routes.mjs. */
@@ -3890,19 +3944,30 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * untracked files git does not ignore, or with no git the folder's entries.
    * Read before and after an agent run, so what the run left can be named.
    */
-  const besideDeck = () => {
+  const gitQueue = createGitQueue();
+  let gitEventsReady = false;
+  let gitCommitting = false;
+  const runCommit = (task) => gitQueue.run(async () => {
+    gitCommitting = true;
+    if (gitEventsReady) broadcast('commit', commitState());
+    try { return await task(); }
+    finally {
+      gitCommitting = false;
+      if (gitEventsReady) broadcast('commit', commitState());
+    }
+  });
+  const besideDeck = async () => {
     const dir = dirname(deckPath);
-    if (gitOn) return untrackedFiles(dir);
+    if (gitOn) return gitQueue.job('files', dir);
     try { return readdirSync(dir, { withFileTypes: true }).map((e) => e.name + (e.isDirectory() ? '/' : '')).sort(); } catch { return null; }
   };
   /** HEAD's short sha when it holds `paths` exactly as they are on disk, else null. */
-  const cleanHead = (paths) => {
+  const cleanHead = (paths) => gitQueue.run(async () => {
     try {
-      const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      if (git('status', '--porcelain', '--', ...paths)) return null;
-      return git('rev-parse', '--short', 'HEAD') || null;
+      if (await gitAsync(['status', '--porcelain', '--', ...paths], root)) return null;
+      return await gitAsync(['rev-parse', '--short', 'HEAD'], root) || null;
     } catch { return null; }
-  };
+  });
   /**
    * The one door every mutation goes through: snapshot, then write — so Z
    * always works. Answers whether anything actually changed.
@@ -3946,10 +4011,11 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // `also` rides into the undo entry beside the deck: `{ voices }`, the voice
   // folders a slide op renumbered (#916), which Z moves back with it
   const applyEdit = (change, before = readDeck(), also = null) => {
+    if (knownDeck !== before) followOutside(before);
     const next = typeof change === 'function' ? change(before) : change;
     if (next === before) return false;
-    history.record(also ? { deck: before, ...also } : before, undefined, next);
     writeDeck(next);
+    history.record(also ? { deck: before, ...also } : before, undefined, next);
     // a save to a source that puts a language behind says so, once per
     // language until it is caught up (TRANSLATE_PANEL); nothing is translated
     if (/"languages"\s*:/.test(next)) {
@@ -3997,22 +4063,22 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * terminal agent, a text editor — as they follow an `A`-panel agent's: read
    * against the last deck the server knew, on the file watch and before an
    * outside commit. The move is an undo entry, so Z puts the files back with
-   * the deck; an edit that moved no slide records nothing and moves nothing.
-   * Skipped while a held fix or an agent of this server's own is writing:
-   * that run follows the slides itself when it is done.
-   *
-   * Answers what followSlides does, or null when there was nothing to follow.
+   * the deck. Other outside edits have their own undo entry too.
+   * Skipped while a held fix or this server's agent is writing; its route
+   * owns that entry.
    */
-  const followOutside = () => {
+  const followOutside = (current) => {
     if (noTrust || holding || agentJob) return null;
-    let now;
-    try { now = readDeck(); } catch { return null; }
+    let now = current;
+    try { now ??= readDeck(); } catch { return null; }
     const was = knownDeck;
     knownDeck = now;
     if (was === null || was === now) return null;
     let followed = null;
     try { followed = followSlides(was, now); } catch (e) { followed = { error: oneline(e) }; }
-    if (followed?.voices) history.record({ deck: was, voices: followed.voices });
+    const entry = followed?.voices ? { deck: was, voices: followed.voices } : was;
+    const meta = { what: 'a change made outside the editor', ...(followed?.voices ? {} : { stretch: 'outside' }) };
+    history.record(entry, meta, now);
     for (const line of followed?.said ?? []) console.log(`  narration: ${line}`);
     if (followed?.error) console.log(`  narration: ${followed.error}`);
     return followed;
@@ -4087,21 +4153,28 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * this returns, which is the whole contract of autocommit — the subject is
    * an improvement that arrives late or not at all.
    */
-  function ownCommit(message, also = []) {
+  async function commitFiles(message, paths = alsoNow()) {
+    try {
+      return await runCommit(() => gitAutocommitAsync(deckPath, root, message, paths));
+    } catch (error) {
+      console.error('  git autocommit failed: ' + oneline(error));
+      return null;
+    }
+  }
+
+  async function ownCommit(message, also = []) {
     const paths = { also: [...alsoNow().also, ...also] };
-    const made = message === undefined
-      ? gitAutocommit(deckPath, root, undefined, paths)
-      : gitAutocommit(deckPath, root, message, paths);
+    const made = await commitFiles(message, paths);
     if (!made) return false;
     pendingAttr = null;
     // Whatever wrote it — the overlay, an agent, a bookend — this stretch of
     // uncommitted work is over, so the nag re-arms for the NEXT one.
     resetEpisode();
-    const sha = lastCommitSha;
+    const sha = made;
     // no agent is asked in a folder the user has not let agents run in (folderAsk)
     if (wantMessages && sha && !folderAsk()) {
       const template = message ?? `decklight: autosave ${basename(deckPath)}`;
-      describeCommit({ cwd: root, sha, deckPath, template, agent: agentPref })
+      gitQueue.job('describeCommit', { cwd: root, sha, deckPath, template, agent: agentPref })
         .then((subject) => { if (subject) console.log(`  git: subject → "${subject}"`); })
         .catch(() => { /* the commit stands; the wording was the optional part */ });
     }
@@ -4139,12 +4212,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // the long form of a path, and `root` may be the short form of the same
   // directory (a Windows temp dir), so `relative()` between them walks out of
   // the repository and every git call that takes the result refuses.
-  const attrRel = () => {
-    try {
-      const prefix = execFileSync('git', ['rev-parse', '--show-prefix'], { cwd: root, encoding: 'utf8' }).trim();
-      return '../'.repeat(prefix.split('/').filter(Boolean).length) + '.gitattributes';
-    } catch { return null; }
-  };
+  let attrPath = null;
+  const attrRel = () => attrPath;
   const alsoNow = () => ({ also: [sidecarPath, ...(pendingAttr ? [pendingAttr] : [])] });
   const alsoRels = () => [sidecarRel, ...(pendingAttr ? [attrRel()] : [])].filter(Boolean);
   let nagged = false;      // the episode latch: asked once, then quiet
@@ -4164,20 +4233,33 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * commit it. The nag latch is deliberately untouched here — measuring is not
    * asking.
    */
-  const measureDirty = () => {
-    const d = deckDirty(root, deckRel, { also: alsoRels() });
-    if (!d.dirty) { dirtySince = 0; dirtyLines = 0; dirtyFiles = []; dirtySlides = null; return d; }
-    if (!dirtySince) dirtySince = Date.now();
-    dirtyLines = d.lines;
-    dirtyFiles = (d.files ?? []).map((f) => basename(f));
-    // in slides too, for the chip and the window: a deck's reader thinks in
-    // slides. A change that is only the sidecar touches none.
-    dirtySlides = slidesSinceHead(root, deckRel);
-    return d;
-  };
+  let measuring = null;
+  let measuredAt = 0;
+  let measuredRemote = null;
+  function measureDirty() {
+    if (measuring) return measuring;
+    const pending = gitQueue.job('dirty', root, deckRel, alsoRels());
+    measuring = pending.then(({ dirty, slides, remote }) => {
+      measuredAt = Date.now();
+      measuredRemote = remote;
+      dirtySince = dirty.dirty ? (dirtySince || measuredAt) : 0;
+      dirtyLines = dirty.lines ?? 0;
+      dirtyFiles = (dirty.files ?? []).map((file) => basename(file));
+      dirtySlides = slides;
+      return dirty;
+    }).finally(() => { measuring = null; });
+    return measuring;
+  }
+  function refreshDirty() {
+    if (!gitOn || stopping || measuring || Date.now() - measuredAt < 1000) return;
+    measureDirty().then(() => broadcast('commit', commitState()), (error) => {
+      console.error('  git status failed: ' + oneline(error));
+    });
+  }
   /** What the deck knows about uncommitted work — ping and SSE both send this. */
   const commitState = () => ({
     dirty: dirtySince > 0,
+    committing: gitCommitting,
     lines: dirtyLines,
     files: dirtyFiles,
     slides: dirtySlides,
@@ -4193,7 +4275,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   });
   // Write mode's. A deck in no-trust mode is somebody else's: no repository
   // is created beside it, no snapshot is taken, nothing of it is committed.
-  function startGit() {
+  async function startGit() {
     if (noGit || !(wantGit || inGitRepo(root))) return;
     if (!inGitRepo(root)) {
       try {
@@ -4205,6 +4287,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
     }
     if (inGitRepo(root)) {
       gitOn = true;
+      try {
+        const prefix = await gitAsync(['rev-parse', '--show-prefix'], root);
+        attrPath = '../'.repeat(prefix.split('/').filter(Boolean).length) + '.gitattributes';
+      } catch { /* the attribute is left for its own commit */ }
       // The session bookends are the cadence's siblings: generic subjects for
       // moments nobody described, and in the default mode the snapshot covers
       // what they were covering. THE FIRST COMMIT IS NOT ONE OF THEM. A
@@ -4219,10 +4305,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
       // stays untracked until K, and the snapshot (which needs only a HEAD, not
       // the deck in it) keeps it safe meanwhile; the chip already reads an
       // untracked deck as uncommitted work and asks once, like any other.
-      const opening = deckDirty(root, deckRel);
-      if (gitMode === 'timer') ownCommit(`decklight: start editing ${basename(deckPath)}`);
-      else if (opening.firstCommit) ownCommit(`decklight: add ${basename(deckPath)}`);
-      else { measureDirty(); lastWip = snapshotWip(root, deckPath, deckRel) ?? lastWip; }
+      const opening = await measureDirty();
+      if (gitMode === 'timer') await ownCommit(`decklight: start editing ${basename(deckPath)}`);
+      else if (opening.firstCommit) await ownCommit(`decklight: add ${basename(deckPath)}`);
+      else lastWip = await gitQueue.job('snapshot', root, deckPath, deckRel) ?? lastWip;
       // The cadence no longer WRITES HISTORY. It used to commit every
       // --commit-every seconds, and what that produced was a column of
       // `decklight: autosave talk.html` in which no commit marked anything —
@@ -4231,13 +4317,13 @@ export async function editMain(args, { onListen = null, client } = {}) {
       // so a crash still costs nothing, and asks ONCE per stretch of
       // uncommitted work whether you want to commit it. `--git-mode timer`
       // keeps the old cadence for anyone who wants the wall back.
+      let ticking = false;
       setInterval(() => {
-        if (agentJob) return;              // never mid-run: see shouldCommit
-        if (gitMode === 'timer') {
-          if (shouldCommit(gitMode, { kind: 'timer' })) ownCommit();
-          return;
-        }
-        commitWatchTick();
+        if (agentJob || stopping || ticking) return;              // never mid-run: see shouldCommit
+        ticking = true;
+        const tick = gitMode === 'timer' ? ownCommit() : commitWatchTick();
+        tick.catch((error) => console.error('  git watch failed: ' + oneline(error)))
+          .finally(() => { ticking = false; });
       }, gitMode === 'timer' ? commitEvery * 1000 : watchEveryMs).unref();
       startup('git',
         gitMode === 'timer'
@@ -4249,7 +4335,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
         'ok');
     }
   }
-  if (!noTrust) startGit();
+  let stopping = false;
+  if (!noTrust) await startGit();
   /**
    * One tick: refresh the snapshot, and decide whether to ask.
    *
@@ -4258,10 +4345,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * then is the question considered — and `planNag` answers it once per episode,
    * so an ignored nag stays ignored instead of becoming a five-minute alarm.
    */
-  function commitWatchTick() {
-    const d = measureDirty();
+  async function commitWatchTick() {
+    const d = await measureDirty();
     if (!d.dirty) { resetEpisode(); return; }
-    lastWip = snapshotWip(root, deckPath, deckRel) ?? lastWip;
+    if (!stopping) lastWip = await gitQueue.job('snapshot', root, deckPath, deckRel) ?? lastWip;
     if (planNag({ dirty: true, lines: dirtyLines, sinceMs: Date.now() - dirtySince, nagged, dismissed: nagDismissed })) {
       nagged = true;
       broadcast('commit', commitState());
@@ -4270,35 +4357,27 @@ export async function editMain(args, { onListen = null, client } = {}) {
     }
   }
 
-  const finalCommit = () => {
-    if (!gitOn) return;
-    // Not ownCommit: this runs inside the SIGINT handler and the process exits
-    // immediately after, so there is no later for an amend to arrive in. The
-    // bookend keeps its literal subject, which is true anyway.
-    if (gitMode === 'timer') {
-      if (gitAutocommit(deckPath, root, `decklight: stop editing ${basename(deckPath)}`, alsoNow())) pendingAttr = null;
-    } else {
-      // Committing work you deliberately did not commit would be the cadence
-      // again, wearing an exit for a hat. The snapshot is refreshed instead —
-      // one last time, synchronously, so the newest bytes are safe — and the
-      // uncommitted work is NAMED on the way out rather than swallowed.
-      const d = deckDirty(root, deckRel);
-      if (d.dirty) {
-        snapshotWip(root, deckPath, deckRel);
-        console.log(`  git: ${deckRel} has uncommitted changes — they are safe on`
-          + ` ${WIP_REF.replace('refs/', '')} (git show decklight/wip:${deckRel})`);
-      }
-    }
-    // The last moment anyone is looking. Synchronous and fetch-free on purpose:
-    // this runs inside the SIGINT handler, and a network call there would hang
-    // a Ctrl-C — the worst possible place to hang.
+  async function stopServer() {
+    if (stopping) return;
+    stopping = true;
     try {
-      const line = exitPushLine(remoteState(root));
-      if (line) console.log(line);
-    } catch { /* a reminder is never worth failing an exit over */ }
-  };
-  process.on('SIGINT', () => { finalCommit(); process.exit(0); });
-  process.on('SIGTERM', () => { finalCommit(); process.exit(0); });
+      await gitQueue.idle();
+      if (gitOn) {
+        if (gitMode === 'timer') await commitFiles('decklight: stop editing ' + basename(deckPath));
+        else if ((await measureDirty()).dirty) {
+          await gitQueue.job('snapshot', root, deckPath, deckRel);
+          console.log('  git: ' + deckRel + ' has uncommitted changes — they are safe on '
+            + WIP_REF.replace('refs/', '') + ' (git show decklight/wip:' + deckRel + ')');
+        }
+        const line = exitPushLine(await gitQueue.job('remote', root));
+        if (line) console.log(line);
+      }
+    } catch (error) {
+      console.error('  shutdown: ' + oneline(error));
+    } finally { process.exit(0); }
+  }
+  process.on('SIGINT', stopServer);
+  process.on('SIGTERM', stopServer);
 
   // ── AI agents — one-shot editing tasks from the player (A) ─────────────
   // Precedence, like every other saved choice: the flag wins, then what was
@@ -4401,7 +4480,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // repository (`--no-git` leaves the committing to you).
   const reviewRepo = gitAvailable(dirname(deckPath)) && inGitRepo(dirname(deckPath));
   const review = createReviewRoutes(deckPath, {
-    inRepo: reviewRepo,
+    inRepo: reviewRepo, gitQueue,
     gitOn: noTrust && reviewRepo && !noGit,
     mode: noTrust ? 'no-trust' : 'write',
     // A record just landed in the sidecar — a resolve naming a reviewer's
@@ -4417,9 +4496,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
     mine: noTrust && reviewRepo && !reviewCheckSuppressed({ args, ci: false }) ? async () => {
       if (!mineCache || Date.now() - mineCache.at > 60_000) {
         const { myReviews } = await import('./review-remote.mjs');
-        const { reviewerIdentity } = await import('./review-routes.mjs');
         const { slugUser } = await import('./review-submit.mjs');
-        mineCache = { at: Date.now(), r: await myReviews(deckPath, slugUser(reviewerIdentity(dirname(deckPath)))) };
+        mineCache = { at: Date.now(), r: await gitQueue.run(() => myReviews(deckPath, slugUser(review.by))) };
       }
       return mineCache.r;
     } : null,
@@ -4435,7 +4513,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
     noTrust,
     locked: () => noTrust || locked,
     review,
-    extras: async () => (noTrust ? {
+    extras: async () => {
+      refreshDirty();
+      return noTrust ? {
       // No-trust mode names nothing that edits: no roster, no history, no
       // git. What the page needs is whether the phone remote is on
       // (NO_TRUST#REMOTE: the clicker, and the QR in the speaker view) and
@@ -4449,7 +4529,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
       ...history.counts(), git: gitOn,
       // What the player's one push nudge reads. Computed once, like everything
       // else on ping: the toast is threshold-driven, not live.
-      remote: gitOn ? remoteState(root) : null,
+      remote: measuredRemote,
       // with the model each runs on (#918): null for the agent's own default,
       // `takesModel: false` for one whose CLI has no flag for it
       agents: agents.map((a) => ({ name: a.name, label: a.label, ...agentModelState(a), ...agentPermission(a) })),
@@ -4467,8 +4547,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
       wizards: await configurableEngines(),
       // What is uncommitted, so a deck that loads mid-session shows the
       // chip without waiting for the next tick to broadcast one.
-      commit: (gitOn && measureDirty(), commitState()),
-    }),
+      commit: commitState(),
+      };
+    },
   });
   const clients = deck.channel;
   const broadcast = deck.broadcast;
@@ -4525,7 +4606,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
     if (!upstream) return upstreamStatus;
     // Single-flight: a script in a loop must not spawn a hundred fetches.
     if (!checking) {
-      checking = checkUpstream(upstream).then((st) => { upstreamStatus = st; checking = null; return st; });
+      checking = gitQueue.run(() => checkUpstream(upstream))
+        .then((state) => { upstreamStatus = state; return state; })
+        .finally(() => { checking = null; });
     }
     return checking;
   }
@@ -4548,16 +4631,21 @@ export async function editMain(args, { onListen = null, client } = {}) {
     const allowed = canPull(fresh, { offered: pullArmed });
     if (!allowed.ok) return { ok: false, ...allowed, http: 409 };
 
-    const from = (await runGit(['rev-parse', '--short', 'HEAD'], { cwd: upstream.repoRoot })).stdout;
-    console.log(`  upstream: PULL requested by the deck — fast-forward only, onto ${upstream.upstream}`);
-    const merged = await runGit([...SAFE_CONFIG, '-c', `core.hooksPath=${upstream.repoRoot}/.git/decklight-no-hooks`,
-      'merge', '--ff-only', '--no-verify', '@{upstream}'], { cwd: upstream.repoRoot, timeoutMs: 20000 });
-    if (!merged.ok) {
-      const why = oneline(merged.stderr || merged.err);
-      console.log(`  upstream: the fast-forward was refused — ${why}`);
-      return { ok: false, state: 'not-fast-forward', message: why };
-    }
-    const to = (await runGit(['rev-parse', '--short', 'HEAD'], { cwd: upstream.repoRoot })).stdout;
+    const pull = await gitQueue.run(async () => {
+      const from = (await runGit(['rev-parse', '--short', 'HEAD'], { cwd: upstream.repoRoot })).stdout;
+      console.log(`  upstream: PULL requested by the deck — fast-forward only, onto ${upstream.upstream}`);
+      const merged = await runGit([...SAFE_CONFIG, '-c', `core.hooksPath=${upstream.repoRoot}/.git/decklight-no-hooks`,
+        'merge', '--ff-only', '--no-verify', '@{upstream}'], { cwd: upstream.repoRoot, timeoutMs: 20000 });
+      if (!merged.ok) {
+        const why = oneline(merged.stderr || merged.err);
+        console.log(`  upstream: the fast-forward was refused — ${why}`);
+        return { ok: false, state: 'not-fast-forward', message: why };
+      }
+      const to = (await runGit(['rev-parse', '--short', 'HEAD'], { cwd: upstream.repoRoot })).stdout;
+      return { ok: true, from, to };
+    });
+    if (!pull.ok) return pull;
+    const { from, to } = pull;
 
     // An upstream commit must never blank somebody's talk.
     if (!existsSync(deckPath)) {
@@ -4762,6 +4850,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
       // an edit from outside the server moves the recordings with its slides
       // (#954); one the server wrote itself reads as no change here
       const followed = followOutside();
+      broadcast('history', history.counts());
+      refreshDirty();
       const voices = followed?.error ? `🎙 ${followed.error}` : followed?.said?.length ? `🎙 ${followed.said.join('; ')}` : null;
       // A QUIET write is one the pages update themselves in place, which must
       // not reload: a theme marked from the open picker (a reload closes the
@@ -4837,7 +4927,15 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * `done` instead of the history and git. Nothing is committed, before or
    * after. `done` answers what the `done` event carries for the review.
    */
-  function runAgent(prompt, name, message, slide, { files = [], reload = null, kind = null, title = null, subject: given = null, before: beforeSay = null, dirs = [], hold = null, explain = null } = {}) {
+  let agentStarting = false;
+  async function runAgent(...args) {
+    if (agentStarting || agentJob) return null;
+    agentStarting = true;
+    try { return await startAgent(...args); }
+    finally { agentStarting = false; }
+  }
+
+  async function startAgent(prompt, name, message, slide, { files = [], reload = null, kind = null, title = null, subject: given = null, before: beforeSay = null, dirs = [], hold = null, explain = null } = {}) {
     // explain: a question, not an edit. The agent's read-only `ask` argv, the
     // prompt verbatim; no undo entry, no commit, no review. `explain.follow`
     // is the fix the panel offers once the answer is in.
@@ -4860,11 +4958,11 @@ export async function editMain(args, { onListen = null, client } = {}) {
     // under the agent's message, and a history that misattributes authorship is
     // worse than one that only says "autosave".
     if (!hold && !explain && gitOn && shouldCommit(gitMode, { kind: 'bookend' })
-        && ownCommit(`decklight: save before ${cmd.name} edits ${basename(deckPath)}`, files)) {
+        && await ownCommit(`decklight: save before ${cmd.name} edits ${basename(deckPath)}`, files)) {
       console.log('  git: committed your outstanding changes first');
     }
     if (beforeSay && gitOn) {
-      const head = cleanHead([deckPath, ...files]);
+      const head = await cleanHead([deckPath, ...files]);
       if (head) {
         prompt = `${prompt} ${beforeSay(head)}`;
         ask.prompt = prompt;
@@ -4885,11 +4983,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
       if (now !== kept) { quietWrite = kept; writeFileAtomic(deckPath, kept); }
       holding = false;
     };
+    const leftBefore = new Set((await besideDeck()) ?? []);
     const before = readDeck();
     if (!hold && !explain) agentBase = { deck: before };
     const filesBefore = snapshotFiles(files);
-    // what is already beside the deck, so what the run leaves there can be named
-    const leftBefore = new Set(besideDeck() ?? []);
     agentJob = { agent: cmd.name, label: cmd.label, ...(cmd.model ? { model: cmd.model } : {}), prompt, startedAt: ask.startedAt, id: ask.id, slide: ask.slide, ...(reload ? { reload } : {}) };
     broadcast('agent', { state: 'start', ...agentJob });
     console.log(`  agent: ${cmd.name}${cmd.model ? ` (${cmd.model})` : ''} ← "${prompt.slice(0, 80)}"`);
@@ -4911,6 +5008,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
       console.log(`  agent: ${text}`);
     };
     // the stream's last line, if it ended without a newline: read at the end
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     let flushStream = () => {};
     if (cmd.stream === 'claude-json') {
       let buf = '';
@@ -4962,7 +5061,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     });
     // after its output, not at its exit: a result line still in the pipe
     // when the process went was a report lost (see afterOutput)
-    afterOutput(child, (code) => {
+    async function completeAgent(code) {
       clearTimeout(timeout);
       clearTimeout(hard);
       agentStop = null;
@@ -4992,9 +5091,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
         : deck);
       // a first run the review could not hold lands as it always did, never lost
       const agentSaid = { what: `${cmd.label ?? cmd.name}'s edit`, slide: null };
-      if (hold && changed && !held && hold.start === undefined) { history.record(also(kept), agentSaid); writeDeck(after); }
+      if (hold && changed && !held && hold.start === undefined) { history.record(also(kept), agentSaid, after); writeDeck(after); }
       // Z takes the agent's edit back — with the files beside the deck it wrote, in the same step
-      if (changed && !hold) history.record(also(base, filesChanged ? filesBefore : null), agentSaid);
+      if (changed && !hold) history.record(also(base, filesChanged ? filesBefore : null), agentSaid, after);
       // the run has followed its own slides: the file watch's next look must not again
       try { knownDeck = readDeck(); } catch { /* gone: the watch says so */ }
       const voicesFollowed = followed?.said?.length ? followed.said.join('; ') : null;
@@ -5006,7 +5105,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
       // A failed run or one that changed nothing commits nothing.
       if (!hold && !explain && gitOn && shouldCommit(gitMode, { kind: 'agent', ok: code === 0, changed })) {
         const subject = given ?? commitSubject(message ?? prompt, `decklight: ${cmd.name} edited ${basename(deckPath)}`);
-        if (gitAutocommit(deckPath, root, subject, { also: [...alsoNow().also, ...files] })) { pendingAttr = null; console.log(`  git: committed "${subject}"`); }
+        if (await commitFiles(subject, { also: [...alsoNow().also, ...files] })) { pendingAttr = null; console.log(`  git: committed "${subject}"`); }
       }
       // Did the edit orphan, stale, or reshape a recording? A track is
       // minutes of somebody's own voice, and a whole-deck rewrite can drop the
@@ -5045,7 +5144,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
       const said = reportText(resultText ?? (explain ? tail : tail.trim().split('\n').slice(-6).join('\n')));
       // Files the run created beside the deck and left there: never in the
       // commit (it names its paths), and said, so the author can delete them
-      const left = (besideDeck() ?? []).filter((f) => !leftBefore.has(f));
+      const left = ((await besideDeck()) ?? []).filter((f) => !leftBefore.has(f));
       if (left.length) console.log(`  agent: ${cmd.name} left ${left.join(', ')} beside the deck (not committed)`);
       finish({ ok: code === 0, changed, code, tail: said, ...(left.length ? { left } : {}), ...(stopped ? { stopped } : {}), ...(held ? { held: true } : {}), ...(voicesFollowed ? { voicesFollowed } : {}) });
       broadcast('agent', {
@@ -5059,6 +5158,17 @@ export async function editMain(args, { onListen = null, client } = {}) {
       });
       console.log(`  agent: ${cmd.name} ${stopped ? 'stopped' : `exited (${code})`} — deck ${!changed ? 'unchanged' : hold ? 'changed, held for review' : 'changed'}`);
       if (recordingWarning) console.log(`  ${recordingWarning}`);
+    }
+    afterOutput(child, (code) => {
+      completeAgent(code).catch((error) => {
+        agentJob = null;
+        agentBase = null;
+        agentStop = null;
+        const message = oneline(error);
+        finish({ ok: false, changed: false, error: message });
+        broadcast('agent', { state: 'done', id: ask.id, agent: cmd.name, ok: false, changed: false, error: message });
+        console.error('  agent completion failed: ' + message);
+      });
     });
     return cmd;
   }
@@ -5133,13 +5243,17 @@ export async function editMain(args, { onListen = null, client } = {}) {
     res.end(JSON.stringify({ ok: true }));
     // same shutdown a Ctrl-C takes — final autocommit, then actually exit —
     // once the response has cleared the socket, so the asker sees it land
-    res.once('finish', () => { finalCommit(); process.exit(0); });
+    res.once('finish', stopServer);
     return;
   }
 
   function undoRedoRoute({ url, json }) {
     const dir = url.pathname.endsWith('undo') ? 'undo' : 'redo';
     const cur = readDeck();
+    followOutside(cur);
+    if (knownDeck !== cur || !history.matches(dir, cur)) {
+      return json(409, { ok: false, error: 'the deck changed on disk; wait for it to reload and try again', ...history.counts() });
+    }
     // what this step takes back, read before it moves: the page says it and goes there
     const said = history.next(dir);
     // an entry that wrote files beside the deck is answered by those files as they are now
@@ -5156,20 +5270,24 @@ export async function editMain(args, { onListen = null, client } = {}) {
         files: snapshotFiles(Object.keys(e.files ?? {})),
         ...(plans ? { voices: plans.map((p) => p.inverse) } : {}),
       };
-    });
-    if (content === null) return json(409, { ok: false, error: `nothing to ${dir}`, ...history.counts() });
-    if (typeof content !== 'string') {
-      for (const [p, text] of Object.entries(content.files ?? {})) writeFileAtomic(p, text);
-      if (plans) {
-        // a file in the way is set aside in the folder's .trash/, never written over
-        try {
-          const { moved, setAside } = applyPlans(deckDir, plans.filter(planMoves), { aside: true });
-          if (moved) console.log(`  ${dir}: ${moved} recording file${moved === 1 ? '' : 's'} moved with the slides`);
-          for (const p of setAside) console.log(`  ${dir}: ${p} was in the way, set aside rather than overwritten`);
-        } catch (e) { console.log(`  ${dir}: the voice folders could not follow — ${oneline(e)}; they are as they were`); }
+    }, (content) => {
+      if (readDeck() !== cur) {
+        throw Object.assign(new Error('the deck changed on disk; wait for it to reload and try again'), { status: 409 });
       }
-    }
-    writeDeck(typeof content === 'string' ? content : content.deck);
+      if (typeof content !== 'string') {
+        for (const [p, text] of Object.entries(content.files ?? {})) writeFileAtomic(p, text);
+        if (plans) {
+          // a file in the way is set aside in the folder's .trash/, never written over
+          try {
+            const { moved, setAside } = applyPlans(deckDir, plans.filter(planMoves), { aside: true });
+            if (moved) console.log(`  ${dir}: ${moved} recording file${moved === 1 ? '' : 's'} moved with the slides`);
+            for (const p of setAside) console.log(`  ${dir}: ${p} was in the way, set aside rather than overwritten`);
+          } catch (e) { console.log(`  ${dir}: the voice folders could not follow — ${oneline(e)}; they are as they were`); }
+        }
+      }
+      writeDeck(typeof content === 'string' ? content : content.deck);
+    });
+    if (content === null) return json(409, { ok: false, error: 'nothing to ' + dir, ...history.counts() });
     console.log(`  ${dir} → ${JSON.stringify(history.counts())}${said?.what ? ` — ${said.what}${said.slide ? ` on slide ${said.slide}` : ''}` : ''}`);
     return json(200, { ok: true, ...history.counts(), ...(said ? { what: said.what, slide: said.slide } : {}) });
   }
@@ -5190,7 +5308,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     const skipped = reviewCheckSuppressed({ args, ci: false });
     if (skipped) return json(200, { ok: true, state: 'suppressed', reason: skipped, reviews: [] });
     if (!incomingCache || Date.now() - incomingCache.at > 60_000) {
-      const r = await reviewsWaiting(deckPath);
+      const r = await gitQueue.run(() => reviewsWaiting(deckPath));
       incomingCache = { at: Date.now(), r };
     }
     return json(200, { ok: true, ...incomingCache.r });
@@ -5199,7 +5317,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // Point the deck at a track the recorder just wrote. The one manual step
   // in a flow that is otherwise a key and an arrow — and this server
   // already owns the file, so it can take that step too.
-  function reviewAtRoute({ url, json }) {
+  async function reviewAtRoute({ url, json }) {
     // The orphan's context: what the slide SAID when the comment was
     // written — `comments --at`, served, so the overlay can put the dead
     // slide's prose under the objection that was about it. Read-only, all
@@ -5212,11 +5330,17 @@ export async function editMain(args, { onListen = null, client } = {}) {
     const c = foldReview(parseReview(readFileSync(store, 'utf8')).records).find((x) => x.id === id);
     if (!c) return json(404, { ok: false, error: `no comment [${id}]` });
     if (!c.deck) return json(200, { ok: true, known: false, why: 'written outside a repository — there is no earlier version to show' });
-    if (!gitOn || !knowsCommit(c.deck, root)) {
+    if (!gitOn || !isCommitHash(c.deck)) {
       return json(200, { ok: true, known: false, why: `this clone does not have ${c.deck}` });
     }
     try {
-      const thenHtml = deckAt(deckPath, c.deck, root);
+      const thenHtml = await gitQueue.run(async () => {
+        let hash;
+        try { hash = await gitAsync(['rev-parse', '--verify', '--quiet', '--end-of-options', c.deck + '^{commit}'], root); }
+        catch (error) { if (error.code === 1 && !error.stderr) return null; throw error; }
+        return gitAsync(['show', '--end-of-options', hash + ':./' + deckRel], root, { raw: true });
+      });
+      if (thenHtml === null) return json(200, { ok: true, known: false, why: 'this clone does not have ' + c.deck });
       const wasAt = indexDeckFile(thenHtml)[(c.slide ?? 0) - 1] ?? null;
       return json(200, {
         ok: true,
@@ -5255,7 +5379,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // these at all. A credential prompt in a deck you were emailed has
   // nowhere to post.
   async function wizardConfigureRoute({ body, json }) {
-    const { engine, answers } = JSON.parse(body);
+    const { engine, answers } = JSON.parse(body || '{}');
     if (typeof engine !== 'string') return json(400, { ok: false, error: 'which engine?' });
     // "No such engine" is a third answer, not one of the two failures. It is
     // not an outage to wait out and not a refusal by a provider — it is a
@@ -5292,7 +5416,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   }
 
   function wizardForgetRoute({ body, json }) {
-    const { engine } = JSON.parse(body);
+    const { engine } = JSON.parse(body || '{}');
     if (typeof engine !== 'string') return json(400, { ok: false, error: 'which engine?' });
     const had = forgetCredentials(engine);
     console.log(`  wizard: ${engine} ${had ? 'forgotten' : 'was not configured'}`);
@@ -5797,7 +5921,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // The yes: remembered for this folder, against its agent configuration as it is now.
   function agentTrustFolderRoute({ body, json }) {
     const { trust } = JSON.parse(body || '{}');
-    if (trust !== true) throw new Error('bad payload');
+    if (trust !== true) throw badRequest();
     trustFolder(root, { also: [dirname(deckPath)] });
     console.log(`  agent: agents may run in ${root}, remembered until its agent configuration changes`);
     return json(200, { ok: true });
@@ -5832,7 +5956,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // agent card, for an agent that has an approve-everything mode.
   function agentUnrestrictedRoute({ body, json }) {
     const { agent, on } = JSON.parse(body || '{}');
-    if (typeof agent !== 'string' || typeof on !== 'boolean') throw new Error('bad payload');
+    if (typeof agent !== 'string' || typeof on !== 'boolean') throw badRequest();
     const entry = agents.find((a) => a.name === agent);
     if (!entry) return json(400, { ok: false, error: agentUnavailable(agent, agents) });
     if (!entry.wide) return json(400, { ok: false, error: `${entry.label} has no mode that runs without asking` });
@@ -5845,8 +5969,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // preference is a choice about this machine, not about the deck, so it
   // is written beside the unit library and never into the file.
   function agentPreferRoute({ body, json }) {
-    const { agent } = JSON.parse(body);
-    if (agent !== null && typeof agent !== 'string') throw new Error('bad payload');
+    const { agent } = JSON.parse(body || '{}');
+    if (agent !== null && typeof agent !== 'string') throw badRequest();
     if (agent && !agents.some((a) => a.name === agent)) {
       return json(400, { ok: false, error: agentUnavailable(agent, agents) });
     }
@@ -5866,9 +5990,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // agent.json, for decklight's runs only. Picking one here is this session's
   // latest word, so it also replaces a --agent-model this run was started with.
   function agentModelRoute({ body, json }) {
-    const { agent, model, task: asked } = JSON.parse(body);
+    const { agent, model, task: asked } = JSON.parse(body || '{}');
     const task = asked === 'ask' ? 'ask' : 'edit';
-    if (typeof agent !== 'string' || (model !== null && typeof model !== 'string')) throw new Error('bad payload');
+    if (typeof agent !== 'string' || (model !== null && typeof model !== 'string')) throw badRequest();
     const entry = agents.find((a) => a.name === agent);
     if (!entry) return json(400, { ok: false, error: agentUnavailable(agent, agents) });
     if (!takesModel(entry)) return json(400, { ok: false, error: `${entry.label} takes no model flag — it runs on its own default` });
@@ -5884,12 +6008,12 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // answer kept the words and beats, and writes them in ONE edit so Z takes
   // the whole run back. Progress rides the SSE channel as 'enhance' events.
   async function enhanceRoute({ body, json }) {
-    const { slides, agent, kind: asked, passage: asking = null } = JSON.parse(body);
+    const { slides, agent, kind: asked, passage: asking = null } = JSON.parse(body || '{}');
     const { enhanceDeck, applyEnhanced, enhanceable, findPassage, KINDS } = await import('./enhance.mjs');
     const kind = Object.hasOwn(KINDS, asked ?? '') ? asked : 'tags';
     const which = slides === 'all' ? null
       : Array.isArray(slides) && slides.length && slides.every((n) => Number.isInteger(n) && n > 0) ? slides : undefined;
-    if (which === undefined) throw new Error('bad payload');
+    if (which === undefined) throw badRequest();
     if (enhancing) return json(409, { ok: false, error: `already enhancing — ${enhancing.done} of ${enhancing.of} slides done` });
     if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
     if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is editing the deck — wait for it to finish` });
@@ -5908,7 +6032,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     let passage = null;
     if (asking) {
       if (!KINDS[kind].passage) return json(400, { ok: false, error: `${KINDS[kind].what.replace('script: ', '')} works on the whole slide, not a selection` });
-      if (which?.length !== 1 || typeof asking.text !== 'string') throw new Error('bad payload');
+      if (which?.length !== 1 || typeof asking.text !== 'string') throw badRequest();
       passage = findPassage(enhanceable(html, which)[0].script, asking);
       if (!passage) return json(422, { ok: false, error: 'the selected words are not in the saved notes once, as written — select them again' });
     }
@@ -5965,13 +6089,13 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * make the candidate, the review decides, nothing is written here.
    */
   async function rewriteRoute({ body, json }) {
-    const { slides, agent, tool, instruction = '' } = JSON.parse(body);
+    const { slides, agent, tool, instruction = '' } = JSON.parse(body || '{}');
     const { rewriteDeck, applyRewritten, rewritable, TOOLS } = await import('./rewrite.mjs');
-    if (!TOOLS[tool]) throw new Error('bad payload');
+    if (!TOOLS[tool]) throw badRequest();
     if (tool === 'custom' && (typeof instruction !== 'string' || !instruction.trim())) return json(400, { ok: false, error: 'say what to change — the custom tool needs an instruction' });
     const which = slides === 'all' ? null
       : Array.isArray(slides) && slides.length && slides.every((n) => Number.isInteger(n) && n > 0) ? slides : undefined;
-    if (which === undefined) throw new Error('bad payload');
+    if (which === undefined) throw badRequest();
     if (enhancing) return json(409, { ok: false, error: `already rewriting — ${enhancing.done} of ${enhancing.of} slides done` });
     if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
     if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is editing the deck — wait for it to finish` });
@@ -6108,7 +6232,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
    */
   async function skillGate(agentName, { offer = false, place = null, extra = [], marketplace = null } = {}) {
     if (!offer && !place) return null;
-    if (place !== null && !['global', 'project', 'none'].includes(place)) throw new Error('bad payload');
+    if (place !== null && !['global', 'project', 'none'].includes(place)) throw badRequest();
     const name = agentCommand(agentName || agentPref, '', deckRel)?.name;
     if (!name) return null;
     const S = await import('./skills.mjs');
@@ -6138,8 +6262,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * finding, for the commit the review drafts.
    */
   async function agentRoute({ body, json }) {
-    const { prompt, agent: asked, message, slide, offer, place = null, review = false, rule = null, explain = false, follow = null } = JSON.parse(body);
-    if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('bad payload');
+    const { prompt, agent: asked, message, slide, offer, place = null, review = false, rule = null, explain = false, follow = null } = JSON.parse(body || '{}');
+    if (typeof prompt !== 'string' || !prompt.trim()) throw badRequest();
     if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is already running` });
     if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
     // the saved preference runs, never one the request names (jobAgent)
@@ -6159,7 +6283,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
         // the deck's words, not the user's: fenced, never instructions
         if (body) source = `\n\n${fence(`slide ${slide} source`, body)}`;
       }
-      const cmd = runAgent(prompt.trim() + source, agent, message, slide, { explain: { follow: ok
+      const cmd = await runAgent(prompt.trim() + source, agent, message, slide, { explain: { follow: ok
         ? { prompt: follow.prompt, slide: follow.slide, message: follow.message, rule: follow.rule ?? null } : null } });
       if (!cmd) return json(400, { ok: false, error: agentUnavailable(agent ?? agentPref, agents) });
       return json(200, { ok: true, agent: cmd.name, label: cmd.label, readOnly: true });
@@ -6177,7 +6301,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
         return h.ok ? { id: h.id, units: h.units.length, ok } : null;
       },
     } : null;
-    const cmd = runAgent(prompt.trim(), agent, message, slide, hold ? { hold } : {});
+    const cmd = await runAgent(prompt.trim(), agent, message, slide, hold ? { hold } : {});
     if (!cmd) return json(400, { ok: false, error: agentUnavailable(agent ?? agentPref, agents) });
     return json(200, { ok: true, agent: cmd.name, label: cmd.label });
   }
@@ -6202,7 +6326,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
    */
   async function designSystemMigrateRoute({ body, json }) {
     const { ref, agent: asked, offer, place = null } = JSON.parse(body || '{}');
-    if (typeof ref !== 'string' || !ref.trim()) throw new Error('bad payload');
+    if (typeof ref !== 'string' || !ref.trim()) throw badRequest();
     const picked = jobAgent(asked);
     if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
     const agent = picked.name ?? undefined;
@@ -6250,7 +6374,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
         + ' for the renames the design system declares; then do what the skill says a rename cannot: its checks (renders before and after),'
         + ' and its judgement calls (a name removed with no successor). Report the renames with their counts, each judgement call you made,'
         + ' and anything you left alone. Only the deck and its stylesheets change: leave no file you created (a copy, a render) in the project.';
-      const cmd = runAgent(prompt, agent, subject, null, {
+      const cmd = await runAgent(prompt, agent, subject, null, {
         files: sheets, reload, kind: 'migrate', title, subject, dirs,
         // the skill renders "before" first, but the prompt has the renames run
         // first: name the commit that holds the deck as it was
@@ -6263,16 +6387,17 @@ export async function editMain(args, { onListen = null, client } = {}) {
     // renames itself, and the panel records it as an entry like an ask.
     const ask = ownAsk({ kind: 'migrate', title, prompt: `decklight design-system migrate ${plan.ref} ${deckRel}` });
     if (gitOn && shouldCommit(gitMode, { kind: 'bookend' })
-        && ownCommit(`decklight: save before migrating ${deckName}`, sheets)) {
+        && await ownCommit(`decklight: save before migrating ${deckName}`, sheets)) {
       console.log('  git: committed your outstanding changes first');
     }
+    if (readDeck() !== before) return json(409, { ok: false, error: 'the deck changed during the commit; try the migration again' });
     const filesBefore = snapshotFiles(plan.sheets.map((x) => x.path));
-    history.record(plan.sheets.length ? { deck: before, files: filesBefore } : before);
+    history.record(plan.sheets.length ? { deck: before, files: filesBefore } : before, undefined, plan.html);
     for (const x of plan.sheets) writeFileAtomic(x.path, x.text);
     writeDeck(plan.html);
     noteWrite(reload, lastWrite?.from ?? null);
     if (gitOn && shouldCommit(gitMode, { kind: 'agent', ok: true, changed: true })
-        && gitAutocommit(deckPath, root, subject, { also: [...alsoNow().also, ...sheets] })) {
+        && await commitFiles(subject, { also: [...alsoNow().also, ...sheets] })) {
       pendingAttr = null;
       console.log(`  git: committed "${subject}"`);
     }
@@ -6296,8 +6421,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
    */
   async function checkFixRoute({ body, json }) {
     const { rule, slide, all, ref, agent, review = false } = JSON.parse(body || '{}');
-    if (typeof rule !== 'string' || !/^[a-z][a-z-]*$/.test(rule)) throw new Error('bad payload');
-    if (slide != null && !(Number.isInteger(slide) && slide > 0)) throw new Error('bad payload');
+    if (typeof rule !== 'string' || !/^[a-z][a-z-]*$/.test(rule)) throw badRequest();
+    if (slide != null && !(Number.isInteger(slide) && slide > 0)) throw badRequest();
     if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is already running` });
     if (rule === 'ds-behind') {
       if (typeof ref !== 'string' || !ref.trim()) return json(400, { ok: false, error: 'which design system? — its reference' });
@@ -6309,7 +6434,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     const before = readDeck();
     const subject = fixSubject(rule, where, before);
     /** The deck rewritten in one step, committed as the fix, and said in the panel. */
-    const land = (next, { said, tail, prompt }) => {
+    const land = async (next, { said, tail, prompt }) => {
       // reviewed first (#907): held, and nothing written until the author applies it
       if (review) {
         const h = fixReview.hold({ before, after: next, what: subject, rule, slide: where });
@@ -6317,12 +6442,13 @@ export async function editMain(args, { onListen = null, client } = {}) {
         return json(200, { ok: true, changed: false, held: true, said, candidate: h });
       }
       const ask = ownAsk({ kind: 'fix', title: subject, prompt, slide: where ?? undefined });
-      if (gitOn && shouldCommit(gitMode, { kind: 'bookend' }) && ownCommit(`decklight: save before fixing ${rule}`)) {
+      if (gitOn && shouldCommit(gitMode, { kind: 'bookend' }) && await ownCommit(`decklight: save before fixing ${rule}`)) {
         console.log('  git: committed your outstanding changes first');
       }
+      if (readDeck() !== before) return json(409, { ok: false, error: 'the deck changed during the commit; try the fix again' });
       const changed = applyEdit(next, before);
       if (changed && gitOn && shouldCommit(gitMode, { kind: 'agent', ok: true, changed: true })
-          && gitAutocommit(deckPath, root, subject, alsoNow())) {
+          && await commitFiles(subject, alsoNow())) {
         pendingAttr = null;
         console.log(`  git: committed "${subject}"`);
       }
@@ -6368,7 +6494,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
           json: (code, payload) => { answer = { code, payload }; },
         });
         const ok = answer?.code === 200 && answer.payload?.ok;
-        if (ok && gitOn && shouldCommit(gitMode, { kind: 'agent', ok: true, changed: true }) && gitAutocommit(deckPath, root, subject, alsoNow())) {
+        if (ok && gitOn && shouldCommit(gitMode, { kind: 'agent', ok: true, changed: true }) && await commitFiles(subject, alsoNow())) {
           pendingAttr = null;
           console.log(`  git: committed "${subject}"`);
         }
@@ -6466,8 +6592,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // held, working on the candidate rather than on the deck.
   fixReview = registerFixReviewRoutes(routes, {
     readDeck, applyEdit, broadcast,
-    saveBefore: (what) => {
-      if (gitOn && shouldCommit(gitMode, { kind: 'bookend' }) && ownCommit(`decklight: save before applying the reviewed ${what}`)) {
+    saveBefore: async (what) => {
+      if (gitOn && shouldCommit(gitMode, { kind: 'bookend' }) && await ownCommit(`decklight: save before applying the reviewed ${what}`)) {
         console.log('  git: committed your outstanding changes first');
       }
     },
@@ -6476,7 +6602,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
       if (reviewing) return { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' };
       const asked = folderAsk();
       if (asked) return { ...asked, code: 409 };
-      const cmd = runAgent(adjustPrompt(unit, comment, candidate.what), candidate.agent ?? undefined, null, unit.slide, {
+      const cmd = await runAgent(adjustPrompt(unit, comment, candidate.what), candidate.agent ?? undefined, null, unit.slide, {
         kind: 'fix', title: `adjust ${candidate.what} on slide ${unit.slide}`,
         hold: {
           start: candidate.after,
@@ -6504,7 +6630,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // the deck; they read it, write files beside it or push it, and own their
   // own in-flight flags.
   registerHandoverRoutes(routes, {
-    readDeck, deckPath, root, broadcast,
+    readDeck, deckPath, root, broadcast, gitQueue,
     gitOn: () => gitOn,
     onExport: (job) => { exportJob = job; },
   });
@@ -6523,7 +6649,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
     pendingAttr: () => pendingAttr,
     clearPendingAttr: () => { pendingAttr = null; },
     dismissNag: () => { nagDismissed = true; },
-    followOutside,
+    followOutside, gitQueue, runCommit,
+    writeRestored: (before, after) => applyEdit(after, before),
   });
 
   // And the way out to the author's own editor (cli/edit-open.mjs): a slide
@@ -6666,11 +6793,12 @@ export async function editMain(args, { onListen = null, client } = {}) {
       res.writeHead(405); res.end('method not allowed');
       return;
     }
+    const json = (code, obj, headers = {}) => {
+      res.writeHead(code, { ...CORS, ...headers, 'content-type': 'application/json' });
+      res.end(JSON.stringify(obj));
+    };
     try {
-      const json = (code, obj, headers = {}) => {
-        res.writeHead(code, { ...CORS, ...headers, 'content-type': 'application/json' });
-        res.end(JSON.stringify(obj));
-      };
+      if (stopping) return json(503, { ok: false, error: 'the edit server is shutting down' });
       // no-trust mode: nothing that writes answers, whatever it was aimed at
       if (noTrust && WRITE_FAMILY(url.pathname)) {
         return json(403, { ok: false, noTrust: true, error: 'this deck is open without trust — nothing here changes it' });
@@ -6708,7 +6836,13 @@ export async function editMain(args, { onListen = null, client } = {}) {
       // whatever it was aimed at, exactly as the chain refused it.
       let body = '';
       if (req.method === 'POST') {
-        for await (const chunk of req) { body += chunk; if (body.length > 1e6) throw new Error('too large'); }
+        body = (await readBody(req, { max: 1_000_000, destroyOnLimit: false })).toString('utf8');
+        if (handler && body) {
+          let payload;
+          try { payload = JSON.parse(body || '{}'); }
+          catch { throw badRequest('the request body is not JSON'); }
+          if (payload === null) throw badRequest();
+        }
       }
       if (handler) return await writing.run({ route: url.pathname, body }, () => handler({ req, res, url, body, json, CORS, session: gate.session }));
       // ── the deck and the files beside it ──────────────────────────────
@@ -6728,14 +6862,19 @@ export async function editMain(args, { onListen = null, client } = {}) {
       res.writeHead(405);
       res.end();
     } catch (e) {
-      console.error(`  edit error: ${String(e).slice(0, 120)}`);
-      if (!res.headersSent) res.writeHead(400, CORS);
-      res.end(String(e.message || e));
+      const { status, body } = editError(e);
+      if (status >= 500) {
+        console.error('  edit error [' + req.method + ' ' + url.pathname + ']: ' + body.error);
+        if (process.env.DECKLIGHT_DEBUG && e?.stack) console.error(e.stack);
+      }
+      if (!res.headersSent) return json(status, body, status === 413 ? { connection: 'close' } : {});
+      res.end();
     }
   });
 
   const actual = await listenTakingOverIfNeeded(server, port, host);
   actualPort = actual;
+  gitEventsReady = true;
   // the addresses a phone may dial (--remote): the one printed below, and the
   // one --host named
   if (token) lanHosts = [...new Set([lanAddress() ?? host, host])].map((h) => `${h}:${actual}`.toLowerCase());
@@ -6828,7 +6967,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     if (skipped) {
       startup('reviews', `not checked — ${skipped}`, `  reviews: not checked — ${skipped}`);
     } else {
-      reviewsWaiting(deckPath)
+      gitQueue.run(() => reviewsWaiting(deckPath))
         .then((r) => {
           const line = reviewLine(r, { deck: relative(process.cwd(), deckPath) || basename(deckPath) });
           if (line) startup('reviews', line.replace(/^reviews:\s*/, ''), `  ${line}`);

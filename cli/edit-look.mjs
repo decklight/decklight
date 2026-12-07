@@ -53,7 +53,7 @@ import { setDeckTheme, setDeckBrandThemesOnly, setDeckConfig, setDeckTitle, deck
  */
 export function registerLookRoutes(routes, {
   readDeck, applyEdit, writeDeck, history, broadcast = () => {}, quiet = () => {},
-  deckPath = null, marketplace = runMarketplace,
+  deckPath = null, marketplace = runMarketplace, themeFetch = null,
   addMarketplace = (spec, ref = null) => marketplace(['add', spec, ...(ref ? ['--branch', ref] : [])]),
 }) {
   // The deck's theme (PRESENTING): in write mode a pick is the deck's, not
@@ -120,21 +120,15 @@ export function registerLookRoutes(routes, {
     const before = readDeck();
     const why = deckSettings(before).why;
     if (set && why) return json(409, { ok: false, error: `this deck’s settings cannot be saved here: ${why}` });
-    let changed;
+    let out = before;
     try {
-      changed = applyEdit((html) => {
-        let out = html;
-        if (set) {
-          const next = setDeckConfig(out, set);
-          if (next === null) throw Object.assign(new Error('this deck’s configuration could not be rewritten in place'), { code: 'UNWRITABLE' });
-          out = next;
-        }
-        if (title !== undefined) out = setDeckTitle(out, title);
-        return out;
-      });
+      if (set) out = setDeckConfig(out, set);
+      if (out === null) return json(409, { ok: false, error: 'this deck’s configuration could not be rewritten in place' });
+      if (title !== undefined) out = setDeckTitle(out, title);
     } catch (e) {
-      return json(e.code === 'UNWRITABLE' ? 409 : 400, { ok: false, error: String(e.message).split('\n')[0] });
+      return json(400, { ok: false, error: oneline(e) });
     }
+    const changed = applyEdit(out, before);
     if (changed) console.log(`  deck settings: ${[...Object.entries(set ?? {}).map(([k, v]) => `${k}=${JSON.stringify(v)}`), ...(title !== undefined ? [`title=${JSON.stringify(title)}`] : [])].join(', ')}`);
     return json(200, { ok: true, changed, ...deckSettings(readDeck()), ...history.counts() });
   }
@@ -182,8 +176,7 @@ export function registerLookRoutes(routes, {
     const { MarketplaceError, configHome } = await import('./marketplace.mjs');
     const shipped = parseShipped(ref);
     if (!shipped && !parseRef(ref)) return json(400, { ok: false, error: 'which theme? — a shipped name, or name@marketplace' });
-    const before = readDeck();
-    let deckRef = ref, source = null;
+    let deckRef = ref, source = null, resolved = null;
     // A shipped theme needs no resolving and no check — it is decklight's own,
     // and passed the contract when it shipped. Marking it says only that the
     // deck carries it when it travels.
@@ -193,7 +186,7 @@ export function registerLookRoutes(routes, {
       if (r.file) css = readFileSync(r.file, 'utf8');
       else if (r.remote) {
         const { fetchTheme } = await import('./theme.mjs');
-        try { css = await fetchTheme(r.remote); }
+        try { css = await (themeFetch ?? fetchTheme)(r.remote); }
         catch (e) { return json(502, { ok: false, error: `could not read ${r.remote}: ${oneline(e)}` }); }
       } else {
         // An entry this machine knows but whose files are not here is a state
@@ -209,24 +202,22 @@ export function registerLookRoutes(routes, {
       }
       if (r.remote) cacheThemeCss(configHome(), r.marketplace, r.name, css);
       source = r.source ?? null;
-      deckRef = refForDeck(before, r.name, r.local, source);
+      resolved = r;
     }
-    let out;
-    try { out = setMarked(before, deckRef, on, { source }); }
-    catch (e) {
+    let changed;
+    try {
+      changed = applyEdit((before) => {
+        if (resolved) deckRef = refForDeck(before, resolved.name, resolved.local, source);
+        const out = setMarked(before, deckRef, on, { source });
+        if (out.changed && req.quiet === true) quiet(out.html);
+        return out.html;
+      });
+    } catch (e) {
       if (e instanceof MarketplaceError) return json(409, { ok: false, error: e.message });
       throw e;
     }
-    if (out.changed) {
-      history.record(before);   // Z takes a mark back like any other edit
-      // The picker asks for `quiet`: it shows the new mark itself and stays
-      // open. Everyone else — the export card's "mark and carry on", which
-      // resumes across the reload — gets the reload.
-      if (req.quiet === true) quiet(out.html);
-      writeDeck(out.html);
-      console.log(`  theme: ${on ? 'marked' : 'unmarked'} ${deckRef}`);
-    }
-    return json(200, { ok: true, ref: deckRef, marked: on, changed: out.changed, ...history.counts() });
+    if (changed) console.log('  theme: ' + (on ? 'marked ' : 'unmarked ') + deckRef);
+    return json(200, { ok: true, ref: deckRef, marked: on, changed, ...history.counts() });
   }
   // Every design system every registered marketplace offers, each saying
   // whether this deck references it (SPEC DESIGN_SYSTEMS) — the palette's
@@ -261,6 +252,7 @@ export function registerLookRoutes(routes, {
     const { checkDir } = await import('./design-system.mjs');
     const { MarketplaceError, recordInstall, loadRegistry, configHome } = await import('./marketplace.mjs');
     if (!parseRef(ref)) return json(400, { ok: false, error: 'which design system? — name@marketplace' });
+    const deps = on ? await import('./design-system-deps.mjs') : null;
     const before = readDeck();
     let deckRef = ref, source = null, manifest = null, local = null;
     if (on) {
@@ -298,7 +290,6 @@ export function registerLookRoutes(routes, {
     // (recommended: false). The look is offered, and applied only when asked.
     let html = out.html, plan = null, look = null;
     if (on && manifest) {
-      const deps = await import('./design-system-deps.mjs');
       plan = deps.planRecommended(html, { manifest, local });
       if (req.recommended !== false) {
         html = deps.writePlan(html, plan);

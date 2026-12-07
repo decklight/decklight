@@ -6,7 +6,7 @@
  * decklight restore — a deck's durable history, and the way back to any of it.
  *
  *   decklight restore <deck.html>          list the commits that touched it
- *   decklight restore <deck.html> <ref>    put the deck back to that commit
+ *   decklight restore <deck.html> <hash>    put the deck back to that commit
  *
  * This is the git-level sibling of the in-memory Z/⇧Z stack (SPEC PRESENTING): it
  * survives a restart and spans whole agent sessions, so it is what you reach
@@ -23,9 +23,10 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve, dirname, relative, basename } from 'node:path';
 import { deckSections } from '../tools/deck-html.mjs';
+import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { isMain } from '../tools/args.mjs';
 import { git, inGitRepo, isIdentityError, oneline, GIT_MAX_BUFFER } from './git.mjs';
 
@@ -180,8 +181,12 @@ export function formatEntry({ hash, when, subject }, pad = 14) {
  * "no such revision" and the panel drew as a black rectangle. Single-file
  * decks are over that cap as a matter of course.
  */
+export const isCommitHash = (ref) => typeof ref === 'string' && ref.length >= 4 && ref.length <= 64 && !/[^0-9a-f]/i.test(ref);
+export const HASH_REQUIRED = 'a version is named by its hash';
+
 function showAt(ref, rel, cwd, exec = execFileSync) {
-  return exec('git', ['show', `${ref}:./${rel}`], {
+  if (!isCommitHash(ref)) throw new Error(HASH_REQUIRED);
+  return exec('git', ['show', '--end-of-options', `${ref}:./${rel}`], {
     cwd, encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER, stdio: ['ignore', 'pipe', 'pipe'],
   });
 }
@@ -235,12 +240,12 @@ function commitDeck(rel, cwd, message, run = git) {
 export function restoreDeck(deckPath, ref, cwd, { run = git, exec = execFileSync } = {}) {
   const rel = relative(cwd, deckPath) || basename(deckPath);
   const content = showAt(ref, rel, cwd, exec); // throws on an unknown ref — before any write
-  const short = run(['rev-parse', '--short', ref], cwd);
+  const short = run(['rev-parse', '--short', '--end-of-options', ref], cwd);
 
   const dirty = !!run(['status', '--porcelain', '--', rel], cwd);
   if (dirty) commitDeck(rel, cwd, `decklight: save before restoring ${short}`, run);
 
-  writeFileSync(deckPath, content);
+  writeFileAtomic(deckPath, content);
   const changed = !!run(['status', '--porcelain', '--', rel], cwd);
   if (changed) commitDeck(rel, cwd, `decklight: restore ${short}`, run);
   return { short, savedFirst: dirty, changed };
@@ -250,7 +255,7 @@ const HELP = `decklight restore — a deck's history, and the way back to any of
 
 Usage:
   decklight restore <deck.html>            list the commits that touched the deck
-  decklight restore <deck.html> <ref>      restore the deck to that commit
+  decklight restore <deck.html> <hash>      restore the deck to that commit
 
 Restoring writes that version as a NEW commit on top — history is never
 rewritten, so overshooting is free: restore forward again. Only the deck file

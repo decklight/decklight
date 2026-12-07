@@ -306,7 +306,7 @@ test('GET /deck/edit/history/at serves an old version as a page rooted at /, and
 test('POST /deck/edit/restore writes the old version\'s bytes back as a new commit, and undo takes it back', async (t) => {
   const { routes, g, readDeck, history } = harness(t);
   const short = g('rev-parse', '--short', 'HEAD^');
-  const r = await call(routes, 'POST /deck/edit/restore', { body: { ref: ` ${short} ` } });
+  const r = await call(routes, 'POST /deck/edit/restore', { body: { ref: short } });
   assert.equal(r.code, 200);
   assert.deepEqual([r.body.ok, r.body.short, r.body.changed, r.body.savedFirst], [true, short, true, false]);
   assert.equal(readDeck(), V1, 'the file on disk is the old version, byte for byte');
@@ -335,8 +335,15 @@ test('POST /deck/edit/restore refuses a ref git does not know and leaves the dec
   assert.equal(readDeck(), V2);
   assert.equal(g('rev-list', '--count', 'HEAD'), '2');
   assert.equal(history.counts().undo, 0);
-  for (const body of [{}, { ref: '  ' }, { ref: 7 }]) {
-    await assert.rejects(call(routes, 'POST /deck/edit/restore', { body }), /bad payload/, JSON.stringify(body));
+  const short = g('rev-parse', '--short', 'HEAD^');
+  for (const ref of [undefined, '', '--help', '-x', 'HEAD~1', short + ' ', short + '\n', 7]) {
+    const expected = { ok: false, error: 'a version is named by its hash' };
+    const restore = await call(routes, 'POST /deck/edit/restore', { body: { ref } });
+    assert.deepEqual(restore, { code: 400, body: expected });
+    for (const endpoint of ['at', 'changes']) {
+      const preview = await call(routes, 'GET /deck/edit/history/' + endpoint, { query: '?ref=' + encodeURIComponent(ref) });
+      assert.deepEqual(preview, { code: 400, body: expected });
+    }
   }
 
   const { routes: off, book } = harness(t);

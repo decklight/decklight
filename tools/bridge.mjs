@@ -13,6 +13,7 @@
 // at all. The deck reaches it on its own origin, through that proxy, so there
 // is no cross-origin caller left to grant anything to.
 
+import { finished } from 'node:stream/promises';
 import { gateRequest } from '../cli/serve.mjs';
 import { takeSession, writeRunFile, removeRunFile } from '../cli/session.mjs';
 
@@ -66,26 +67,38 @@ export function refuse(res, gate) {
  * whole bridge. Callers that want text `.toString()` the result.
  *
  * `max` caps it, and every bridge route passes one (`JSON_MAX`, `AUDIO_MAX`).
- * Past it the socket is destroyed: no response, no 413 to time against, and
- * nothing more is buffered. A body that DECLARES a length past the cap is
+ * Bridges destroy the socket on overflow. Editor routes can opt to drain
+ * it and return JSON 413 without buffering beyond the cap. A body that DECLARES a length past the cap is
  * refused the same way before a byte of it is read. The caller gets an error
  * it can recognise (`code: 'E2BIG'`) and drop.
  */
-export async function readBody(req, { max = Infinity } = {}) {
-  const tooBig = () => {
-    req.destroy();
-    const err = new Error(`request body past ${max} bytes`);
-    err.code = 'E2BIG';
-    return err;
-  };
+export async function readBody(req, { max = Infinity, destroyOnLimit = true } = {}) {
+  async function tooBig() {
+    if (destroyOnLimit) req.destroy();
+    else {
+      // Finish the upload before replying on a closing connection. Closing
+      // while the peer is still sending can turn a 413 into a TCP reset.
+      const draining = finished(req, { cleanup: true });
+      req.resume();
+      await draining;
+    }
+    const error = new Error('request body past ' + max + ' bytes');
+    error.code = 'E2BIG';
+    throw error;
+  }
   const declared = Number(req.headers?.['content-length']);
-  if (Number.isFinite(declared) && declared > max) throw tooBig();
+  if (Number.isFinite(declared) && declared > max) return tooBig();
   const chunks = [];
   let size = 0;
-  for await (const c of req) {
-    size += c.length;
-    if (size > max) throw tooBig();
-    chunks.push(c);
+  const stream = destroyOnLimit ? req : req.iterator({ destroyOnReturn: false });
+  for await (const chunk of stream) {
+    size += chunk.length;
+    if (size > max) {
+      if (destroyOnLimit) return tooBig();
+      break;
+    }
+    chunks.push(chunk);
   }
+  if (size > max) return tooBig();
   return Buffer.concat(chunks);
 }

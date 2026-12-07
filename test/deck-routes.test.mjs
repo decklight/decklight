@@ -5,6 +5,8 @@
 // SPEC PRESENTING): the probe's shape is this module's, and a mode adds its
 // extras rather than its own copy of the whole.
 
+import { createHash } from 'node:crypto';
+import { normalizeDeckPath } from '../tools/deck-identity.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -91,4 +93,14 @@ test('every route either server registers is under /deck/ — nothing decklight 
   }
   assert.ok(seen > 60, `the scan saw only ${seen} routes — the literals changed shape and this test reads nothing`);
   assert.deepEqual(strays, [], 'a route outside /deck/ would shadow a file beside the deck');
+});
+
+test('same-named disk decks have distinct identities and encoded Windows paths match', async () => {
+  const hash = (path) => createHash('sha256').update(normalizeDeckPath(path)).digest('hex');
+  const d = createDeckRoutes('C:\\a\\mon été.html', { noTrust: false, review });
+  const { obj } = await call(d.routes.get('GET /deck/ping'), { req: { headers: { origin: 'null' } } });
+  assert.equal(obj.session, false);
+  assert.ok(obj.fileIds.includes(hash(decodeURIComponent(new URL('file:///c:/a/mon%20%C3%A9t%C3%A9.html').pathname))));
+  assert.ok(!obj.fileIds.includes(hash('C:\\b\\mon été.html')));
+  assert.ok(!JSON.stringify(obj.fileIds).includes('mon été'));
 });
