@@ -366,9 +366,9 @@ export function createSlideTemplatePicker({ root, base, toast, deck, lookHint = 
 
   function select(i) {
     sel = i;
-    const rows = card()?.querySelectorAll('.dsl-row') ?? [];
-    selectInList(rows, i, 'narr-sel');
-    activeOption(card(), rows[i]);
+    const options = card()?.querySelectorAll('.dsl-row') ?? [];
+    selectInList(options, i, 'narr-sel');
+    activeOption(card(), options[i]);
     if (view === 'templates') preview(rows[i]?.ref ?? null);
   }
 
