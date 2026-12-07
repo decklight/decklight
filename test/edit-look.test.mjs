@@ -537,18 +537,20 @@ test('a remote theme resolves after another editor write without overwriting it'
   writeFileSync(path.join(home, 'marketplaces', 'acme.json'), JSON.stringify({
     version: 1, name: 'acme', entries: [{ type: 'theme', name: 'custom-coast', source: 'https://example.test/coastal.css' }],
   }));
-  const started = Promise.withResolvers();
-  const download = Promise.withResolvers();
+  let reportRequest;
+  const started = new Promise((resolve) => { reportRequest = resolve; });
+  let finishDownload;
+  const download = new Promise((resolve) => { finishDownload = resolve; });
   const { routes, history, readDeck } = harness(t, DECK, {
-    themeFetch: (url) => { started.resolve(url); return download.promise; },
+    themeFetch: (url) => { reportRequest(url); return download; },
   });
   const marked = call(routes, 'POST /deck/edit/theme/mark', { body: { ref: 'custom-coast@acme' } });
-  assert.equal(await Promise.race([started.promise, marked.then((answer) => JSON.stringify(answer))]), 'https://example.test/coastal.css');
+  assert.equal(await Promise.race([started, marked.then((answer) => JSON.stringify(answer))]), 'https://example.test/coastal.css');
   const saved = await call(routes, 'POST /deck/edit/config', { body: { title: 'Saved meanwhile' } });
   assert.equal(saved.code, 200);
   const latest = readDeck();
   const css = readFileSync(new URL('../themes/coastal.css', import.meta.url), 'utf8');
-  download.resolve(css);
+  finishDownload(css);
   const result = await marked;
   assert.equal(result.code, 200, JSON.stringify(result.body));
   assert.match(readDeck(), /Saved meanwhile/);
