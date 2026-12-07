@@ -73,11 +73,13 @@ is hidden from the slide list.
   next marker: the nearest PRECEDING marker wins, so a deck needs one only
   where a chapter begins. `decklight bundle --all` writes them when it merges a
   playlist of files into one deck, and **an author may write them by hand for
-  the same effect**: nothing reads where they came from. The runtime shows the
-  current chapter in the slide-number chrome (clicking it opens the finder), the
-  slide finder shows the deck as a foldable outline of them (`PRESENTING`), and the
-  palette navigates between them. A marked section is still an ordinary slide;
-  it is shown, numbered and presented like any other.
+  the same effect**: nothing reads where they came from. The slide finder shows
+  the deck as a foldable outline of its chapters (`PRESENTING`), and the palette
+  navigates between them. Enable **Chapter label** in **Deck settings…**
+  (`chapterLabel: true`, default false) to show the current chapter title in the
+  top-right corner, including in video, PDF and PowerPoint exports. Clicking the
+  label or slide number in a deck with chapters opens the finder. A marked section
+  is shown, numbered and presented like any other slide.
 - **Runs of steps** (optional, #1188): a walkthrough spread over several slides
   shows where it is. `data-steps="Foundation, Fresh context, Tools, The agent"`
   on the slide a run starts on names its groups, in order (or a

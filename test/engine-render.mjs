@@ -29,6 +29,8 @@ export const MODES = [
   'palette', 'paletteinput', 'settings', 'decksettings', 'findreplace', 'deckcheck', 'display', 'exclusive', 'presenterkeys', 'touchmenu', 'a11y', 'contextmenu', 'commit', 'agentlog', 'enhance', 'reviewpanel', 'agentreview', 'designsystems', 'marketplaces', 'skeys', 'skeys&nosrv', 'speaker',
   'narration', 'nonarration', 'panel',
   'chromescale',
+  'chapterslabel', 'chapterslabel&numbers', 'chapterslabel&capture', 'chapterslabel&capture&label',
+  'chapterslabel&capture=print', 'chapterslabel&capture=print&label', 'chapterslabel&print', 'chapterslabel&print&label',
   'restore', 'historydetails', 'historycaptions', 'historychanges', 'historybuilds', 'escapeall', 'hidden', 'hidden&all', 'videoslide', 'videoslide&print', 'shiftarrows', 'chapters', 'chaptersplaylist',
   'exportpptx', 'exportreconnect', 'exportfail', 'exportvideo', 'exportmodule', 'publish',
   'inspector', 'inspectortabs', 'slidesettings', 'slidemorph', 'sourcesedit',

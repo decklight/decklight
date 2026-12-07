@@ -382,6 +382,7 @@ const pause = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v 
 export const DECK_SETTINGS = {
   transition: { ok: (v) => ['none', 'fade', 'slide', 'scale', 'flip'].includes(v), dflt: 'fade' },
   slideNumber: { ok: (v) => v === false || v === 'n' || v === 'n/N', dflt: false },
+  chapterLabel: { ok: (v) => typeof v === 'boolean', dflt: false },
   controls: { ok: (v) => typeof v === 'boolean', dflt: true },
   pinTitles: { ok: (v) => typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 2000), dflt: true },
   logo: {

@@ -4,7 +4,7 @@
 /**
  * Deck settings… (PRESENTING_EDITING): what belongs to the whole deck and is
  * saved in its file, set from the editor. Its title (the page's `<title>`),
- * its default transition, slide numbers, arrows, title pinning, logo and
+ * its default transition, slide numbers, chapter label, arrows, title pinning, logo and
  * narration pauses: the keys of its configuration (DECK_ANATOMY), read with
  * `GET /deck/edit/config` and saved with `POST /deck/edit/config`, all of a
  * save's changes in one write and one undo. A value set back to its default
@@ -35,6 +35,7 @@ export const DECK_FIELDS = [
   { key: 'title', label: 'Title', kind: 'text', placeholder: 'the page’s title' },
   { key: 'transition', label: 'Transition', kind: 'choice', choices: ['fade', 'none', 'slide', 'scale', 'flip'].map((t) => [t, t]) },
   { key: 'slideNumber', label: 'Slide numbers', kind: 'choice', choices: [[false, 'off'], ['n', '4'], ['n/N', '4 / 12']] },
+  { key: 'chapterLabel', label: 'Chapter label', kind: 'toggle', text: 'show the current chapter title' },
   { key: 'controls', label: 'Arrows', kind: 'toggle', text: 'show the arrows' },
   { key: 'pinTitles', label: 'Pin titles', kind: 'pin' },
   { key: 'logo', label: 'Logo', kind: 'logo' },

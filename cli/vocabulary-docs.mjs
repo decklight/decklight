@@ -115,6 +115,7 @@ export const CONFIG_DOCS = {
   hash: 'Keep the slide and build step in the URL (default true).',
   controls: 'Show the previous and next chevrons (default true).',
   slideNumber: 'Show the slide number: false, \"n\" or \"n/N\" (default false).',
+  chapterLabel: 'Show the current chapter title on slides and exports (default false).',
   width: 'The design width in px (default 1280).',
   height: 'The design height in px (default 720).',
   pinTitles: 'Pin slide titles at one height: true, false, or a Y in px (default true).',
