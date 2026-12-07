@@ -48,7 +48,7 @@ function harness({ storage = memoryStorage(), search = '', print = false } = {})
     params: new URLSearchParams(search),
     toast: (msg) => toasts.push(msg),
     debugLog: () => {},
-    overlays: { register: () => {} },
+    overlays: { register: () => {}, mount: (root, card) => root.appendChild(card) },
     deck: () => ({ on: (type) => events.push(type) }),
   });
   return { onboarding, mounted, toasts, storage, events };

@@ -21,7 +21,7 @@
 // deliberately click-through — it sits beside the slide and must not eat a
 // click meant for the deck — but a card you are typing into is a dialog, and
 // clicking away from one closes it everywhere else in this codebase.
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { createDock } from './dock.js';
 import { holdDraft } from './drafts.js';
 import { readJson, writeJson } from './prefs.js';
@@ -417,11 +417,12 @@ export function createReview({
       };
       send.addEventListener('click', post);
       input.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         // ⌘/⌃⏎ posts, as in the ⇧M card; a bare ⏎ is a newline. Esc closes the
         // panel from here, like every panel: the draft is this same node,
         // kept across closes, so it is there when M opens it again.
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post(); }
-        else if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); close(); }
+        else if (e.key === 'Escape') { e.preventDefault(); close(); }
         e.stopPropagation();         // the deck must not advance while somebody types
       });
       box.append(on, input, send);
@@ -683,7 +684,7 @@ export function createReview({
     composeEl.className = 'decklight-narr decklight-compose';
     composeEl.innerHTML = '<div class="narr-card" role="dialog" aria-label="Leave a comment"></div>';
     closeOnBackdrop(composeEl, closeCompose);
-    root.appendChild(composeEl);
+    mountOverlay(root, composeEl, { initial: 'textarea, input' });
     const card = composeEl.querySelector('.narr-card');
     const slides = slidesNow();
 
@@ -703,12 +704,13 @@ export function createReview({
     };
     send.addEventListener('click', post);
     input.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       // ⌘/⌃⏎ posts, which is what every composer in every tool does; a bare ⏎
       // is a newline, because a comment is prose and often more than a line.
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post(); }
       // the hint says Esc closes, and it has to from here: the deck's key
       // handler never hears a key typed into this box
-      if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); closeCompose(); }
+      if (e.key === 'Escape') { e.preventDefault(); closeCompose(); }
       e.stopPropagation();         // the deck must not advance while somebody types
     });
     card.append(input, send);
@@ -745,7 +747,11 @@ export function createReview({
     el = document.createElement('div');
     el.className = 'decklight-narr decklight-dockable decklight-review';
     el.dataset.dock = dock.mode;
-    el.innerHTML = '<div class="narr-card" role="dialog" aria-label="Review comments"></div>';
+    el.classList.add('dl-editor-region');
+    el.setAttribute('role', 'complementary');
+    el.setAttribute('aria-label', 'Review comments');
+    el.tabIndex = -1;
+    el.innerHTML = '<div class="narr-card"></div>';
     root.appendChild(el);
     // Which surface the keyboard belongs to follows the last thing you touched:
     // a click (or focus) inside the panel makes its list keys live; one on the

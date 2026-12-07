@@ -4862,8 +4862,9 @@ html.dl-placing-stop .decklight-stage, html.dl-placing-stop .decklight-stage * {
 .decklight .dl-wire-dot:hover { transform: scale(1.35); opacity: 1; }
 .decklight.dl-wiring, .decklight.dl-wiring * { cursor: crosshair !important; user-select: none !important; }
 .decklight .dl-wire-ghost { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 32; pointer-events: none; overflow: visible; }
-.decklight .dl-wire-ghost line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; stroke-linecap: round; }
+.decklight .dl-wire-ghost .dl-wire-route { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; stroke-linecap: round; }
 .decklight .dl-wire-ghost circle { fill: var(--accent); }
+.decklight .dl-wire-route-hint { position: fixed; z-index: 33; pointer-events: none; padding: 3px 8px; border-radius: 4px; background: var(--bg); color: var(--fg); border: 1px solid var(--accent); font-size: 0.8rem; }
 .decklight .dl-wire-target {
   position: fixed; z-index: 30; pointer-events: none; box-sizing: border-box; border-radius: 6px;
   border: 2px solid var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);

@@ -1129,6 +1129,12 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    * containment check at the write is the second lock on the same door, not
    * the first.
    */
+  function uploadName(req) {
+    const name = req.headers['x-decklight-name'];
+    if (typeof name !== 'string') return undefined;
+    try { return decodeURIComponent(name); } catch { return undefined; }
+  }
+
   function safeStem(name) {
     const leaf = String(name ?? '').split(/[/\\]/).pop();
     const stem = leaf.replace(/\.[a-z0-9]{1,8}$/i, '');
@@ -1186,7 +1192,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
     }
 
     const dir = resolve(deckPath, '..', 'assets');
-    const stem = safeStem(req.headers['x-decklight-name']);
+    const stem = safeStem(uploadName(req));
     let name = `${stem}.${ext}`;
     try {
       mkdirSync(dir, { recursive: true });
@@ -1225,7 +1231,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
     const declared = Number(req.headers['content-length']);
     if (Number.isFinite(declared) && declared > MAX_VIDEO_BYTES) return tooBig(declared);
     const dir = resolve(deckPath, '..', 'assets');
-    const stem = safeStem(req.headers['x-decklight-name']).replace(/^image$/, 'video');
+    const stem = safeStem(uploadName(req)).replace(/^image$/, 'video');
     const scratch = resolve(dir, `.upload-${process.pid}-${Date.now()}.${ext}`);
     let size = 0;
     try {

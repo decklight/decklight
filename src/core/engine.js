@@ -20,7 +20,7 @@ import { setupSteps } from './steps.js';
 import { initCode, placeAllCallouts } from '../code/code.js';
 import { fitCode } from '../code/fit.js';
 import { openSpeakerView, installSpeakerBridge } from './speaker.js';
-import { closeOnBackdrop, selectInList, createOverlays, typeaheadKeydown, queryInput } from './overlay.js';
+import { activeOption, mountOverlay, focusEditorRegion, isImeKey, closeOnBackdrop, selectInList, createOverlays, typeaheadKeydown, queryInput } from './overlay.js';
 import { createThemes } from './themes.js';
 import { createNarration, narrationTracks, slideClickMatch } from './narration.js';
 import { stampClickMismatch } from '../../tools/click-match.mjs';
@@ -1054,8 +1054,11 @@ export function init(userConfig = {}) {
   }
   const finderPreviewSwap = (frame, entry) => finderPreview.show(frame, entry);
   function selectFinderRow(i, immediate) {
-    if (!finderMatches.length) return;
-    finderSel = selectInList(finderEl.querySelectorAll('.tp-row'), i, 'tp-selected');
+    const input = finderEl.querySelector('.tp-filter');
+    if (!finderMatches.length) { activeOption(input, null); return; }
+    const rows = finderEl.querySelectorAll('.tp-row');
+    finderSel = selectInList(rows, i, 'tp-selected');
+    activeOption(input, rows[finderSel]);
     const m = finderMatches[finderSel];
     finderEl.querySelector('.tp-caption').textContent = m.href
       ? `module — ${m.title} (${m.href})`
@@ -1113,7 +1116,7 @@ export function init(userConfig = {}) {
       '<div class="tp-panel">' +
         '<div class="tp-side">' +
         '<div class="tp-list" role="listbox" aria-label="Slides"></div></div>' +
-        '<div class="tp-preview"><iframe title="Slide preview"></iframe>' +
+        '<div class="tp-preview"><iframe title="Slide preview" tabindex="-1" inert></iframe>' +
         '<div class="tp-caption"></div></div></div>';
     // the query is a real text box (overlay.js queryInput): a phone's
     // keyboard, a paste and an accented letter all reach it
@@ -1128,6 +1131,11 @@ export function init(userConfig = {}) {
     });
     box.classList.add('tp-filter');
     finderEl.querySelector('.tp-side').prepend(box);
+    const frame = finderEl.querySelector('iframe');
+    // A deck in the preview can focus its own document while loading.
+    frame.addEventListener('load', () => {
+      if (box.isConnected && document.activeElement === frame) box.focus({ preventScroll: true });
+    });
     finderEl.__index = finderIndex();
     // the outline opens folded, except where you are standing
     finderOpen = new Set();
@@ -1135,7 +1143,7 @@ export function init(userConfig = {}) {
     if (here != null) finderOpen.add(here);
     renderFinderList();
     closeOnBackdrop(finderEl, closeSlideFinder);
-    root.appendChild(finderEl);
+    mountOverlay(root, finderEl, { modal: false });
     selectFinderRow(Math.max(0, finderMatches.findIndex((m) => !m.chapter && !m.group && m.slide === instance.state.slide)), true);
     finderEl.querySelector('.tp-filter')?.focus({ preventScroll: true });
   }
@@ -1536,8 +1544,10 @@ export function init(userConfig = {}) {
     selectPalRow(0);
   }
   function selectPalRow(i) {
-    if (!palRows.length) return;
-    palSel = selectInList(palEl.querySelectorAll('.pal-row'), i, 'narr-sel');
+    if (!palRows.length) { activeOption(palInput, null); return; }
+    const rows = palEl.querySelectorAll('.pal-row');
+    palSel = selectInList(rows, i, 'narr-sel');
+    activeOption(palInput, rows[palSel]);
   }
   function commitPalRow() {
     const cmd = palRows[palSel];
@@ -1568,7 +1578,7 @@ export function init(userConfig = {}) {
     palInput.classList.add('pal-input');
     palEl.querySelector('.narr-card').prepend(palInput);
     closeOnBackdrop(palEl, closePalette);
-    root.appendChild(palEl);
+    mountOverlay(root, palEl, { modal: false });
     renderPalette();
     palInput.focus({ preventScroll: true });
   }
@@ -1679,7 +1689,7 @@ export function init(userConfig = {}) {
     setEl.className = 'decklight-narr decklight-settings';
     setEl.innerHTML = '<div class="narr-card" role="listbox" aria-label="Settings"></div>';
     closeOnBackdrop(setEl, closeSettings);
-    root.appendChild(setEl);
+    mountOverlay(root, setEl, { label: 'Settings', dialog: () => setEl?.querySelector('.narr-card') });
     paintSettings(0);
   }
   /** ⏎ or a click on row `i`: a knob switches and the panel is painted again
@@ -3001,10 +3011,12 @@ export function init(userConfig = {}) {
       <tr class="help-ctx"><td>${IS_MAC ? '⌘⇧H · ⌘⇧X' : 'Ctrl+Shift+H · Ctrl+Shift+X'}</td><td>while editing text: highlight · strike through the selected words (superscript and subscript are on the pill above them)</td></tr>
       <tr class="help-ctx"><td>N · D · ⌫ · ${IS_MAC ? '⌘C · ⌘V' : 'Ctrl+C · Ctrl+V'}</td><td>in the overview: new slide · duplicate · delete · copy · paste after it</td></tr>
       <tr class="help-ctx"><td>E</td><td>in the inspector: edit this slide's sources</td></tr>
+      <tr class="help-ctx"><td>Tab / ⇧Tab</td><td>while drawing a connector: next / previous route</td></tr>
+      <tr class="help-ctx"><td>F6 / ⇧F6</td><td>move focus between the slide and open editor panels</td></tr>
       <tr class="help-ctx"><td>⇧-click Layout</td><td>on the bar: the layout before</td></tr>`) : ''}
       </div></div>`;
     helpEl.addEventListener('click', toggleHelp);
-    root.appendChild(helpEl);
+    mountOverlay(root, helpEl);
   }
 
   // ----- input -------------------------------------------------------------
@@ -3089,6 +3101,12 @@ export function init(userConfig = {}) {
   const isMsgKey = (e) => e.code === 'Backquote'
     || e.key === '`' || e.key === '~' || e.key === '²';
   function onKey(e) {
+    if (isImeKey(e)) return;
+    if (e.key === 'F6' && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        focusEditorRegion(root, stage.querySelector('section.active'), e.shiftKey)) {
+      e.preventDefault();
+      return;
+    }
     // Messages (`) — the ONE shortcut that must reach you wherever you are.
     // Every guard below this line drops keys: the notes editor swallows them
     // (a textarea owns its typing), pickers trap them, the finder eats letters

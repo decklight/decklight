@@ -25,7 +25,7 @@
 // catalog's design systems, themes and fonts are there without a reload.
 
 import { escapeHtml } from './escape.js';
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { deckFetch } from './session.js';
 
 const KINDS = [['design-system', 'design system', 'design systems'], ['theme', 'theme', 'themes'], ['font', 'font', 'fonts']];
@@ -290,6 +290,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
     if (input) {
       input.addEventListener('input', () => { spec = input.value; });
       input.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         // the field holds the keyboard: nothing typed here reaches the deck
         e.stopPropagation();
         if (e.key === 'Enter') { e.preventDefault(); ask(); } else if (e.key === 'Escape') { e.preventDefault(); back(); }
@@ -493,7 +494,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
     el.className = 'decklight-narr decklight-record decklight-marketplaces';
     el.innerHTML = '<div class="narr-card" role="dialog" aria-label="Marketplaces"></div>';
     closeOnBackdrop(el, () => { if (!busy) close(); });
-    root.appendChild(el);
+    mountOverlay(root, el);
     then = backTo; list = null; listError = null; sel = 0; busy = null;
     view = 'list';
     if (start === 'add') openAdd(); else render();

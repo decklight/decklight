@@ -23,7 +23,7 @@
  * package's name, or a stack's label), applied when the viewer has not chosen.
  */
 
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 import { readPref, writePref } from './prefs.js';
 import { pageDesignSystems } from './design-system.js';
 import { STACKS } from '../../tools/font-stacks.mjs';
@@ -210,7 +210,9 @@ export function createFonts({
   function select(i, { preview = true } = {}) {
     if (!rows.length) return;
     sel = (i + rows.length) % rows.length;
-    selectInList([...el.querySelectorAll('.fp-row')], sel, 'narr-sel');
+    const options = el.querySelectorAll('.fp-row');
+    selectInList(options, sel, 'narr-sel');
+    activeOption(el.querySelector('[role="listbox"]'), options[sel]);
     if (preview) apply(rows[sel].id, { silent: true, persist: false, measure: false });
   }
   function commit() {
@@ -239,7 +241,10 @@ export function createFonts({
     el.className = 'decklight-narr decklight-font-picker';
     el.innerHTML = '<div class="narr-card" role="listbox" aria-label="Fonts"></div>';
     closeOnBackdrop(el, close);
-    root.appendChild(el);
+    mountOverlay(root, el, { modal: false });
+    const listbox = el.querySelector('[role="listbox"]');
+    listbox.tabIndex = -1;
+    listbox.focus({ preventScroll: true });
     sel = 0;
     render();
     const at = rows.findIndex((f) => f.id === before);

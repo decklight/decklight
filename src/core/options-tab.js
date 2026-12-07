@@ -19,6 +19,8 @@
  * block can take.
  */
 
+import { uploadAsset } from './asset-upload.js';
+import { isImeKey } from './overlay.js';
 import { boundedFetch } from './devmode.js';
 import { holdDraft } from './drafts.js';
 import { createEditCommit } from './edit-commit.js';
@@ -303,6 +305,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
         judge();
         input.addEventListener('focus', () => { lastRow = i; });
         input.addEventListener('keydown', (e) => {
+          if (isImeKey(e)) return;
           e.stopPropagation();
           if (e.key === 'Enter') { e.preventDefault(); flush(); }
         });
@@ -322,6 +325,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
         const label = Object.assign(document.createElement('input'), { type: 'text', className: 'ins-field ins-step-label', value: state.labels[i] ?? '', placeholder: 'a callout beside these lines' });
         label.setAttribute('aria-label', `step ${i + 1}: its callout`);
         label.addEventListener('keydown', (e) => {
+          if (isImeKey(e)) return;
           e.stopPropagation();
           if (e.key === 'Enter') { e.preventDefault(); flush(); }
         });
@@ -435,12 +439,8 @@ export function createOptionsTab({ instance, editmode, toast }) {
         pick.remove();
         if (!file) { done(null); return; }
         try {
-          const res = await boundedFetch(`${em().base()}/deck/edit/asset`, {
-            method: 'POST', headers: { 'content-type': file.type, 'x-decklight-name': file.name }, body: file,
-          }, { ms: 600000 });
-          const j = await res.json().catch(() => ({}));
-          if (!res.ok || !j.src) throw new Error(j.error || String(res.status));
-          done(j.src);
+          const { src } = await uploadAsset(em().base(), file, { ms: 600000 });
+          done(src);
         } catch (e) { toast(`could not use ${file.name} as the ${label}: ${String(e.message || e)}`, 6000); done(null); }
       });
       document.body.append(pick);
@@ -603,6 +603,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
         } catch (e) { toast(commit.notSaved(`the web page’s ${label.toLowerCase()}`, e), 6000); input.value = was; }
       };
       input.addEventListener('keydown', (e) => {
+        if (isImeKey(e)) return;
         e.stopPropagation();
         if (e.key === 'Enter') { e.preventDefault(); commitIt(); }
         else if (e.key === 'Escape') { e.preventDefault(); input.value = was; input.blur(); }
@@ -672,6 +673,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
       write({ 'data-count-from': v || null }, () => { from.value = was = before; });
     };
     from.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); commitFrom(); }
       else if (e.key === 'Escape') { e.preventDefault(); from.value = was; from.blur(); }
@@ -772,7 +774,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
         const input = Object.assign(document.createElement('input'), { type: kind === 'number' ? 'number' : 'text', className: 'ins-field', value: state[key] ?? '' });
         if (kind === 'number') { input.min = String(opts[0]); input.max = String(opts[1]); input.placeholder = 'the player’s'; }
         else input.placeholder = 'none';
-        input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); save(); } });
+        input.addEventListener('keydown', (e) => { if (isImeKey(e)) return; e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); save(); } });
         input.addEventListener('input', () => { state[key] = input.value.trim(); apply.disabled = busy || !changed().length; });
         row(key, label, input);
       }

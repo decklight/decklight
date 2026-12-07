@@ -17,6 +17,8 @@
 // Where the page cannot follow the file in place, it reloads onto the slide,
 // and the element is selected (and its words opened) on the page that comes.
 
+import { uploadAsset } from './asset-upload.js';
+import { isImeKey } from './overlay.js';
 import { authoredIndex } from './design-system.js';
 import { createEditCommit } from './edit-commit.js';
 import { pathFrom } from './colorpicker.js';
@@ -179,11 +181,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
         }
         let up;
         try {
-          const res = await boundedFetch((editmode.base?.() ?? '') + '/deck/edit/asset', {
-            method: 'POST', headers: { 'content-type': file.type, 'x-decklight-name': file.name }, body: file,
-          }, { ms: 600000 });
-          up = await res.json().catch(() => ({}));
-          if (!res.ok || !up.src) throw new Error(up.error || `the edit server answered ${res.status}`);
+          up = await uploadAsset(editmode.base?.() ?? '', file, { ms: 600000 });
         } catch (e) { toast(`could not add ${file.name}: ${commit.why(e)}`, 6000); continue; }
         let j;
         try {
@@ -275,6 +273,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     root.append(box);
     const done = () => box.remove();
     input.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Escape') { e.preventDefault(); done(); return; }
       if (e.key !== 'Enter') return;

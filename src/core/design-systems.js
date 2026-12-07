@@ -14,7 +14,7 @@
 // fixes it, never silently missing.
 
 import { escapeHtml } from './escape.js';
-import { closeOnBackdrop, selectInList } from './overlay.js';
+import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 import { pageDesignSystems, setupSlideTemplates, isTemplateRef } from './design-system.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { deckFetch } from './session.js';
@@ -108,7 +108,9 @@ export function createDesignSystemsPicker({ root, base, toast, addMarketplace = 
 
   function select(i) {
     sel = i;
-    selectInList([...(card()?.querySelectorAll('.ds-row') ?? [])], i, 'narr-sel');
+    const rows = card()?.querySelectorAll('.ds-row') ?? [];
+    selectInList(rows, i, 'narr-sel');
+    activeOption(card(), rows[i]);
   }
 
   async function open() {
@@ -118,7 +120,9 @@ export function createDesignSystemsPicker({ root, base, toast, addMarketplace = 
     el.className = 'decklight-narr decklight-record decklight-design-systems';
     el.innerHTML = '<div class="narr-card" role="listbox" aria-label="Design systems"></div>';
     closeOnBackdrop(el, close);
-    root.appendChild(el);
+    mountOverlay(root, el, { modal: false });
+    card().tabIndex = -1;
+    card().focus({ preventScroll: true });
     sel = 0;
     render({ loading: true });
     try {
@@ -224,7 +228,7 @@ export function createLookOffer({ root, base, toast, preview, restore, keep, deb
       + `<div class="rec-line">${escapeHtml(what)} — the slide shows it now</div>`
       + '<div class="rec-hint">⏎ Apply · Esc Keep current</div></div>';
     closeOnBackdrop(el, decline);
-    root.appendChild(el);
+    mountOverlay(root, el);
   }
   function shut() { el?.remove(); el = null; }
   function decline() {
@@ -362,7 +366,9 @@ export function createSlideTemplatePicker({ root, base, toast, deck, lookHint = 
 
   function select(i) {
     sel = i;
-    selectInList([...(card()?.querySelectorAll('.dsl-row') ?? [])], i, 'narr-sel');
+    const options = card()?.querySelectorAll('.dsl-row') ?? [];
+    selectInList(options, i, 'narr-sel');
+    activeOption(card(), options[i]);
     if (view === 'templates') preview(rows[i]?.ref ?? null);
   }
 
@@ -408,7 +414,9 @@ export function createSlideTemplatePicker({ root, base, toast, deck, lookHint = 
     el.className = 'decklight-narr decklight-record decklight-ds-templates';
     el.innerHTML = '<div class="narr-card" role="listbox" aria-label="Use slide template"></div>';
     closeOnBackdrop(el, close);
-    root.appendChild(el);
+    mountOverlay(root, el, { modal: false });
+    card().tabIndex = -1;
+    card().focus({ preventScroll: true });
     view = 'templates';
     sel = 0;
     render();

@@ -220,6 +220,22 @@ test('add: both nodes named from their words (slugged, unique), one line written
   assert.throws(() => editConnector(DECK, 1, 1, { op: 'add', path: [], nodes: { from: { path: [0], tag: 'rect' }, to: { path: [1] } }, geometry: { x1: 1, y1: 1, x2: 2, y2: 2 } }), (e) => e.code === 'STALE');
 });
 
+test('adding a routed connector writes its chosen shape and both attachments', () => {
+  const nodes = { from: { path: [0] }, to: { path: [1] } };
+  for (const [route, tag, geometry] of [
+    ['elbow', 'polyline', { points: '240,145 400,145 400,245 560,245' }],
+    ['curve', 'path', { d: 'M 240 145 C 320 145 480 245 560 245' }],
+  ]) {
+    const out = editConnector(DECK, 1, 1, { op: 'add', path: [], nodes, route, geometry });
+    assert.ok(out.added.html.startsWith('<' + tag + ' '));
+    assert.ok(out.added.html.includes('data-route="' + route + '"'));
+    assert.match(out.added.html, /data-from="producer-api" data-to="queue"/);
+    assert.match(out.added.html, /fill="none"/);
+    assert.doesNotMatch(out.added.html, /\bx1=/);
+  }
+  assert.throws(() => editConnector(DECK, 1, 1, { op: 'add', path: [], nodes, route: 'spiral' }), /a route is/);
+});
+
 test('reconnect attaches a hand-drawn line; detach lets an end go and keeps where it is', () => {
   const on = editConnector(DECK, 1, 1, { op: 'reconnect', wire: { path: [2], tag: 'line' }, end: 'to', node: { path: [1], tag: 'rect' }, geometry: { x1: 240, y1: 145, x2: 560, y2: 145 } });
   assert.equal(on.wire.html, '<line x1="240" y1="145" x2="560" y2="145" stroke-width="2" style="stroke: var(--d-stroke)" data-to="queue"/>');

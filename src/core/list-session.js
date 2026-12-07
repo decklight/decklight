@@ -20,6 +20,7 @@
  * is also how Esc can give back the very nodes that were there.
  */
 
+import { isImeKey } from './overlay.js';
 import {
   listDoc, listShape, listHtml, itemFacts, splitItem, mergeItem, removeItem, indentItem, outdentItem, moveItem,
   setItemWords, cleanInline, tableOp, tableEdit, tableShape, elementAt,
@@ -337,7 +338,7 @@ export function createListSessions(ctx) {
 
   function listKey(e, cur) {
     const s = cur.list;
-    const bare = !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing;
+    const bare = !e.metaKey && !e.ctrlKey && !e.altKey && !isImeKey(e);
     const enter = e.key === 'Enter' && bare && !e.shiftKey;
     const tab = e.key === 'Tab' && bare;
     let back = false;
@@ -347,7 +348,7 @@ export function createListSessions(ctx) {
     }
     // Control-Shift-↑ / ↓ moves the point among its own list's points, the
     // same chord on every platform (a document editor's outline move)
-    const move = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && !e.isComposing
+    const move = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && !isImeKey(e)
       ? (e.key === 'ArrowUp' ? -1 : 1) : 0;
     if (!enter && !tab && !back && !move) return false;
     e.preventDefault();

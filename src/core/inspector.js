@@ -31,6 +31,7 @@
  * the selection, and arrow keys keep driving the deck.
  */
 
+import { isImeKey } from './overlay.js';
 import { pathFrom } from './colorpicker.js';
 import { createDock } from './dock.js';
 import { readJson } from './prefs.js';
@@ -150,6 +151,10 @@ export function createInspector({
     focus = focusOf(target);
     el = document.createElement('div');
     el.className = 'decklight-narr decklight-dockable decklight-inspector';
+    el.classList.add('dl-editor-region');
+    el.setAttribute('role', 'complementary');
+    el.setAttribute('aria-label', 'Inspector');
+    el.tabIndex = -1;
     el.innerHTML = '<div class="narr-card"></div>';
     // a click in the panel is the panel's: a pick re-renders the button it
     // landed on away, and a click arriving at the slide from a detached node
@@ -801,6 +806,7 @@ export function createInspector({
       Promise.resolve(f.save(input.value)).finally(() => { input.disabled = false; settled = false; });
     };
     input.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Enter') { e.preventDefault(); commit(); input.blur(); }
       else if (e.key === 'Escape') { e.preventDefault(); settled = true; input.value = f.value; input.blur(); settled = false; }

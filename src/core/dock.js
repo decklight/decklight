@@ -27,6 +27,7 @@
  * the placement, and each panel keeps its own rules for what is INSIDE the card.
  */
 
+import { isImeKey } from './overlay.js';
 import { readJson, writeJson } from './prefs.js';
 
 // The placements, drawn: a frame, and where in it the panel sits. One stroke
@@ -147,7 +148,7 @@ function openPopout(root, { left, top, width, height }, title) {
   // keys that are not typing are the deck's, as they are in the speaker window:
   // → still moves the slides while the panel has the focus
   doc.addEventListener('keydown', (e) => {
-    if (editable(e.target)) return;
+    if (isImeKey(e) || editable(e.target)) return;
     const fwd = new KeyboardEvent('keydown', {
       key: e.key, code: e.code, shiftKey: e.shiftKey, altKey: e.altKey,
       metaKey: e.metaKey, ctrlKey: e.ctrlKey, repeat: e.repeat, bubbles: true, cancelable: true,

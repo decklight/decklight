@@ -45,7 +45,6 @@ function markDialog(el) {
   card.setAttribute('aria-modal', 'true');
   if (h) { h.id = h.id || `dl-card-${Math.random().toString(36).slice(2, 8)}`; card.setAttribute('aria-labelledby', h.id); }
   card.tabIndex = -1;
-  setTimeout(() => { try { card.focus({ preventScroll: true }); } catch { /* not focusable here */ } }, 0);
 }
 
 // Storage is advisory here, never load-bearing: `file://` and private mode both
@@ -126,7 +125,7 @@ export function createOnboarding({ root, printMode, params, toast, debugLog, ove
     markDialog(cardEl);
     cardEl.addEventListener('click', (e) => { e.stopPropagation(); dismissWelcome(); });
     closeOnBackdrop(cardEl, dismissWelcome);
-    root.appendChild(cardEl);
+    overlays.mount(root, cardEl, { label: 'Getting started', initial: false });
     debugLog?.('nav', 'welcome shown');
   }
 
@@ -170,7 +169,7 @@ export function createOnboarding({ root, printMode, params, toast, debugLog, ove
     markDialog(tourEl);
     tourEl.addEventListener('click', (e) => { e.stopPropagation(); dismissEditingTour(); });
     closeOnBackdrop(tourEl, dismissEditingTour);
-    root.appendChild(tourEl);
+    overlays.mount(root, tourEl, { label: 'Decklight tour', initial: false });
     debugLog?.('nav', 'editing tour shown');
   }
   /**

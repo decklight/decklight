@@ -17,6 +17,7 @@
  * a series, the type) is its own burst.
  */
 
+import { isImeKey } from './overlay.js';
 import {
   chartGrid, cellNumber, setCell, setLabel, setSeriesName, addRow, removeRow, moveRow,
   addSeries, removeSeries, setType, setTitle, findChart, rewriteChart, GRID_TYPES,
@@ -271,6 +272,7 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
     });
     title.addEventListener('blur', () => flush());
     title.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -456,6 +458,7 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
     input.addEventListener('focus', () => { input.dataset.was = input.value; });
     input.addEventListener('blur', () => flush());
     input.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -581,6 +584,7 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
     input.addEventListener('input', () => { apply(setAxisTitle(json, axis, input.value)); later(); });
     input.addEventListener('blur', () => flush());
     input.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -616,6 +620,7 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
     });
     c.addEventListener('blur', () => flush());
     c.addEventListener('keydown', (e) => {
+      if (isImeKey(e)) return;
       e.stopPropagation();
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -762,6 +767,7 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
 
   /** A spreadsheet's keys: Tab and Enter walk the cells, Esc puts a cell back. */
   function keys(e, c) {
+    if (isImeKey(e)) return;
     // a cell's keys are its own: the deck never hears what is typed here
     e.stopPropagation();
     const row = Number(c.dataset.row), col = Number(c.dataset.col);

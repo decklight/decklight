@@ -19,7 +19,7 @@
 // source beside its translation, and R marks the slide read.
 
 import { escapeHtml } from './escape.js';
-import { closeOnBackdrop } from './overlay.js';
+import { mountOverlay, closeOnBackdrop } from './overlay.js';
 import { deckFetch } from './session.js';
 import { sharedEventSource } from './shared-events.js';
 
@@ -303,7 +303,7 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
     el.className = 'decklight-narr decklight-record decklight-marketplaces decklight-languages';
     el.innerHTML = '<div class="narr-card" role="dialog" aria-label="Languages"></div>';
     closeOnBackdrop(el, () => close());
-    root.appendChild(el);
+    mountOverlay(root, el);
     view = 'list'; confirm = null; sel = 0;
     listen();
     render();

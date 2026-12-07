@@ -26,6 +26,7 @@
  * writes it back; the inspector's `e` opens the editor.
  */
 
+import { isImeKey } from './overlay.js';
 import { createDock } from './dock.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { holdDraft } from './drafts.js';
@@ -130,8 +131,8 @@ export function createSources({ root, overlays, reflow, sectionAt, slideOf, edit
     // Esc leaves the deck as it was, from a field too: the deck's key handler
     // (and so the card's own keydown) never hears a key typed into a field
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); }
-      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); save(); }
+      if (e.key === 'Escape' && !isImeKey(e)) { e.preventDefault(); e.stopPropagation(); close(); }
+      if (e.key === 'Enter' && !isImeKey(e)) { e.preventDefault(); e.stopPropagation(); save(); }
     });
     return input;
   };
