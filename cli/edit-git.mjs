@@ -26,10 +26,11 @@
 import { basename } from 'node:path';
 
 import { previewError } from './edit.mjs';
-import { git, gitAutocommit, commitSubject, oneline, remoteLine, remoteState, unpushed } from './git.mjs';
-import { commitPlan, headTags, planWorking, pushBlocked, pushBranch, slideDiff, tagHead, unitSummary } from './commit-split.mjs';
-import { describeWorking } from './commit-message.mjs';
-import { deckHistory, decorateHistory, restoreDeck, deckAt, withBaseHref } from './restore.mjs';
+import { gitAsync, gitAutocommitAsync, commitSubject, oneline, remoteLine } from './git.mjs';
+import { pushBlocked, pushBranch, slideDiff, unitSummary } from './commit-split.mjs';
+import { withBaseHref, isCommitHash, HASH_REQUIRED } from './restore.mjs';
+import { createGitQueue, editJob } from './edit-jobs.mjs';
+import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { linkRuntime } from './runtime-link.mjs';
 import { linkReferences } from './deck-refs.mjs';
 
@@ -57,24 +58,26 @@ export function registerGitRoutes(routes, {
   readDeck, history, broadcast = () => {}, deckPath, deckRel, root,
   gitOn, agentPref, folderAsk = () => null, subjectsOff, describer,
   commitState, measureDirty, resetEpisode, alsoNow, alsoRels, attrRel, pendingAttr, clearPendingAttr, dismissNag,
-  followOutside = () => null,
+  followOutside = () => null, gitQueue = createGitQueue(), runCommit = gitQueue.run,
+  writeRestored = (before, after) => { writeFileAtomic(deckPath, after); history.record(before, undefined, after); },
+
 }) {
   // ── committing on the author's word (SPEC PRESENTING) ─────────────────
   // What is uncommitted, right now. The overlay opens on this rather than
   // on whatever the last SSE event said, because K can be pressed at any
   // moment and a stale count is a lie about what you are agreeing to.
-  function commitStatusRoute({ json }) {
-    if (gitOn()) measureDirty();     // the answer must be about NOW, not the last tick
-    return json(200, { ok: true, ...commitState(), deck: deckRel, ...(gitOn() ? whereItStands() : {}) });
+  async function commitStatusRoute({ json }) {
+    if (gitOn()) await measureDirty();     // the answer must be about NOW, not the last tick
+    return json(200, { ok: true, ...commitState(), deck: deckRel, ...(gitOn() ? await whereItStands() : {}) });
   }
 
   // What the window's tag and push rows read: the tags on HEAD, and where the
   // branch stands against its remote — a LOCAL read (remoteState never
   // fetches), so "1 commit not pushed" is as of the last push or pull.
-  function whereItStands() {
-    const s = remoteState(root);
+  async function whereItStands() {
+    const { state: s, tags } = await gitQueue.job('where', root);
     return {
-      tags: headTags(root),
+      tags,
       push: {
         state: s.state, remote: s.remote, branch: s.branch, upstream: s.upstream,
         ahead: s.state === 'ok' ? s.ahead : s.unpushed, behind: s.behind, blocked: pushBlocked(s),
@@ -88,7 +91,7 @@ export function registerGitRoutes(routes, {
   // (one line, capped, never a leading `-`) and nothing else rewrites it:
   // `describeCommit`'s amend is for messages decklight authored, and this
   // one has an author.
-  function commitRoute({ body, json }) {
+  async function commitRoute({ body, json }) {
     // An outside agent commits its own edit here, sooner than the file watch
     // may have looked: the voice folders follow its slides first (#954), so
     // the commit is of a deck whose recordings are where its slides are.
@@ -105,10 +108,12 @@ export function registerGitRoutes(routes, {
     const text = cut < 0 ? '' : msg.slice(cut).trim().split('\n').map((l) => l.trimEnd()).join('\n').slice(0, 4000);
     // gitAutocommit reports false for "nothing to commit", which is not an
     // error: it is the answer to pressing K twice.
-    const made = gitAutocommit(deckPath, root, text ? `${subject}\n\n${text}` : subject, alsoNow());
+    const made = await runCommit(() => gitAutocommitAsync(deckPath, root, text ? `${subject}\n\n${text}` : subject, alsoNow()));
     if (!made) return json(200, { ok: true, committed: false, ...commitState() });
     clearPendingAttr();
     resetEpisode();
+    await measureDirty();
+    broadcast('commit', commitState());
     console.log(`  git: committed ${deckRel} — "${subject}"`);
     return json(200, {
       ok: true, committed: true, subject, ...history.counts(), ...commitState(),
@@ -129,12 +134,11 @@ export function registerGitRoutes(routes, {
     // In a folder the user has not let agents run in, no agent is asked
     // (PRESENTING_EDITING, agents): the records still give their subject.
     const folder = folderAsk();
-    const subject = await describeWorking({
+    const subject = await gitQueue.job('describe', {
       cwd: root, deckPath, deckRel, agent: agentPref(),
       template: `decklight: autosave ${basename(deckPath)}`,
       also: alsoRels(),
-      ...(folder ? { resolve: () => null } : {}),
-    });
+    }, Boolean(folder));
     if (subject) return json(200, { ok: true, subject });
     if (folder) return json(409, folder);
     if (!describer()) {
@@ -153,11 +157,10 @@ export function registerGitRoutes(routes, {
       return json(403, { ok: false, error: 'commit subjects are off in this session — it was started with --no-commit-messages' });
     }
     const folder = folderAsk();
-    const { work, commits, unread } = await planWorking({
+    const { work, commits, unread } = await gitQueue.job('plan', {
       cwd: root, deckPath, deckRel, also: alsoRels(), agent: agentPref(),
       template: `decklight: autosave ${basename(deckPath)}`,
-      ...(folder ? { resolve: () => null } : {}),
-    });
+    }, Boolean(folder));
     if (!work) return json(409, { ok: false, code: 'FIRST', error: 'the first commit is one commit — write its message' });
     if (!commits) return json(200, { ok: true, base: work.base, units: [], commits: [] });
     if (folder && work.units.some((u) => u.file === deckRel)) return json(409, folder);
@@ -178,7 +181,7 @@ export function registerGitRoutes(routes, {
   // land or none does (commitPlan moves the branch once); an unticked one
   // (`skip`) stays uncommitted, and `left` hands it back re-cut against the
   // new HEAD so the window can offer it again.
-  function commitSplitRoute({ body, json }) {
+  async function commitSplitRoute({ body, json }) {
     if (!gitOn()) return json(409, { ok: false, error: 'this session is not committing — open the deck with --git' });
     let req = {};
     try { req = JSON.parse(body || '{}'); } catch { return json(400, { ok: false, error: 'bad request' }); }
@@ -188,32 +191,32 @@ export function registerGitRoutes(routes, {
     if (taking.some((c) => !String(c?.message ?? '').trim())) {
       return json(400, { ok: false, error: 'every commit needs a message' });
     }
-    const made = commitPlan({
+    const made = await runCommit(() => editJob('split', {
       cwd: root, deckRel, also: alsoRels(), base: String(req.base ?? ''), commits,
       template: `decklight: autosave ${basename(deckPath)}`,
-    });
+    }));
     if (!made.ok) return json(made.code === 'STALE' ? 409 : 500, { ok: false, code: made.code, error: made.error });
     // the .gitattributes rides the sidecar's commit: still pending if that was left out
     if (!pendingAttr() || made.files.includes(attrRel())) clearPendingAttr();
     resetEpisode();
-    measureDirty();   // what was left out is uncommitted work, starting now
+    await measureDirty();   // what was left out is uncommitted work, starting now
     for (const s of made.subjects) console.log(`  git: committed ${deckRel} — "${s}"`);
     return json(200, {
       ok: true, committed: true, count: made.subjects.length, subjects: made.subjects, subject: made.subjects.at(-1),
       left: made.left,
-      ...history.counts(), ...commitState(), ...whereItStands(),
+      ...history.counts(), ...commitState(), ...await whereItStands(),
     });
   }
 
   // An annotated tag on HEAD, named by the author.
-  function commitTagRoute({ body, json }) {
+  async function commitTagRoute({ body, json }) {
     if (!gitOn()) return json(409, { ok: false, error: 'this session is not committing — open the deck with --git' });
     let name = '';
     try { name = String(JSON.parse(body || '{}').name ?? ''); } catch { /* below */ }
-    const made = tagHead(root, name);
+    const made = await gitQueue.job('tag', root, name);
     if (!made.ok) return json(made.code === 'GIT' ? 500 : 409, { ok: false, code: made.code, error: made.error });
     console.log(`  git: tagged ${made.sha.slice(0, 7)} ${made.tag}`);
-    return json(200, { ok: true, tag: made.tag, ...whereItStands() });
+    return json(200, { ok: true, tag: made.tag, ...await whereItStands() });
   }
 
   // The push, on the author's click and only then: the branch and the
@@ -230,13 +233,14 @@ export function registerGitRoutes(routes, {
     try { tags = JSON.parse(body || '{}').tags !== false; } catch { /* the default */ }
     pushing = true;
     try {
-      const done = await pushBranch(root, { state: remoteState(root), tags });
+      const done = await gitQueue.run(async () => pushBranch(root, { state: await editJob('remote', root), tags }));
       if (!done.ok) return json(done.code === 'BLOCKED' ? 409 : 502, { ok: false, code: done.code, error: done.error });
       console.log(`  git: pushed ${done.branch} to ${done.remote}${tags ? '' : ' (tags kept here)'}`);
+      await measureDirty();
       broadcast('commit', commitState());
       // `pushedTags`, not `tags`: whereItStands() already answers `tags`, the
       // names on HEAD, and the window paints both
-      return json(200, { ok: true, pushed: true, remote: done.remote, branch: done.branch, pushedTags: tags, ...whereItStands() });
+      return json(200, { ok: true, pushed: true, remote: done.remote, branch: done.branch, pushedTags: tags, ...await whereItStands() });
     } finally { pushing = false; }
   }
 
@@ -250,7 +254,7 @@ export function registerGitRoutes(routes, {
   // ── the deck's durable history (#129): what the R overlay reads ────
   // Loopback-only like every other /deck/edit/* path: this serves arbitrary
   // historical revisions of the deck, which is nobody else's business.
-  function historyRoute({ json }) {
+  async function historyRoute({ json }) {
     if (!gitOn()) return json(409, { ok: false, error: 'git is off for this session — there is no history' });
     try {
       // One round trip serves the whole overlay: the commits, which of them
@@ -262,13 +266,7 @@ export function registerGitRoutes(routes, {
       // the two questions a hash and a subject cannot answer, and the ones
       // that tell "tightened the wording" apart from "cut four slides"
       // before you restore it rather than after.
-      const entries = decorateHistory(deckHistory(deckPath, root), deckPath, root);
-      const remote = remoteState(root);
-      // `pushed` is null for "not a question worth answering here", and the
-      // two cases are different: git could not tell us, or there is no
-      // remote at all — in which case EVERY commit is unpushed and marking
-      // all of them is a wall of arrows saying what the footer says once.
-      const local = ['no-remote', 'ambiguous-remote'].includes(remote.state) ? null : unpushed(root);
+      const { entries, remote, local } = await gitQueue.job('history', deckPath, root);
       const set = local ? new Set(local) : null;
       for (const e of entries) e.pushed = set ? !set.has(e.full) : null;
       // The LINE is computed here, not in the player: cli/git.mjs is Node
@@ -298,33 +296,45 @@ export function registerGitRoutes(routes, {
    * all this takes, because a ref is handed to `git show` and an option-shaped
    * one would be read as an option.
    */
+  const readAt = (hash) => gitAsync(['show', '--end-of-options', hash + ':./' + deckRel], root, { raw: true });
+  const missingRevision = (error) => /invalid object|unknown revision|does not exist in|exists on disk|ambiguous argument/i
+    .test(String(error.stderr || error.message)) || error.code === 1 && !error.stderr;
   const historyChanges = new Map();   // full hash → answer; a commit never changes
-  function historyChangesRoute({ url, json }) {
+  async function historyChangesRoute({ url, json }) {
     if (!gitOn()) return json(409, { ok: false, error: 'git is off for this session' });
     const ref = url.searchParams.get('ref') ?? '';
-    if (!/^[0-9a-f]{4,64}$/i.test(ref)) return json(400, { ok: false, error: 'a version is named by its hash' });
+    if (!isCommitHash(ref)) return json(400, { ok: false, error: HASH_REQUIRED });
     try {
-      const full = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], root);
+      const { full, parent, before, after } = await gitQueue.run(async () => {
+        const full = await gitAsync(['rev-parse', '--verify', '--quiet', '--end-of-options', ref + '^{commit}'], root);
+        if (historyChanges.has(full)) return { full };
+        const after = await readAt(full);
+        let parent = null, before = '';
+        try {
+          parent = await gitAsync(['rev-parse', '--short', full + '^'], root);
+          before = await readAt(parent);
+        } catch { /* the first commit, or one the deck was not in yet */ }
+        return { full, parent, before, after };
+      });
       if (historyChanges.has(full)) return json(200, historyChanges.get(full));
-      const after = deckAt(deckPath, full, root);
-      let parent = null, before = '';
-      try {
-        parent = git(['rev-parse', '--short', `${full}^`], root);
-        before = deckAt(deckPath, parent, root);
-      } catch { /* the first commit, or one the deck was not in yet */ }
       const answer = { ok: true, ref: full.slice(0, 7), parent, ...slideDiff(before, after) };
       historyChanges.set(full, answer);
       return json(200, answer);
-    } catch { return json(404, { ok: false, error: 'no such revision of this deck' }); }
+    } catch (error) {
+      if (missingRevision(error)) return json(404, { ok: false, error: 'no such revision of this deck' });
+      throw error;
+    }
   }
 
-  function deckAtRoute({ res, url, json, CORS }) {
+  async function deckAtRoute({ res, url, json, CORS }) {
     if (!gitOn()) return json(409, { ok: false, error: 'git is off for this session' });
+    const ref = url.searchParams.get('ref');
+    if (!isCommitHash(ref)) return json(400, { ok: false, error: HASH_REQUIRED });
     try {
       // <base href="/"> because this is served from /deck/edit/, not the root:
       // without it every relative ../dist and ./casts path in the deck
       // would resolve one directory too deep and the preview would be bare.
-      const html = asServed(deckAt(deckPath, url.searchParams.get('ref') || '', root));
+      const html = asServed(await gitQueue.run(() => readAt(ref)));
       res.writeHead(200, { ...CORS, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
       return res.end(html);
     } catch (e) {
@@ -338,8 +348,7 @@ export function registerGitRoutes(routes, {
       // ref it cannot resolve, `path 'x' does not exist in 'HEAD'` for a deck that
       // was not in that commit. Everything else — ENOBUFS above all (#508) — is a
       // failure of this server, not a missing revision, and must not wear a 404.
-      const missing = /invalid object name|unknown revision|does not exist in|exists on disk, but not in/i
-        .test(String(e.stderr || e.message || e));
+      const missing = missingRevision(e);
       const why = missing ? 'no such revision of this deck' : oneline(e);
       if (!missing) console.log(`  history: previewing ${basename(deckPath)} failed — ${why}`);
       res.writeHead(missing ? 404 : 500, { ...CORS, 'content-type': 'text/html; charset=utf-8' });
@@ -347,19 +356,35 @@ export function registerGitRoutes(routes, {
     }
   }
 
-  function restoreRoute({ body, json }) {
+  async function restoreRoute({ body, json }) {
     if (!gitOn()) return json(409, { ok: false, error: 'git is off for this session' });
     const { ref } = JSON.parse(body || '{}');
-    if (typeof ref !== 'string' || !ref.trim()) throw new Error('bad payload');
-    const before = readDeck();
-    let result;
-    try { result = restoreDeck(deckPath, ref.trim(), root); }
-    catch (e) { return json(400, { ok: false, error: oneline(e) }); }
-    // Z takes a restore back like any other edit — the git-level move and
-    // the keystroke-level stack stay in step rather than disagreeing.
-    if (result.changed) history.record(before);
-    console.log(`  restored ${basename(deckPath)} to ${result.short}`);
-    return json(200, { ok: true, ...result, ...history.counts() });
+    if (!isCommitHash(ref)) return json(400, { ok: false, error: HASH_REQUIRED });
+    try {
+      const result = await runCommit(async () => {
+        const full = await gitAsync(['rev-parse', '--verify', '--quiet', '--end-of-options', ref + '^{commit}'], root);
+        const content = await readAt(full);
+        const short = await gitAsync(['rev-parse', '--short', full], root);
+        followOutside();
+        const before = readDeck();
+        const savedFirst = Boolean(await gitAutocommitAsync(deckPath, root, 'decklight: save before restoring ' + short));
+        if (readDeck() !== before) return null;
+        const changed = before !== content;
+        if (changed) {
+          writeRestored(before, content);
+          await gitAutocommitAsync(deckPath, root, 'decklight: restore ' + short);
+        }
+        return { short, savedFirst, changed };
+      });
+      if (!result) return json(409, { ok: false, error: 'the deck changed while saving it; try the restore again' });
+      await measureDirty();
+      return json(200, { ok: true, ...result, ...history.counts() });
+    } catch (error) {
+      if (missingRevision(error)) {
+        return json(400, { ok: false, error: 'no such revision of this deck' });
+      }
+      throw error;
+    }
   }
 
   routes.set('GET /deck/edit/commit', commitStatusRoute);

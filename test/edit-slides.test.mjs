@@ -567,7 +567,7 @@ test('GET /deck/edit/find and POST /deck/edit/replace: the matches, replaced in 
   const r1 = await call2('POST /deck/edit/replace', { find: 'a', replace: 'A', expect: one.body.count, only: [pick] });
   assert.equal(r1.body.count, 1, 'replace one is only the one named');
   assert.equal((await call2('POST /deck/edit/replace', { find: 'a', replace: 'b', expect: 0, only: ['9:9'] })).code, 409, 'a match that is no longer there');
-  assert.equal((await call2('GET /deck/edit/find', undefined, '?q=')).code, 400);
+  await assert.rejects(call2('GET /deck/edit/find', undefined, '?q='), { status: 400 });
   assert.equal((await call2('POST /deck/edit/replace', { find: 'a' })).code, 400);
 });
 

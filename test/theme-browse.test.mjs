@@ -339,7 +339,7 @@ test('a hand-written deck with no configuration block is told how to get one', a
   assert.equal(readFileSync(deck, 'utf8'), HAND_WRITTEN);
 });
 
-test('an entry whose bytes live at a URL is read when marked, and served from the kept copy after', async (t) => {
+test('a remote theme advertised over HTTP is listed but cannot be downloaded', async (t) => {
   // The one kind of entry that is not a file in its marketplace's checkout.
   // Marking is the explicit act that may read it; every server after that
   // links the kept copy and never the URL.
@@ -355,14 +355,10 @@ test('an entry whose bytes live at a URL is read when marked, and served from th
   assert.equal(listed.remote, true, 'listed, and flagged as not on this machine yet');
   assert.equal(hits, 0, 'listing read nothing');
 
-  assert.equal((await mark(base, 'remote@nord-pack')).status, 200);
-  assert.equal(hits, 1, 'marking read it once');
-  origin.close();
-
-  const page = await (await fetch(`${base}/deck.html`)).text();
-  const href = page.match(/<link[^>]*data-theme="remote"[^>]*href="([^"]+)"|<link[^>]*href="([^"]+)"[^>]*data-theme="remote"/);
-  const served = await fetch(`${base}/${href[1] ?? href[2]}`);
-  assert.equal(await served.text(), css, 'served from the kept copy, with the origin gone');
+  const refused = await mark(base, 'remote@nord-pack');
+  assert.equal(refused.status, 502);
+  assert.match((await refused.json()).error, /must use HTTPS/);
+  assert.equal(hits, 0, 'the HTTP origin never received a request');
 });
 
 test('exporting in an unmarked marketplace theme asks first, naming it', async (t) => {

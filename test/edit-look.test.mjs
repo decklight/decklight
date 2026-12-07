@@ -525,3 +525,35 @@ test('POST /deck/edit/marketplace/update says why an update failed, in the comma
   assert.match(r.body.error, /is not a valid marketplace manifest/);
   assert.doesNotMatch(r.body.error, /^decklight \d/, 'no version banner ahead of the reason');
 });
+
+test('a remote theme resolves after another editor write without overwriting it', async (t) => {
+  const { saveRegistry } = await import('../cli/marketplace.mjs');
+  const home = tmp('edit-look-remote', t);
+  const old = process.env.DECKLIGHT_HOME;
+  process.env.DECKLIGHT_HOME = home;
+  t.after(() => { process.env.DECKLIGHT_HOME = old; });
+  saveRegistry({ version: 1, marketplaces: { acme: { source: 'acme/themes' } } });
+  mkdirSync(path.join(home, 'marketplaces'), { recursive: true });
+  writeFileSync(path.join(home, 'marketplaces', 'acme.json'), JSON.stringify({
+    version: 1, name: 'acme', entries: [{ type: 'theme', name: 'custom-coast', source: 'https://example.test/coastal.css' }],
+  }));
+  const started = Promise.withResolvers();
+  const download = Promise.withResolvers();
+  const { routes, history, readDeck } = harness(t, DECK, {
+    themeFetch: (url) => { started.resolve(url); return download.promise; },
+  });
+  const marked = call(routes, 'POST /deck/edit/theme/mark', { body: { ref: 'custom-coast@acme' } });
+  assert.equal(await Promise.race([started.promise, marked.then((answer) => JSON.stringify(answer))]), 'https://example.test/coastal.css');
+  const saved = await call(routes, 'POST /deck/edit/config', { body: { title: 'Saved meanwhile' } });
+  assert.equal(saved.code, 200);
+  const latest = readDeck();
+  const css = readFileSync(new URL('../themes/coastal.css', import.meta.url), 'utf8');
+  download.resolve(css);
+  const result = await marked;
+  assert.equal(result.code, 200, JSON.stringify(result.body));
+  assert.match(readDeck(), /Saved meanwhile/);
+  assert.match(readDeck(), /custom-coast@acme/);
+  const { resolveThemeRef } = await import('../cli/theme-refs.mjs');
+  assert.equal(readFileSync(resolveThemeRef('custom-coast@acme').file, 'utf8'), css);
+  assert.equal(history.undo(readDeck()), latest);
+});

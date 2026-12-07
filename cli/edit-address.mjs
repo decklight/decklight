@@ -18,6 +18,7 @@ import { decodeHtmlEntities, TEXT_ENTITIES } from '../tools/html-entities.mjs';
 // stands, or one node's text spliced, so the author's bytes and indentation
 // around it survive.
 
+import { badRequest } from './edit-errors.mjs';
 import { parseHtmlTree } from '../tools/html-tokens.mjs';
 import { locateSlide, sectionChildRanges, splitOpenTag } from '../tools/deck-html.mjs';
 import { escapeHtml } from '../tools/escape.mjs';
@@ -27,7 +28,7 @@ export const stale = (message) => Object.assign(new Error(message), { code: 'STA
 
 /** `path` if it is one (`nested`: below the element, never the element itself), or a 400. */
 export function checkPath(path, { nested = false } = {}) {
-  if (!Array.isArray(path) || (nested && !path.length) || path.length > 16 || path.some((n) => !Number.isInteger(n) || n < 0)) throw new Error('bad path');
+  if (!Array.isArray(path) || (nested && !path.length) || path.length > 16 || path.some((n) => !Number.isInteger(n) || n < 0)) throw badRequest('bad path');
   return path;
 }
 
@@ -37,7 +38,7 @@ export function locateElement(html, slide, index) {
   const seg = parts[idx];
   const ranges = sectionChildRanges(seg);
   const r = ranges[index];
-  if (!r) throw new Error(`slide ${slide}: no element at index ${index} (has ${ranges.length})`);
+  if (!r) throw badRequest(`slide ${slide}: no element at index ${index} (has ${ranges.length})`);
   return { parts, idx, seg, r };
 }
 

@@ -290,7 +290,7 @@ export function registerFixReviewRoutes(routes, {
    * fix was made: the review was of a deck that no longer exists. Nothing is
    * committed here; the answer carries the commit the page offers.
    */
-  function applyRoute({ body, json }) {
+  async function applyRoute({ body, json }) {
     const { id, take = [], rejected = [] } = JSON.parse(body || '{}');
     if (!Array.isArray(take) || !Array.isArray(rejected)) throw new Error('bad payload');
     const c = current(id);
@@ -313,7 +313,8 @@ export function registerFixReviewRoutes(routes, {
     }
     const next = mergeCandidate(c.before, c.after, taken);
     if (next === null) return json(409, { ok: false, error: 'the fix could not be merged slide by slide' });
-    saveBefore(c.what);
+    await saveBefore(c.what);
+    if (readDeck() !== c.before) return json(409, { ok: false, error: 'the deck changed during the commit; prepare the fix again' });
     const changed = applyEdit(next, c.before);
     const commit = commitDraft(c.what, c.units, taken, said, { before: c.before, after: c.after });
     console.log(`  fix: "${c.what}" — ${line}`);

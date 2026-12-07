@@ -1173,7 +1173,7 @@ test('restoring where the deck already is changes nothing', (t) => {
   t.after(() => rmTemp(dir));
 
   const n = g(['log', '--oneline']).trim().split('\n').length;
-  const res = restoreDeck(deck, 'HEAD', dir);
+  const res = restoreDeck(deck, g(['rev-parse', '--short', 'HEAD']).trim(), dir);
   assert.equal(res.changed, false);
   assert.equal(g(['log', '--oneline']).trim().split('\n').length, n, 'no empty commit');
 });

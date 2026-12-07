@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { validateTheme, themeNameFrom, validThemeName, REQUIRED, markGates, MARK_TINT, calloutGates, figureGates, stepsGates } from '../tools/theme-check.mjs';
-import { reportLines } from '../cli/theme.mjs';
+import { fetchTheme, reportLines } from '../cli/theme.mjs';
 import { addedThemeLink, addedThemeStyle, setMarked, markedRefs, markedEntries, parseRef } from '../cli/theme-refs.mjs';
 import { MarketplaceError } from '../cli/marketplace.mjs';
 
@@ -466,4 +466,22 @@ test('a run\'s current step is the accent on the slide, unless the theme sets it
   assert.equal(r.ok, true, 'a theme from before the strip still applies');
   assert.ok(r.warnings.some((w) => /set --steps-ink/.test(w)), JSON.stringify(r.warnings));
   assert.deepEqual(validateTheme(shipped).warnings, [], 'the shipped one sets its own ink');
+});
+
+test('remote themes have a deadline, byte cap and HTTPS-only redirect hops', async () => {
+  const requests = [];
+  const fetchImpl = async (url, options) => {
+    requests.push(url);
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.equal(options.redirect, 'manual');
+    return Response.redirect('http://example.test/theme.css');
+  };
+  await assert.rejects(fetchTheme('https://example.test/theme.css', { fetchImpl }), /must use HTTPS/);
+  assert.deepEqual(requests, ['https://example.test/theme.css']);
+  await assert.rejects(fetchTheme('https://example.test/theme.css', {
+    fetchImpl: async () => new Response(new Uint8Array(1_000_001)),
+  }), /exceeds 1000000 bytes/);
+  assert.equal(await fetchTheme('https://example.test/theme.css', {
+    fetchImpl: async () => new Response('/* thème */'),
+  }), '/* thème */');
 });

@@ -246,7 +246,7 @@ test('the stalled message fits the toasts’ 60-character slice and names the re
   const msg = stalledMessage();
   assert.ok(msg.length <= 60, `${msg.length} chars: ${msg}`);
   assert.match(msg, new RegExp(`^no answer in ${FETCH_TIMEOUT_MS / 1000}s`));
-  assert.match(msg, /close other tabs of this deck/);
+  assert.match(msg, /edit server may be busy/);
 });
 
 test('an answer, or a failure of its own, passes through untouched', async () => {
@@ -267,4 +267,12 @@ test('a caller’s own signal still cancels, and is not mistaken for the timer',
   const p = boundedFetch('/deck/edit/element/source', { signal: ctl.signal }, { ms: 5000, fetchFn: stalledFetch });
   ctl.abort();
   await assert.rejects(p, (e) => e.name === 'AbortError');
+});
+
+test('a timed-out edit names Git when it is committing', async () => {
+  const fetchFn = (_, { signal }) => new Promise((resolve, reject) =>
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  await assert.rejects(boundedFetch('/deck/edit/slide/notes', {}, {
+    ms: 10, fetchFn, committing: () => true,
+  }), /edit server is busy: git is committing/);
 });

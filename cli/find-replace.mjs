@@ -1,6 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { badRequest } from './edit-errors.mjs';
 import { decodeHtmlEntities, TEXT_ENTITIES } from '../tools/html-entities.mjs';
 /**
  * Find and replace across a deck (PRESENTING_EDITING): a phrase looked for in
@@ -70,7 +71,7 @@ function textRuns(seg, { notes = false, code = false } = {}) {
 /** The pattern a search is: the phrase as written, any case unless asked, a whole word when asked. */
 function patternOf(find, { caseSensitive = false, wholeWord = false } = {}) {
   const f = String(find ?? '');
-  if (!f.trim() || f.length > MAX_FIND || /[\u0000-\u001f]/.test(f)) throw new Error(`a phrase to find is one line of up to ${MAX_FIND} characters`);
+  if (!f.trim() || f.length > MAX_FIND || /[\u0000-\u001f]/.test(f)) throw badRequest(`a phrase to find is one line of up to ${MAX_FIND} characters`);
   const body = f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const src = wholeWord ? `(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])` : body;
   return new RegExp(src, `gu${caseSensitive ? '' : 'i'}`);
@@ -125,7 +126,7 @@ export function findInDeck(html, find, opts = {}) {
 export function replaceInDeck(html, { find, replace, opts = {}, only = null }) {
   const src = String(html ?? '');
   const by = String(replace ?? '');
-  if (by.length > MAX_FIND || /[\u0000-\u0008\u000b-\u001f]/.test(by)) throw new Error(`a replacement is up to ${MAX_FIND} characters of text`);
+  if (by.length > MAX_FIND || /[\u0000-\u0008\u000b-\u001f]/.test(by)) throw badRequest(`a replacement is up to ${MAX_FIND} characters of text`);
   const want = only ? new Set(only) : null;
   const hits = findInDeck(src, find, opts).filter((m) => !want || want.has(m.id));
   let out = src;

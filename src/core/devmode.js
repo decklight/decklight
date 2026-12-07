@@ -215,7 +215,7 @@ export const FETCH_TIMEOUT_MS = 8000;
 
 /** What the toast says when the edit server was never even asked — under 60 chars, the toasts' slice. */
 export function stalledMessage(ms = FETCH_TIMEOUT_MS) {
-  return `no answer in ${Math.round(ms / 1000)}s — close other tabs of this deck and retry`;
+  return `no answer in ${Math.round(ms / 1000)}s — the edit server may be busy`;
 }
 
 /**
@@ -225,7 +225,7 @@ export function stalledMessage(ms = FETCH_TIMEOUT_MS) {
  * other failure, and any answer, passes through untouched. A caller's own
  * `signal` in `init` still wins — it is honored alongside the timer.
  */
-export function boundedFetch(url, init = {}, { ms = FETCH_TIMEOUT_MS, fetchFn = deckFetch } = {}) {
+export function boundedFetch(url, init = {}, { ms = FETCH_TIMEOUT_MS, fetchFn = deckFetch, committing = () => false } = {}) {
   const ctl = new AbortController();
   let stalled = false;
   const timer = setTimeout(() => { stalled = true; ctl.abort(); }, ms);
@@ -235,6 +235,6 @@ export function boundedFetch(url, init = {}, { ms = FETCH_TIMEOUT_MS, fetchFn = 
     else outer.addEventListener('abort', () => ctl.abort(outer.reason), { once: true });
   }
   return fetchFn(url, { ...init, signal: ctl.signal })
-    .catch((e) => { throw stalled ? new Error(stalledMessage(ms)) : e; })
+    .catch((e) => { throw stalled ? new Error(committing() ? 'the edit server is busy: git is committing' : stalledMessage(ms)) : e; })
     .finally(() => clearTimeout(timer));
 }

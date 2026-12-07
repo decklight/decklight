@@ -30,6 +30,9 @@
 // Nothing here writes. The lock, the upstream, the review's owner routes and
 // everything under /deck/edit/ are the modes' own and registered beside these.
 
+import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { normalizeDeckPath } from '../tools/deck-identity.mjs';
 import { basename } from 'node:path';
 import { sseChannel } from './serve.mjs';
 
@@ -45,6 +48,10 @@ import { sseChannel } from './serve.mjs';
  */
 export function createDeckRoutes(deckPath, { noTrust, locked = null, review, extras = async () => ({}) }) {
   const name = basename(deckPath);
+  const digest = (path) => createHash('sha256').update(normalizeDeckPath(path)).digest('hex');
+  const identities = new Set([digest(deckPath)]);
+  try { identities.add(digest(realpathSync.native(deckPath))); } catch { /* still compare the launch path */ }
+  const fileIds = [...identities];
   const channel = sseChannel();
   const isReadOnly = typeof noTrust === 'function' ? noTrust : () => noTrust;
   const isLocked = locked ?? isReadOnly;
@@ -58,7 +65,7 @@ export function createDeckRoutes(deckPath, { noTrust, locked = null, review, ext
   const routes = new Map([
     // CORS is the gate's to grant (serve.mjs): only a deck opened from disk
     // gets any, and only here, for an answer that says nothing of the deck
-    ['GET /deck/ping', async ({ json, CORS, session }) => json(200, session ? { ...(await ping()), session: true } : { ok: true, name, session: false }, CORS)],
+    ['GET /deck/ping', async ({ req, json, CORS, session }) => json(200, session ? { ...(await ping()), session: true } : { ok: true, name, session: false, ...(req?.headers?.origin === 'null' ? { fileIds } : {}) }, CORS)],
     ['GET /deck/events', ({ req, res, CORS }) => { channel.add(req, res, CORS); }],
   ]);
 

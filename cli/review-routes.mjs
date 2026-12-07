@@ -87,7 +87,7 @@ export const REVIEW_BODY_MAX = 1e5;
  * is ('no-trust' | 'write'); `out` is the terminal; `onSubmitted` is told
  * when a submit went through, for the exit line.
  */
-export function createReviewRoutes(deckPath, { inRepo = false, gitOn = false, mode = 'no-trust', out = process.stdout, onSubmitted = () => {}, onRecord = () => {}, mine = null } = {}) {
+export function createReviewRoutes(deckPath, { inRepo = false, gitOn = false, mode = 'no-trust', out = process.stdout, onSubmitted = () => {}, onRecord = () => {}, mine = null, gitQueue = null } = {}) {
   // Both may be functions: the one server changes mode mid-session, and what
   // the ping says and whether a comment commits follow the mode of the moment.
   const modeOf = typeof mode === 'function' ? mode : () => mode;
@@ -120,7 +120,9 @@ export function createReviewRoutes(deckPath, { inRepo = false, gitOn = false, mo
     // and this reviewer's local review branches, merged by id. `skipped`
     // travels rather than being swallowed: a reader showing fewer comments
     // than the file holds should be able to say so.
-    const { records, skipped } = reviewState(deckPath, commits() ? who : '');
+    const reviewer = commits() ? who : '';
+    const { records, skipped } = gitQueue && inRepo
+      ? await gitQueue.job('reviewState', deckPath, reviewer) : reviewState(deckPath, reviewer);
     if (!mine) return { ok: true, records, skipped };
     // …and what this reviewer already submitted, as the remote holds it
     // (REVIEW): merged by id behind the sidecar, so a comment that is in
@@ -218,12 +220,18 @@ export function createReviewRoutes(deckPath, { inRepo = false, gitOn = false, mo
     // in the room holding a capability — does the pushing, with the same
     // code the typed `comments submit` runs.
     try {
-      const { submitReview } = await import('./review-submit.mjs');
-      const lines = [];
-      const r = submitReview(deckPath, { out: { write: (t) => lines.push(t) } });
-      out.write(lines.join(''));   // the terminal is a log of what happened
+      let result;
+      let lines;
+      if (gitQueue) {
+        ({ result, lines } = await gitQueue.job('reviewSubmit', deckPath));
+      } else {
+        const { submitReview } = await import('./review-submit.mjs');
+        lines = [];
+        result = submitReview(deckPath, { out: { write: (line) => lines.push(line) } });
+      }
+      out.write(lines.join(''));
       onSubmitted();
-      return { ok: true, branch: r.branch, comments: r.comments, resubmit: r.resubmit };
+      return { ok: true, branch: result.branch, comments: result.comments, resubmit: result.resubmit };
     } catch (e) {
       // A refusal (no remote, nothing to send) arrives with its way forward
       // in the message — the browser toasts it verbatim.
@@ -238,7 +246,13 @@ export function createReviewRoutes(deckPath, { inRepo = false, gitOn = false, mo
     if (!matches(req, url)) return false;
     if (req.method === 'GET' && url.pathname === '/deck/review/comments') { json(res, 200, await list()); return true; }
     if (req.method === 'POST' && url.pathname === '/deck/review/comments') {
-      const r = post(body);
+      let r;
+      if (gitQueue && inRepo) {
+        const job = await gitQueue.job('reviewPost', deckPath, { inRepo, gitOn: commits(), mode: modeOf() }, body);
+        r = job.result;
+        if (job.record) onRecord(...job.record);
+        out.write(job.lines.join(''));
+      } else r = post(body);
       json(res, r.ok ? 200 : r.code, r.ok ? r : { ok: false, error: r.error });
       return true;
     }

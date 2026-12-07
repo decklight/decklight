@@ -31,6 +31,7 @@
 // both sides is a hoisted function declaration, and nothing is read until a
 // request arrives.
 
+import { badRequest } from './edit-errors.mjs';
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync, createWriteStream, linkSync, rmSync } from 'node:fs';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 
@@ -101,8 +102,8 @@ export function relativeSrc(s) {
  */
 export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deckPath, quiet = () => {}, broadcast = () => {} }) {
   function notesRoute({ body, json }) {
-    const { slide, text, from } = JSON.parse(body);
-    if (!Number.isInteger(slide) || slide < 1 || typeof text !== 'string') throw new Error('bad payload');
+    const { slide, text, from } = JSON.parse(body || '{}');
+    if (!Number.isInteger(slide) || slide < 1 || typeof text !== 'string') throw badRequest('bad payload');
     // `changed` says whether a byte was written: an edit that normalises to
     // the same notes writes nothing, so no reload follows — the page must
     // not sit waiting for one (#646)
@@ -126,8 +127,8 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   // Where a slide got what it says, written back (SLIDE_SOURCES). One
   // applyEdit, so `Z` takes the whole card back the way it takes a note.
   function sourcesRoute({ body, json }) {
-    const { slide, facts, links } = JSON.parse(body);
-    if (!Number.isInteger(slide) || slide < 1) throw new Error('bad payload');
+    const { slide, facts, links } = JSON.parse(body || '{}');
+    if (!Number.isInteger(slide) || slide < 1) throw badRequest('bad payload');
     const dropped = [];
     const inner = sourcesToAside({
       facts: Array.isArray(facts) ? facts : [],
@@ -144,16 +145,16 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
 
   function timingsRoute({ body, json }) {
     // every slide's rehearsed time in ONE edit — one undo entry, one commit
-    const { timings } = JSON.parse(body);
-    if (!Array.isArray(timings) || !timings.every((t) => Number.isInteger(t?.slide) && t.slide >= 1 && Number.isFinite(t?.seconds))) throw new Error('bad payload');
+    const { timings } = JSON.parse(body || '{}');
+    if (!Array.isArray(timings) || !timings.every((t) => Number.isInteger(t?.slide) && t.slide >= 1 && Number.isFinite(t?.seconds))) throw badRequest('bad payload');
     const changed = applyEdit((html) => timings.reduce((h, t) => setSlideTiming(h, t.slide, t.seconds), html));
     if (changed) console.log(`  rehearsal timings saved: ${timings.length} slides`);
     return json(200, { ok: true, changed, ...history.counts() });
   }
 
   function layoutRoute({ body, json }) {
-    const { slide, layout, quiet: inPlace, from } = JSON.parse(body);
-    if (!Number.isInteger(slide) || slide < 1 || typeof layout !== 'string') throw new Error('bad payload');
+    const { slide, layout, quiet: inPlace, from } = JSON.parse(body || '{}');
+    if (!Number.isInteger(slide) || slide < 1 || typeof layout !== 'string') throw badRequest('bad payload');
     const changed = applyEdit((html) => setSlideLayout(html, slide, layout));
     if (changed) {
       console.log(`  layout saved: slide ${slide} → ${layout}`);
@@ -202,7 +203,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    */
   function slideTemplateRoute({ body, json }) {
     const { slide, template, insert, layout } = JSON.parse(body || '{}');
-    if (!Number.isInteger(slide) || slide < 1 || !(template === null || typeof template === 'string')) throw new Error('bad payload');
+    if (!Number.isInteger(slide) || slide < 1 || !(template === null || typeof template === 'string')) throw badRequest('bad payload');
     if (layout !== undefined && (template !== null || insert || !LAYOUTS.includes(layout))) {
       return json(400, { ok: false, error: `a layout goes only with leaving a template (template: null), and is one of ${LAYOUTS.join(', ')}` });
     }
@@ -270,8 +271,8 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   }
 
   function hiddenRoute({ body, json }) {
-    const { slide, hidden } = JSON.parse(body);
-    if (!Number.isInteger(slide) || slide < 1 || typeof hidden !== 'boolean') throw new Error('bad payload');
+    const { slide, hidden } = JSON.parse(body || '{}');
+    if (!Number.isInteger(slide) || slide < 1 || typeof hidden !== 'boolean') throw badRequest('bad payload');
     const changed = applyEdit((html) => setSlideHidden(html, slide, hidden));
     if (changed) console.log(`  slide ${slide} ${hidden ? 'hidden' : 'shown again'}`);
     return json(200, { ok: true, changed, ...history.counts() });
@@ -282,11 +283,11 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   // read back through the one reader the deck and the video share, so the
   // file never holds a placement that reader would not understand.
   function faceRoute({ body, json }) {
-    const { slides, face, atBeat } = JSON.parse(body);
+    const { slides, face, atBeat } = JSON.parse(body || '{}');
     if (atBeat != null && (!Number.isSafeInteger(atBeat) || atBeat < 1 || typeof face !== 'string'
-      || face.includes(':'))) throw new Error('bad beat placement');
+      || face.includes(':'))) throw badRequest('bad beat placement');
     if (!Array.isArray(slides) || !slides.length || !slides.every((n) => Number.isInteger(n) && n >= 1)
-      || typeof face !== 'string' || (face && parseFaceLayout(face).bad.length)) throw new Error('bad payload');
+      || typeof face !== 'string' || (face && parseFaceLayout(face).bad.length)) throw badRequest('bad payload');
     const changed = applyEdit((html) => slides.reduce((h, n) => setSlideFace(h, n, face, atBeat), html));
     if (changed) console.log(`  face ${face || 'corner'} on slide${slides.length === 1 ? '' : 's'} ${slides.join(', ')}`);
     return json(200, { ok: true, changed, ...history.counts() });
@@ -370,7 +371,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
       const { parts, idx, r } = locateElement(readDeck(), slide, index);
       return json(200, { ok: true, html: parts[idx].slice(r.start, r.end) });
     } catch (e) {
-      return json(e.code === 'STALE' ? 409 : 404, { ok: false, error: oneline(e) });
+      return json(e.code === 'STALE' ? 409 : 404, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { code: e.code } : {}) });
     }
   }
 
@@ -388,7 +389,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
     try {
       changed = applyEdit(write);
     } catch (e) {
-      if (e.code === 'STALE' || e.code === 'REFUSED') return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true } : {}) });
+      if (e.code === 'STALE' || e.code === 'REFUSED') return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true, code: e.code } : {}) });
       return json(400, { ok: false, error: oneline(e) });
     }
     if (changed) console.log(`  ${items.length} elements ${said}: slide ${slide} #${items.map((it) => it.index).join(', #')}`);
@@ -409,16 +410,16 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   // inside a column, which the page takes off itself), the write is in place:
   // no reload there, and every other page is sent `content`.
   function elementRemoveRoute({ body, json }) {
-    const { slide, index, path = null, tag = null, quiet: inPlace = false, from = null, items = null, paths = null } = JSON.parse(body);
+    const { slide, index, path = null, tag = null, quiet: inPlace = false, from = null, items = null, paths = null } = JSON.parse(body || '{}');
     // several selected (`items: [{ index, tag? }]`): all of them, one edit, one undo
     if (items !== null) return batchRoute(json, slide, 'removed', (html) => removeSlideElements(html, slide, items), items, { inPlace, from });
-    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || (paths !== null && !Array.isArray(paths))) throw new Error('bad payload');
+    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || (paths !== null && !Array.isArray(paths))) throw badRequest('bad payload');
     let changed;
     try {
       // several shapes of one diagram (`paths: [{ path, tag }]`): all of them, one undo
       changed = applyEdit((html) => (paths ? removeNestedElements(html, slide, index, paths)
         : path ? removeNestedElement(html, slide, index, { path, tag }) : removeSlideElement(html, slide, index)));
-    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed) console.log(`  element removed: slide ${slide} #${index}${path ? ` › ${path.join('.')}` : ''}`);
     if (changed && inPlace === true) {
       quiet(readDeck());
@@ -441,9 +442,9 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   }
 
   function elementContentRoute({ body, json }) {
-    const { slide, index, html, quiet: inPlace = false, from = null } = JSON.parse(body);
+    const { slide, index, html, quiet: inPlace = false, from = null } = JSON.parse(body || '{}');
     if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || typeof html !== 'string') {
-      throw new Error('bad payload');
+      throw badRequest('bad payload');
     }
     // on a design-system slide an edit changes what an element says, never
     // the slot it fills (SPEC DESIGN_SYSTEMS)
@@ -489,7 +490,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
       changed = applyEdit((html) => { moved = moveSlideElement(html, slide, index, { to, path, tag }); return moved.html; });
     } catch (e) {
       if (e.code !== 'STALE' && e.code !== 'REFUSED') throw e;
-      return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true } : {}) });
+      return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true, code: e.code } : {}) });
     }
     if (changed) console.log(`  element moved: slide ${slide} #${index}${path?.length ? ` › ${path.join('.')}` : ''} → ${to}`);
     if (changed && inPlace === true) {
@@ -539,7 +540,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
       });
     } catch (e) {
       if (e.code !== 'STALE' && e.code !== 'REFUSED') throw e;
-      return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true } : {}) });
+      return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true, code: e.code } : {}) });
     }
     if (changed) console.log(`  diagram ${op === 'group' ? `${paths.length} nodes grouped` : op === 'mark' ? 'group marked' : 'group taken apart'}: slide ${slide} #${index}`);
     if (changed && inPlace === true) {
@@ -566,7 +567,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
       });
     } catch (e) {
       if (e.code !== 'STALE' && e.code !== 'REFUSED') throw e;
-      return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true } : {}) });
+      return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true, code: e.code } : {}) });
     }
     if (changed) console.log(`  diagram order: slide ${slide} #${index} › ${path.join('.')} → ${to}${orders.length ? ` (${orders.length} steps frozen)` : ''}`);
     if (changed && inPlace === true) {
@@ -600,7 +601,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
     try {
       applyEdit((html) => { done = duplicateSlideElement(html, slide, index, { path, tag }); return done.html; });
     } catch (e) {
-      if (e.code === 'STALE' || e.code === 'REFUSED') return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true } : {}) });
+      if (e.code === 'STALE' || e.code === 'REFUSED') return json(409, { ok: false, error: oneline(e), ...(e.code === 'STALE' ? { stale: true, code: e.code } : {}) });
       if (/^no slide \d|no element at index/.test(e.message)) return json(404, { ok: false, error: oneline(e) });
       return json(400, { ok: false, error: oneline(e) });
     }
@@ -613,15 +614,15 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   }
 
   function elementEffectRoute({ body, json }) {
-    const { slide, index, effect, path = [], tag = null } = JSON.parse(body);
+    const { slide, index, effect, path = [], tag = null } = JSON.parse(body || '{}');
     if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0
         || (effect !== null && typeof effect !== 'string') || (tag !== null && typeof tag !== 'string')) {
-      throw new Error('bad payload');
+      throw badRequest('bad payload');
     }
     let changed;
     try {
       changed = applyEdit((html) => setSlideElementBuild(html, slide, index, effect, { path, tag }));
-    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed) console.log(`  element effect saved: slide ${slide} #${index}${path.length ? ` › ${path.join('.')}` : ''} → ${effect ?? '(removed)'}`);
     return json(200, { ok: true, changed, ...history.counts() });
   }
@@ -634,12 +635,12 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    * quiet here and every other page is told, and reloads.
    */
   function elementBuildRoute({ body, json }) {
-    const { slide, index, path = [], tag = null, effect, stay, self, animate, drawStops, drawSpeed, travelMs, arrive, repeat, quiet: inPlace, from } = JSON.parse(body);
-    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || (tag !== null && typeof tag !== 'string')) throw new Error('bad payload');
+    const { slide, index, path = [], tag = null, effect, stay, self, animate, drawStops, drawSpeed, travelMs, arrive, repeat, quiet: inPlace, from } = JSON.parse(body || '{}');
+    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || (tag !== null && typeof tag !== 'string')) throw badRequest('bad payload');
     let changed;
     try {
       changed = applyEdit((html) => setElementBuildAttrs(html, slide, index, { path, tag, effect, stay, self, animate, drawStops, drawSpeed, travelMs, arrive, repeat }));
-    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed && inPlace === true) {
       quiet(readDeck());
       broadcast('builds', { slide, index, from: typeof from === 'string' ? from.slice(0, 64) : null });
@@ -662,13 +663,13 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    * place, every other page is told, and reloads.
    */
   function slideBuildsRoute({ body, json }) {
-    const { slide, groups, quiet: inPlace, from } = JSON.parse(body);
-    if (!Number.isInteger(slide) || slide < 1) throw new Error('bad payload');
+    const { slide, groups, quiet: inPlace, from } = JSON.parse(body || '{}');
+    if (!Number.isInteger(slide) || slide < 1) throw badRequest('bad payload');
     let orders = [];
     let changed;
     try {
       changed = applyEdit((html) => { const done = setSlideBuildOrder(html, slide, groups); orders = done.orders; return done.html; });
-    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed && inPlace === true) {
       quiet(readDeck());
       broadcast('builds', { slide, from: typeof from === 'string' ? from.slice(0, 64) : null });
@@ -689,18 +690,18 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    * page as the file has it, since a drawn stroke is the engine's to rebuild.
    */
   function elementStyleRoute({ body, json }) {
-    const { slide, index, edits = [], concept = null, quiet: inPlace, from, echo = false, items = null } = JSON.parse(body);
+    const { slide, index, edits = [], concept = null, quiet: inPlace, from, echo = false, items = null } = JSON.parse(body || '{}');
     // several selected (`items: [{ index, edits }]`, Paste style or a pick on all of them): one edit, one undo
     if (items !== null) {
       if (!Array.isArray(items) || !items.length || items.length > 64 || items.some((it) => !Number.isInteger(it?.index) || it.index < 0 || !Array.isArray(it.edits) || !it.edits.length)) {
-        throw new Error('bad items');
+        throw badRequest('bad items');
       }
       return batchRoute(json, slide, 'restyled', (html) => items.reduce((out, it) => setElementStyles(out, slide, it.index, it.edits), html), items,
         { inPlace, from, event: 'styles' });
     }
-    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0) throw new Error('bad payload');
-    if (concept !== null && (typeof concept !== 'object' || !(concept.value === null || typeof concept.value === 'string'))) throw new Error('bad payload');
-    if (!concept && (!Array.isArray(edits) || !edits.length)) throw new Error('bad edits');
+    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0) throw badRequest('bad payload');
+    if (concept !== null && (typeof concept !== 'object' || !(concept.value === null || typeof concept.value === 'string'))) throw badRequest('bad payload');
+    if (!concept && (!Array.isArray(edits) || !edits.length)) throw badRequest('bad edits');
     let changed; let nodes = null;
     try {
       changed = applyEdit((html) => {
@@ -710,7 +711,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
         if (echo === true) nodes = editedNodes(out, slide, index, edits);
         return out;
       });
-    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     // Asked for IN PLACE (the inspector's Colors and Type tabs), the write is
     // quiet: the page that picked already shows it, and a reload would close
     // the panel it was picked in. Every other page is told, and reloads.
@@ -733,12 +734,12 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    * (a label that wraps), the `<text>` is written as those lines.
    */
   function elementTextRoute({ body, json }) {
-    const { slide, index, path = [], tag = null, was, text, lines = null, quiet: inPlace = false, from = null } = JSON.parse(body);
-    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0) throw new Error('bad payload');
+    const { slide, index, path = [], tag = null, was, text, lines = null, quiet: inPlace = false, from = null } = JSON.parse(body || '{}');
+    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0) throw badRequest('bad payload');
     let changed;
     // `lines`: a label that wraps, as the page broke it (setElementLines); `text`: one line's words
     try { changed = applyEdit((html) => (lines ? setElementLines(html, slide, index, { path, tag: tag ?? 'text', was, lines }) : setElementText(html, slide, index, { path, tag, was, text }))); }
-    catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed) console.log(`  diagram label saved: slide ${slide} #${index} → ${JSON.stringify(lines ?? text).slice(0, 60)}`);
     if (changed && inPlace === true) {
       quiet(readDeck());
@@ -758,7 +759,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
     if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || !Array.isArray(path)) return json(400, { ok: false, error: 'bad payload' });
     let changed;
     try { changed = applyEdit((html) => setDiagramCanvas(html, slide, index, { path, tag, viewBox, width, height })); }
-    catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed) console.log(`  diagram canvas: slide ${slide} #${index} → ${['x', 'y', 'w', 'h'].map((k) => viewBox?.[k]).join(' ')}${width ? ` · ${width} wide` : ''}`);
     if (changed && inPlace === true) {
       quiet(readDeck());
@@ -779,10 +780,10 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    */
   function elementGeometryRoute({ body, json }) {
     const { slide, index, edits, quiet: inPlace = false, from = null } = JSON.parse(body || '{}');
-    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0) throw new Error('bad payload');
+    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0) throw badRequest('bad payload');
     let changed;
     try { changed = applyEdit((html) => setElementGeometry(html, slide, index, edits)); }
-    catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed) console.log(`  diagram moved: slide ${slide} #${index} → ${edits.map((e) => `${e.attr} ${e.value}`).join(', ').slice(0, 120)}`);
     if (changed && inPlace === true) {
       quiet(readDeck());
@@ -803,7 +804,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    */
   function elementShapeRoute({ body, json }) {
     const { slide, index, path, tag = null, op, kind = null, at = null, by = null, paths = null, quiet: inPlace = false, from = null } = JSON.parse(body || '{}');
-    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || !['add', 'duplicate'].includes(op) || (paths !== null && !Array.isArray(paths))) throw new Error('bad payload');
+    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || !['add', 'duplicate'].includes(op) || (paths !== null && !Array.isArray(paths))) throw badRequest('bad payload');
     let out = null;
     let changed;
     try {
@@ -813,7 +814,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
           : paths ? duplicateDiagramNodes(html, slide, index, paths, { by }) : duplicateDiagramNode(html, slide, index, { path, tag, by });
         return out.html;
       });
-    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed) console.log(`  diagram ${op === 'add' ? `${kind} added` : paths ? `${paths.length} nodes duplicated` : 'node duplicated'}: slide ${slide} #${index}`);
     if (changed && inPlace === true) {
       quiet(readDeck());
@@ -836,7 +837,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   function elementConnectorRoute({ body, json }) {
     const req = JSON.parse(body || '{}');
     const { slide, index, op, quiet: inPlace = false, from = null } = req;
-    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || !CONNECTOR_OPS.includes(op)) throw new Error('bad payload');
+    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || !CONNECTOR_OPS.includes(op)) throw badRequest('bad payload');
     let out = null;
     let changed;
     try {
@@ -844,7 +845,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
         out = editConnector(html, slide, index, req);
         return out.html;
       });
-    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed) console.log(`  connector ${op}: slide ${slide} #${index} › ${out.wire.path.join('.')}`);
     if (changed && inPlace === true) {
       quiet(readDeck());
@@ -860,11 +861,11 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    * recolours on the reload this write brings.
    */
   function elementConceptRoute({ body, json }) {
-    const { slide, index, path = [], tag = null, concept } = JSON.parse(body);
-    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || !(concept === null || typeof concept === 'string')) throw new Error('bad payload');
+    const { slide, index, path = [], tag = null, concept } = JSON.parse(body || '{}');
+    if (!Number.isInteger(slide) || slide < 1 || !Number.isInteger(index) || index < 0 || !(concept === null || typeof concept === 'string')) throw badRequest('bad payload');
     let changed;
     try { changed = applyEdit((html) => setElementAttr(html, slide, index, { path, tag, name: 'data-concept', value: concept })); }
-    catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed) console.log(`  element concept saved: slide ${slide} #${index} → ${concept ?? '(detached)'}`);
     return json(200, { ok: true, changed, ...history.counts() });
   }
@@ -883,13 +884,13 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
     const { items, concept, quiet: inPlace = false, from = null } = JSON.parse(body || '{}');
     if (!Array.isArray(items) || !items.length || items.length > 500 || !(concept === null || typeof concept === 'string')
         || items.some((t) => !t || !Number.isInteger(t.slide) || t.slide < 1 || !Number.isInteger(t.index) || t.index < 0)) {
-      throw new Error('bad payload');
+      throw badRequest('bad payload');
     }
     let changed;
     try {
       changed = applyEdit((html) => items.reduce((out, t) => setElementAttr(out, t.slide, t.index,
         { path: t.path ?? [], tag: t.tag ?? null, name: 'data-concept', value: concept }), html));
-    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, error: oneline(e) }); }
+    } catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: oneline(e) }); }
     if (changed) {
       const slides = [...new Set(items.map((t) => t.slide))].sort((a, b) => a - b);
       console.log(`  element concepts saved: ${items.length} shape${items.length === 1 ? '' : 's'} on slide${slides.length === 1 ? '' : 's'} ${slides.join(', ')} → ${concept ?? '(detached)'}`);
@@ -910,7 +911,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    */
   function conceptsRoute({ body, json }) {
     const { concepts, quiet: inPlace, from } = JSON.parse(body || '{}');
-    if (!concepts || typeof concepts !== 'object' || Array.isArray(concepts)) throw new Error('bad payload');
+    if (!concepts || typeof concepts !== 'object' || Array.isArray(concepts)) throw badRequest('bad payload');
     let unwritable = false;
     const changed = applyEdit((html) => { const next = setDeckConcepts(html, concepts); if (next === null) unwritable = true; return next ?? html; });
     if (unwritable) return json(409, { ok: false, error: 'the deck carries its configuration in a way this server cannot write — a configuration block, or a Decklight.init call that is data' });
@@ -1429,7 +1430,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   // is a 400, a slide or element the file does not have a 404, and a path
   // that lands on something else the 409 every element route answers.
   const refusal = (e, json) => {
-    if (e.code === 'STALE') return json(409, { ok: false, error: oneline(e) });
+    if (e.code === 'STALE') return json(409, { ok: false, code: e.code, error: oneline(e) });
     if (/^no slide \d|no element at index/.test(e.message)) return json(404, { ok: false, error: oneline(e) });
     return json(400, { ok: false, error: oneline(e) });
   };
@@ -1588,8 +1589,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
   function findRoute({ url, json }) {
     const q = url.searchParams;
     const opts = findOpts({ notes: q.get('notes') === '1', code: q.get('code') === '1', caseSensitive: q.get('case') === '1', wholeWord: q.get('word') === '1' });
-    let matches;
-    try { matches = findInDeck(readDeck(), q.get('q') ?? '', opts); } catch (e) { return json(400, { ok: false, error: oneline(e) }); }
+    const matches = findInDeck(readDeck(), q.get('q') ?? '', opts);
     return json(200, { ok: true, count: matches.length, matches: matches.slice(0, 500).map(({ id, slide, notes, before, text, after }) => ({ id, slide, notes, before, text, after })) });
   }
   function replaceRoute({ body, json }) {
@@ -1599,21 +1599,19 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
     if (typeof b.find !== 'string' || typeof b.replace !== 'string' || !Number.isInteger(b.expect)) return json(400, { ok: false, error: 'bad payload' });
     let count = 0;
     let drift = null;
-    try {
-      const changed = applyEdit((html) => {
-        const found = findInDeck(html, b.find, opts);
-        const want = only ? found.filter((m) => only.includes(m.id)) : found;
-        if (found.length !== b.expect || (only && want.length !== only.length)) { drift = found.length; return html; }
-        const out = replaceInDeck(html, { find: b.find, replace: b.replace, opts, only });
-        count = out.count;
-        return out.html;
-      });
-      if (drift !== null) {
-        return json(409, { ok: false, error: `the deck has changed since the search: it now has ${drift} match${drift === 1 ? '' : 'es'}, not ${b.expect}. Search again.`, count: drift });
-      }
-      if (changed) console.log(`  replaced ${count}× ${JSON.stringify(b.find).slice(0, 60)} → ${JSON.stringify(b.replace).slice(0, 60)}`);
-      return json(200, { ok: true, changed, count, ...history.counts() });
-    } catch (e) { return json(400, { ok: false, error: oneline(e) }); }
+    const changed = applyEdit((html) => {
+      const found = findInDeck(html, b.find, opts);
+      const want = only ? found.filter((m) => only.includes(m.id)) : found;
+      if (found.length !== b.expect || (only && want.length !== only.length)) { drift = found.length; return html; }
+      const out = replaceInDeck(html, { find: b.find, replace: b.replace, opts, only });
+      count = out.count;
+      return out.html;
+    });
+    if (drift !== null) {
+      return json(409, { ok: false, error: `the deck has changed since the search: it now has ${drift} match${drift === 1 ? '' : 'es'}, not ${b.expect}. Search again.`, count: drift });
+    }
+    if (changed) console.log(`  replaced ${count}× ${JSON.stringify(b.find).slice(0, 60)} → ${JSON.stringify(b.replace).slice(0, 60)}`);
+    return json(200, { ok: true, changed, count, ...history.counts() });
   }
 
   routes.set('POST /deck/edit/slide/notes', notesRoute);
