@@ -20,7 +20,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { NOTES_ASIDE, decodeNoteEntities, readNotes, sectionCloseIndex, deckLang } from '../tools/deck-html.mjs';
+import { NOTES_ASIDE, decodeNoteEntities, readNotes, sectionCloseIndex, deckLang, deckSections, splitOpenTag } from '../tools/deck-html.mjs';
 import { CLICK_MARK, hasWords } from '../tools/sentences.mjs';
 import { textRuns } from './rewrite.mjs';
 import { deckTitle, setDeckTitle, withConfigKeys } from './runtime-link.mjs';
@@ -91,10 +91,9 @@ function chartRefs(obj) {
  */
 export function slideParts(body) {
   const src = String(body ?? '');
-  const open = src.indexOf('>');
+  const from = src.length - splitOpenTag(src).rest.length;
   const closeAt = sectionCloseIndex(src);
   const to = closeAt < 0 ? src.length : closeAt;
-  const from = open + 1;
   const inner = src.slice(from, to);
   const units = [];
   const edits = [];
@@ -216,7 +215,20 @@ export function slideShape(body) {
 }
 
 /** The bodies of a deck's sections, cut so they can be written back: `[preamble, '<section', body, …]`. */
-export const deckParts = (html) => String(html ?? '').split(/(<section\b)/);
+export function deckParts(html) {
+  const src = String(html ?? '');
+  let at = 0;
+  const parts = [];
+  for (const { start } of deckSections(src).slides) {
+    const bodyStart = start + '<section'.length;
+    // Keep trailing framing in the same piece as older translation records:
+    // slideShape hashes it, while slideParts only edits within the section.
+    parts.push(src.slice(at, start), src.slice(start, bodyStart));
+    at = bodyStart;
+  }
+  parts.push(src.slice(at));
+  return parts;
+}
 const bodiesOf = (parts) => parts.filter((_, i) => i >= 2 && i % 2 === 0);
 
 /** Every slide's units, and the deck's own (its title). Pure. */

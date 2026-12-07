@@ -13,36 +13,13 @@
 // and anything outside the chapter is left out. Nothing is re-voiced: the
 // clips are the same bytes under the number the bundle will ask for.
 
-/** Locate the .decklight container and its content bounds (div-depth aware —
- *  sections contain nested divs, so a lazy regex would close too early). */
-export function containerBounds(html) {
-  const openM = html.match(/<div\b[^>]*class=["'][^"']*\bdecklight\b[^"']*["'][^>]*>/i);
-  if (!openM) return null;
-  const contentStart = openM.index + openM[0].length;
-  const re = /<div\b[^>]*>|<\/div>/gi;
-  re.lastIndex = contentStart;
-  let depth = 1, m;
-  while ((m = re.exec(html))) {
-    depth += m[0][1] === '/' ? -1 : 1;
-    if (depth === 0) {
-      return { start: openM.index, contentStart, contentEnd: m.index, end: m.index + m[0].length };
-    }
-  }
-  return null;
-}
+import { deckSections } from '../tools/deck-html.mjs';
 
-/** The top-level `<section>`s inside `[contentStart, contentEnd)`, depth-aware. */
-function sectionSpans(html, contentStart, contentEnd) {
-  const spans = [];
-  const re = /<section\b[^>]*>|<\/section\s*>/gi;
-  re.lastIndex = contentStart;
-  let depth = 0, open = -1, m;
-  while ((m = re.exec(html)) && m.index < contentEnd) {
-    if (m[0][1] === '/') {
-      if (depth > 0 && --depth === 0) spans.push({ start: open, end: m.index + m[0].length, tag: html.slice(open, html.indexOf('>', open) + 1) });
-    } else if (depth++ === 0) open = m.index;
-  }
-  return spans;
+/** Source bounds of the deck's stage for chapter extraction and merging. */
+export function containerBounds(html) {
+  const { stage } = deckSections(html);
+  if (!stage || stage.end === stage.outerEnd) return null;
+  return { start: stage.start, contentStart: stage.openEnd, contentEnd: stage.end, end: stage.outerEnd };
 }
 
 const unescapeAttr = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -52,8 +29,9 @@ const unescapeAttr = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").rep
  * is how many slides come before the chapter and `count` how many it holds.
  * Slides before the first marker belong to no chapter.
  */
-export function deckModules(html, bounds) {
-  const spans = sectionSpans(html, bounds.contentStart, bounds.contentEnd);
+export function deckModules(html) {
+  const spans = deckSections(html).slides.filter(({ end, outerEnd }) => end < outerEnd)
+    .map(({ start, openEnd, outerEnd: end }) => ({ start, end, tag: html.slice(start, openEnd) }));
   const out = [];
   spans.forEach((s, i) => {
     const m = s.tag.match(/\bdata-module\s*=\s*(?:"([^"]*)"|'([^']*)')/i);

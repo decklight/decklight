@@ -22,37 +22,16 @@
  */
 
 import { slideOpsOf, slideRenumberOf } from './commit-split.mjs';
-import { indexOfCI, sectionChildRanges, splitOpenTag, readAttrs } from '../tools/deck-html.mjs';
+import { deckSections, indexOfCI, sectionChildRanges, splitOpenTag, readAttrs } from '../tools/deck-html.mjs';
 
 /** Past this many bytes of new slide markup, a patch is a reload: one message is no place for megabytes of data URIs. */
 export const PATCH_MAX_BYTES = 1_000_000;
 
-/**
- * The deck's top-level `<section>`s, its slides, as `{ start, end }` offsets
- * into `html` (end past `</section>`). Script, style and comment bodies are
- * blanked first, offsets kept, so a runtime inlined in the page or a slide that
- * SHOWS markup does not open or close a slide; a section inside a section is
- * part of its slide, as the runtime counts them. Pure.
- */
+/** The complete slides, with source offsets for a live editor patch. */
 export function topSections(html) {
-  const src = String(html ?? '');
-  const blanked = src.replace(
-    /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi,
-    (m) => ' '.repeat(m.length),
-  );
-  const out = [];
-  let depth = 0;
-  let open = -1;
-  for (const m of blanked.matchAll(/<section\b|<\/section\s*>/gi)) {
-    if (m[0][1] !== '/') {
-      if (depth === 0) open = m.index;
-      depth += 1;
-    } else if (depth > 0) {
-      depth -= 1;
-      if (depth === 0) out.push({ start: open, end: m.index + m[0].length });
-    }
-  }
-  return out;
+  return deckSections(String(html ?? '')).slides
+    .filter(({ end, outerEnd }) => end < outerEnd)
+    .map(({ start, outerEnd: end }) => ({ start, end }));
 }
 
 /** The deck cut into its slides' markup and everything around them (`frame`, each slide a marker). */

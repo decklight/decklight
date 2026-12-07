@@ -1,6 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { decodeHtmlEntities, TEXT_ENTITIES } from '../tools/html-entities.mjs';
 /**
  * The slide-text writing tools (SPEC PRESENTING_WRITING): the words ON the
  * slide, rewritten by the locally installed agent and reviewed before they
@@ -30,17 +31,7 @@ import { sectionBodies, sectionCloseIndex, isHiddenSection, locateSlide, cleanNo
 const SKIP = /<!--[\s\S]*?-->|<(script|style|pre|code|svg|aside|textarea|kbd|samp)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
 const TAG = /<[^>]+>/g;
 
-const decode = (s) => String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|#39|apos|nbsp);/gi, (m, b) => {
-  const low = b.toLowerCase();
-  if (low === 'amp') return '&';
-  if (low === 'lt') return '<';
-  if (low === 'gt') return '>';
-  if (low === 'quot') return '"';
-  if (low === '#39' || low === 'apos') return "'";
-  if (low === 'nbsp') return ' ';
-  const code = low.startsWith('#x') ? parseInt(low.slice(2), 16) : parseInt(low.slice(1), 10);
-  return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-});
+const decode = (s) => decodeHtmlEntities(s, { named: TEXT_ENTITIES });
 const encode = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /**

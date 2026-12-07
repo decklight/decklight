@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { decodeHtmlEntities, URL_ENTITIES } from '../tools/html-entities.mjs';
+import { htmlTokens } from '../tools/html-tokens.mjs';
 /**
  * The ingredients label — what a deck will execute, itemised.
  *
@@ -244,19 +246,10 @@ const FRAME_SOURCE = { iframe: 'src', frame: 'src', embed: 'src', object: 'data'
  * the spelling for.
  */
 function resolvedValue(value) {
-  const cp = (n) => (n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '');
-  const named = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', colon: ':', semi: ';', tab: '\t', newline: '\n' };
-  return value
-    .replace(/&#x([0-9a-f]+);?/gi, (_, h) => cp(parseInt(h, 16)))
-    .replace(/&#(\d+);?/g, (_, d) => cp(Number(d)))
-    .replace(/&([a-z]+);/gi, (_, n) => named[n.toLowerCase()] ?? `&${n};`)
+  return decodeHtmlEntities(value, { named: URL_ENTITIES, optionalNumericSemicolon: true, invalid: '' })
     .replace(/[\u0000-\u0020]/g, '')
     .toLowerCase();
 }
-
-/** Blank a block's inner text, length- and line-preserving, like maskComments. */
-const blankInner = (html, re) =>
-  html.replace(re, (_, open, inner, close) => open + inner.replace(/[^\n]/g, ' ') + close);
 
 /**
  * Executable ATTRIBUTES — what no `<script>` scan can see.
@@ -287,53 +280,19 @@ const blankInner = (html, re) =>
  * here: an inventory, never a verdict.
  */
 export function executableAttributes(html) {
-  // Comments first (the same mask scripts() applies), then script and style
-  // text, so the tag walk below only ever reads markup. Every mask preserves
-  // length and line breaks, so offsets found here index the original file.
-  let masked = html.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
-  masked = blankInner(masked, /(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi);
-  masked = blankInner(masked, /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi);
-
   const found = [];
-  const open = /<([a-zA-Z][^\s/>]*)/g;
-  let m;
-  while ((m = open.exec(masked))) {
-    // Walk to the tag's own `>` — quote-aware, because an attribute value may
-    // legitimately contain one (`data-chart` JSON does).
-    let i = m.index + m[0].length;
-    while (i < masked.length && masked[i] !== '>') {
-      const c = masked[i];
-      if (c === '"' || c === "'") {
-        i = masked.indexOf(c, i + 1);
-        if (i === -1) { i = masked.length; break; }
-      }
-      i++;
-    }
-    const attrsStart = m.index + m[0].length;
-    // Sequential, so a value is consumed by its own attribute's match and its
-    // contents are never re-read as attribute names — `alt="use onclick= here"`
-    // is one attribute, not two.
-    const attrRe = /([^\s"'<>/=]+)(\s*=\s*("([^"]*)"|'([^']*)'|[^\s>]*))?/g;
-    const attrsText = masked.slice(attrsStart, Math.min(i, masked.length));
-    let a;
-    while ((a = attrRe.exec(attrsText))) {
-      const name = a[1];
-      const value = a[4] ?? a[5] ?? a[3] ?? '';
-      const what =
-        /^on[a-z]+$/i.test(name) && a[2] !== undefined ? 'handler'
+  for (const token of htmlTokens(html)) {
+    if (token.type !== 'start') continue;
+    const tag = token.name;
+    for (const { name, nameStart: start, end, value } of token.attrs) {
+      const kind =
+        /^on[a-z]+$/.test(name) && value !== null ? 'handler'
           : URL_ATTRS.test(name) && /^(javascript:|data:text\/html)/.test(resolvedValue(value)) ? 'executable URL'
-            : /^srcdoc$/i.test(name) && value.trim() ? 'inline document'
-              : FRAME_SOURCE[m[1].toLowerCase()] === name.toLowerCase() && value.trim() && !/^https:/.test(resolvedValue(value)) ? 'frame'
+            : name === 'srcdoc' && value?.trim() ? 'inline document'
+              : FRAME_SOURCE[tag] === name && value?.trim() && !/^https:/.test(resolvedValue(value)) ? 'frame'
                 : null;
-      if (!what) continue;
-      const start = attrsStart + a.index;
-      const end = start + a[0].length;
-      found.push({
-        kind: what, tag: m[1].toLowerCase(), attr: name.toLowerCase(),
-        line: lineAt(html, start), start, end, snippet: snippet(html.slice(start, end)),
-      });
+      if (kind) found.push({ kind, tag, attr: name, line: lineAt(html, start), start, end, snippet: snippet(html.slice(start, end)) });
     }
-    open.lastIndex = i + 1;
   }
   return found;
 }

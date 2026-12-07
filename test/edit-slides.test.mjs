@@ -22,6 +22,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { registerSlideRoutes } from '../cli/edit-slides.mjs';
 import { createHistory, setSlideNotes, setSlideSources, notesTextToAside } from '../cli/edit.mjs';
+import { sectionBodies, sectionInner, slideHeading } from '../tools/deck-html.mjs';
 import { tmp } from './helpers.mjs';
 // a request under /deck/ carries the session token, as the deck's own page does
 import { sessionFetch as fetch } from './helpers.mjs';
@@ -1075,4 +1076,22 @@ test('GET /deck/edit/casts lists the recordings beside the deck, nearest first, 
   assert.equal(sent.code, 200);
   assert.deepEqual(sent.body.casts.map((c) => c.path), ['intro.cast', 'casts/demo.cast.json', 'casts/deep/b.cast.json']);
   assert.equal(sent.body.casts[0].bytes, 2);
+});
+
+test('deleting a visible slide keeps parked slides and renumbers only visible recordings', async (t) => {
+  const parked = '<!-- <section><h2>Parked</h2><aside class="notes">Keep me</aside></section> -->';
+  const deck = THREE.replace('    <section data-layout', '    ' + parked + '\n    <section data-layout');
+  const { routes, readDeck, dir } = harness(t, deck);
+  const voices = path.join(dir, 'voiceover');
+  mkdirSync(voices);
+  for (const [file, text] of [['slide-01.wav', 'alpha'], ['slide-02.wav', 'beta'], ['slide-03.wav', 'gamma']]) {
+    writeFileSync(path.join(voices, file), text);
+  }
+  const r = await call(routes, 'POST /deck/edit/slide', { body: { op: 'delete', slide: 2 } });
+  assert.deepEqual([r.body.slide, r.body.total], [2, 2]);
+  assert.deepEqual(sectionBodies(readDeck()).map((body, i) => slideHeading(sectionInner(body), i)), ['Alpha', 'Gamma']);
+  assert.ok(readDeck().includes(parked));
+  assert.equal(readFileSync(path.join(voices, 'slide-01.wav'), 'utf8'), 'alpha');
+  assert.equal(readFileSync(path.join(voices, 'slide-02.wav'), 'utf8'), 'gamma');
+  assert.equal(existsSync(path.join(voices, 'slide-03.wav')), false);
 });

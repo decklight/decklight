@@ -1,6 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { deckSections } from './deck-html.mjs';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -13,11 +14,14 @@ export function videoDigest(value) {
 // The slide's own markup is fingerprinted separately.
 export function videoMarkup(html) {
   const slides = [];
-  const shared = html.replace(/<section\b[\s\S]*?<\/section\s*>/gi, (slide) => {
-    slides.push(slide);
-    return '<section></section>';
-  });
-  return { shared, slides };
+  let shared = '';
+  let at = 0;
+  for (const { start, outerEnd } of deckSections(html).slides) {
+    slides.push(html.slice(start, outerEnd));
+    shared += html.slice(at, start) + '<section></section>';
+    at = outerEnd;
+  }
+  return { shared: shared + html.slice(at), slides };
 }
 
 export function videoCache({ out, origin, deckUrl, signal }) {

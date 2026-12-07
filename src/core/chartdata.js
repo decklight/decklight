@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { decodeHtmlEntities } from '../../tools/html-entities.mjs';
+import { htmlTokens } from '../../tools/html-tokens.mjs';
 /**
  * A chart's numbers as a grid (the inspector's Data tab, SPEC CHARTS and
  * PRESENTING_EDITING): read from the chart's own JSON, edited a cell at a
@@ -1000,31 +1002,14 @@ export function setLegend(json, legend) {
 // the chart, in its element's source
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-const ATTR = /\s+([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gy;
-
-/** An open tag's attributes, with where each sits in `tag`: `[{ name, start, end, value, vStart, vEnd, quote }]`. */
+/** Attribute ranges are relative to the opening tag and include leading space. */
 function attrsOf(tag) {
-  const out = [];
-  const name = /^<[^\s/>]+/.exec(tag)[0];
-  ATTR.lastIndex = name.length;
-  let m;
-  while ((m = ATTR.exec(tag))) {
-    const quote = m[2] != null ? '"' : m[3] != null ? "'" : m[4] != null ? '' : null;
-    const raw = m[2] ?? m[3] ?? m[4] ?? null;
-    const vEnd = quote === null ? m.index + m[0].length : m.index + m[0].length - (quote ? 1 : 0);
-    out.push({ name: m[1].toLowerCase(), start: m.index, end: m.index + m[0].length, value: raw == null ? '' : decodeEntities(raw),
-      vStart: raw == null ? null : vEnd - raw.length, vEnd: raw == null ? null : vEnd, quote });
-  }
-  return out;
+  const open = htmlTokens(tag)[0];
+  return (open?.attrs ?? []).map(({ name, start, end, value, vStart, vEnd, quote }) => ({
+    name, start, end, value: decodeHtmlEntities(value), vStart, vEnd, quote: value === null ? null : quote,
+  }));
 }
 
-function decodeEntities(s) {
-  return s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|#39);/gi, (all, e) => {
-    const k = e.toLowerCase();
-    if (k[0] === '#') return String.fromCodePoint(k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10));
-    return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[k] ?? all;
-  });
-}
 const escAttr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
 /**
@@ -1033,28 +1018,14 @@ const escAttr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
  * chart's JSON may say `"<b>"` and it is no tag).
  */
 function tagsOf(html) {
-  const out = [];
-  let i = 0;
-  while ((i = html.indexOf('<', i)) !== -1) {
-    if (html.startsWith('<!--', i)) { const e = html.indexOf('-->', i + 4); i = e < 0 ? html.length : e + 3; continue; }
-    const m = /^<(\/?)([a-zA-Z][\w:-]*)/.exec(html.slice(i, i + 64));
-    if (!m) { i++; continue; }
-    let j = i + m[0].length, q = null;
-    for (; j < html.length; j++) {
-      const c = html[j];
-      if (q) { if (c === q) q = null; } else if (c === '"' || c === "'") q = c; else if (c === '>') break;
-    }
-    const tag = { start: i, end: Math.min(j + 1, html.length), name: m[2].toLowerCase(), close: m[1] === '/' };
-    tag.selfClosing = !tag.close && /\/\s*>$/.test(html.slice(tag.start, tag.end));
-    out.push(tag);
-    i = tag.end;
-    if (!tag.close && (tag.name === 'script' || tag.name === 'style')) {
-      const e = html.toLowerCase().indexOf(`</${tag.name}`, i);
-      tag.contentEnd = e < 0 ? html.length : e;
-      i = tag.contentEnd;
+  const tags = [];
+  for (const token of htmlTokens(html)) {
+    if (token.type === 'rawtext') tags.at(-1).contentEnd = token.end;
+    else if (token.type === 'start' || token.type === 'end') {
+      tags.push({ ...token, close: token.type === 'end' });
     }
   }
-  return out;
+  return tags;
 }
 
 /**

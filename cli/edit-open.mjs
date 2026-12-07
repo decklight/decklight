@@ -43,12 +43,10 @@ export function lineColumn(text, offset) {
  * throws; a path it does not have, or a tag that is not the page's, is STALE.
  */
 export function sourcePosition(html, { slide, index = null, path = null, tag = null }) {
-  const { parts, idx } = locateSlide(html, slide);
-  // parts: [preamble, '<section', body1, '<section', body2, …]
-  const sectionAt = parts.slice(0, idx - 1).join('').length;
+  const { start: sectionAt } = locateSlide(html, slide);
   if (index === null) return { offset: sectionAt, ...lineColumn(html, sectionAt) };
   const { seg, r } = locateElement(html, slide, index);
-  const bodyAt = sectionAt + parts[idx - 1].length;
+  const bodyAt = sectionAt + '<section'.length;
   const el = seg.slice(r.start, r.end);
   const at = nodeAt(el, path ? checkPath(path) : [], { slide, index, tag });
   const offset = bodyAt + r.start + at.start;

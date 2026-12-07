@@ -7,6 +7,7 @@
 // being separate functions: the lint an agent runs after every edit is checked
 // here in milliseconds, and only the Chrome invocation itself is left to the
 // render harnesses.
+import { locateElement, nodeAt } from '../cli/edit-address.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -693,4 +694,19 @@ test('a chart is read as the runtime reads it: what it refuses is an error, what
   assert.match(found[1].message, /invalid JSON/);
   assert.deepEqual(found[0].at, { path: [1], tag: 'div' }, 'the chart is named, for Fix it');
   assert.match(found.slice(2).map((f) => f.message).join('\n'), /band's "low" has 1 value for 3 labels[^]*"dashFrom": 7 names no label[^]*"now": "Q9" names no label/);
+});
+
+test('parked slides are reported and checker addresses match implied list closes', () => {
+  const html = '<div class="decklight"><!-- <section>Parked</section> -->'
+    + '<section><ul><li class="build">Short<li class="build" data-figure>Words that are too long for a figure</ul></section></div>';
+  const findings = staticFindings(html);
+  assert.match(findings.find((item) => item.rule === 'parked-slide').message, /not shown, not numbered/);
+  const target = findings.find((item) => item.rule === 'figure-long');
+  assert.equal(target.slide, 1);
+  assert.deepEqual(target.at, { path: [0, 1], tag: 'li' });
+  const [index, ...path] = target.at.path;
+  const { seg, r } = locateElement(html, target.slide, index);
+  const el = seg.slice(r.start, r.end);
+  const hit = nodeAt(el, path, { slide: target.slide, index, tag: target.at.tag });
+  assert.equal(el.slice(hit.start, hit.end), '<li class="build" data-figure>Words that are too long for a figure');
 });

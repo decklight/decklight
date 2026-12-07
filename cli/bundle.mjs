@@ -57,7 +57,7 @@ import { faceKeyParams } from '../tools/face-key.mjs';
 import { readManifest } from '../tools/deck-family.mjs';
 import { isMain } from '../tools/args.mjs';
 import { AUDIO_CHOICES, CODECS, estimateAudio, inlineAudio, narrationAudio, sizeLabel } from './bundle-audio.mjs';
-import { injectBeforeBodyEnd } from '../tools/deck-html.mjs';
+import { deckSections, injectBeforeBodyEnd } from '../tools/deck-html.mjs';
 import { containerBounds, deckModules, pickModule, renumber, sliceManifest, sliceModule, slug } from './bundle-module.mjs';
 
 const fail = makeFail('bundle');
@@ -121,8 +121,12 @@ function mergeDecks(jobs, baseDir, notices) {
   const baseBounds = containerBounds(base);
   if (!baseBounds) fail(`no .decklight container in ${jobs[0].path}`);
 
-  const markSections = (inner, title) =>
-    inner.replace(/<section\b/, `<section data-module="${escapeHtml(title)}"`);
+  const markSections = (inner, title) => {
+    const first = deckSections(inner).slides[0];
+    if (!first) return inner;
+    const at = first.start + '<section'.length;
+    return inner.slice(0, at) + ' data-module="' + escapeHtml(title) + '"' + inner.slice(at);
+  };
 
   const castScriptRe = /<script\b[^>]*type=["']application\/json["'][^>]*id=["']([^"']+)["'][^>]*>[\s\S]*?<\/script>/gi;
 
@@ -455,7 +459,7 @@ if (jobs) {
   if (moduleWant != null) {
     const bounds = containerBounds(html);
     if (!bounds) fail(`no .decklight container in ${firstPath}`);
-    const { modules, spans } = deckModules(html, bounds);
+    const { modules, spans } = deckModules(html);
     try { chapter = pickModule(modules, moduleWant); } catch (e) { fail(e.message); }
     html = sliceModule(html, bounds, spans, chapter);
     html = html.replace(/<title>([^<]*)<\/title>/i, (t, was) =>
