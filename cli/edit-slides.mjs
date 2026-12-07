@@ -57,7 +57,7 @@ import { setDeckConcepts } from './runtime-link.mjs';
 // are string surgery on a deck's sections, which is what tools/deck-html.mjs
 // is, and nothing about them wants the server.
 import {
-  sectionBodies, insertBlankSlide, duplicateSlide, deleteSlide, swapSlides, insertSectionsAfter, slideRange,
+  sectionBodies, sectionCloseIndex, insertBlankSlide, duplicateSlide, deleteSlide, swapSlides, insertSectionsAfter, slideRange,
 } from '../tools/deck-html.mjs';
 // A slide op moves the deck's recordings with their slides (#916): Node-only
 // file moves, which is what tools/ is for.
@@ -1070,7 +1070,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
       broadcast('content', { from: typeof from === 'string' ? from.slice(0, 64) : null, slide: show });
       if (op === 'new' || op === 'paste') {
         const b = sectionBodies(now)[slide] ?? '';
-        const end = b.lastIndexOf('</section>');
+        const end = sectionCloseIndex(b);
         if (end >= 0) section = `<section${b.slice(0, end + '</section>'.length)}`;
       }
     }

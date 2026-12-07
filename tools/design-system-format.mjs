@@ -1,6 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { decodeHtmlEntities } from './html-entities.mjs';
 // The design-system package format, and the rules it is held to (SPEC
 // DESIGN_SYSTEMS). A design system is what a company publishes once so every
 // deck built on it inherits tokens beyond the theme contract, background art,
@@ -458,10 +459,9 @@ const FORBIDDEN_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed', 
 const REF_ATTRS = new Set(['src', 'srcset', 'href', 'xlink:href', 'poster', 'action', 'formaction', 'data', 'background']);
 
 /** Numeric and the common named entities decoded, controls and whitespace stripped — what a browser sees in a URL. */
-const urlSeen = (v) => String(v).replace(/&#x([0-9a-f]+);?/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-  .replace(/&#(\d+);?/g, (_, d) => String.fromCodePoint(Number(d)))
-  .replace(/&colon;/gi, ':').replace(/&tab;|&newline;/gi, '')
-  .replace(/[\u0000- ]/g, '');
+const urlSeen = (v) => decodeHtmlEntities(v, {
+  named: { colon: ':', tab: '', newline: '' }, optionalNumericSemicolon: true,
+}).replace(/[\u0000- ]/g, '');
 
 const ATTR_RE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 function attrsOf(src) {

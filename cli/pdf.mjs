@@ -25,7 +25,7 @@ import { chromeBin, chromeArgs } from '../tools/chrome.mjs';
 import { argReader, isMain } from '../tools/args.mjs';
 import { renderThemeParams } from '../tools/render-theme.mjs';
 import { runAsync, CODEC_MS } from '../tools/exec.mjs';
-import { sectionBodies, isHiddenSection } from '../tools/deck-html.mjs';
+import { deckSections, sectionBodies, isHiddenSection } from '../tools/deck-html.mjs';
 import { INVISIBLE_ADVICE, invisibleSaidOf } from '../tools/invisible-in-print.mjs';
 
 export { INVISIBLE_ADVICE };
@@ -117,13 +117,17 @@ export function pdfPageCount(buf) {
  * so position IS the slide number. The attribute must sit in the section TAG:
  * a deck that merely talks about data-overflow in a code sample stays clean.
  */
+function slideOpeningTags(html) {
+  return deckSections(html).slides.map(({ start, openEnd }) => html.slice(start, openEnd));
+}
+
 function flaggedSlides(html, attr) {
   const out = [];
   const has = new RegExp(`\\b${attr}\\b`);
   let n = 0;
-  for (const m of html.matchAll(/<section\b[^>]*>/g)) {
+  for (const tag of slideOpeningTags(html)) {
     n += 1;
-    if (has.test(m[0])) out.push(n);
+    if (has.test(tag)) out.push(n);
   }
   return out;
 }
@@ -148,9 +152,9 @@ export function clipSaid(tag) {
 export function overflowReport(html) {
   const out = [];
   let n = 0;
-  for (const m of html.matchAll(/<section\b[^>]*>/g)) {
+  for (const tag of slideOpeningTags(html)) {
     n += 1;
-    if (/\bdata-overflow\b/.test(m[0])) out.push({ n, said: clipSaid(m[0]) });
+    if (/\bdata-overflow\b/.test(tag)) out.push({ n, said: clipSaid(tag) });
   }
   return out;
 }
@@ -174,9 +178,9 @@ export function invisibleSaid(tag) {
 export function invisibleReport(html) {
   const out = [];
   let n = 0;
-  for (const m of html.matchAll(/<section\b[^>]*>/g)) {
+  for (const tag of slideOpeningTags(html)) {
     n += 1;
-    const said = invisibleSaid(m[0]);
+    const said = invisibleSaid(tag);
     if (said) out.push({ n, said });
   }
   return out;

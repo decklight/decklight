@@ -1,6 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { decodeHtmlEntities, TEXT_ENTITIES } from '../tools/html-entities.mjs';
 // Where a write-mode edit lands in the deck FILE, and how one attribute or
 // one node is changed there (PRESENTING_EDITING). Every element transform in
 // cli/edit.mjs addresses its target the same way, so the way lives here once:
@@ -17,7 +18,8 @@
 // stands, or one node's text spliced, so the author's bytes and indentation
 // around it survive.
 
-import { locateSlide, sectionChildRanges, elementChildRanges, splitOpenTag } from '../tools/deck-html.mjs';
+import { parseHtmlTree } from '../tools/html-tokens.mjs';
+import { locateSlide, sectionChildRanges, splitOpenTag } from '../tools/deck-html.mjs';
 import { escapeHtml } from '../tools/escape.mjs';
 
 /** The page and the file disagree about what is where: a 409, not a bad request. */
@@ -39,8 +41,6 @@ export function locateElement(html, slide, index) {
   return { parts, idx, seg, r };
 }
 
-const tagAt = (s) => /^<([a-zA-Z][\w:-]*)/.exec(s)?.[1]?.toLowerCase() ?? null;
-
 /**
  * The node at `path` below `el` (a slide element's source): its offsets in
  * `el`, its tag, and the nodes on the way down (`el` first, its parent last),
@@ -50,20 +50,19 @@ const tagAt = (s) => /^<([a-zA-Z][\w:-]*)/.exec(s)?.[1]?.toLowerCase() ?? null;
  */
 export function nodeAt(el, path, { slide, index, tag = null }) {
   checkPath(path);
-  let start = 0; let end = el.length;
+  let node = parseHtmlTree(el).children[0];
   const chain = [];
   for (const n of path) {
-    chain.push({ start, end, tag: tagAt(el.slice(start, end)) });
-    const kid = elementChildRanges(el.slice(start, end))[n];
-    if (!kid) throw stale(`slide ${slide} #${index}: the file has no element at ${path.join('.')} — the engine drew this one, or the deck changed; reload and try again`);
-    end = start + kid.end; start += kid.start;
+    if (node) chain.push({ start: node.start, end: node.outerEnd, tag: node.tag });
+    node = node?.children[n];
+    if (!node) throw stale(`slide ${slide} #${index}: the file has no element at ${path.join('.')} — the engine drew this one, or the deck changed; reload and try again`);
   }
-  const found = tagAt(el.slice(start, end));
+  const found = node?.tag ?? null;
   if (tag && found !== String(tag).toLowerCase()) {
     throw stale(`slide ${slide} #${index}: the page found <${tag}> at ${path.join('.') || 'the element'}, the file has <${found}> — reload and try again`);
   }
   const svgAt = chain.map((c) => c.tag).lastIndexOf('svg');
-  return { start, end, found, chain, parent: chain.at(-1) ?? null, svg: svgAt < 0 ? null : chain[svgAt], inSvg: svgAt >= 0 };
+  return { start: node?.start ?? 0, end: node?.outerEnd ?? el.length, found, chain, parent: chain.at(-1) ?? null, svg: svgAt < 0 ? null : chain[svgAt], inSvg: svgAt >= 0 };
 }
 
 /**
@@ -103,11 +102,8 @@ export function openElement(html, slide, index) {
 // ── one attribute on an open tag ───────────────────────────────────────────
 
 /** The text a run of markup reads as: the entities a label or an attribute is likely to carry, decoded. */
-export const decodeText = (s) => String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (m, e) => {
-  const k = e.toLowerCase();
-  if (k[0] === '#') return String.fromCodePoint(k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10));
-  return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }[k];
-});
+const LABEL_ENTITIES = { ...TEXT_ENTITIES, nbsp: ' ' };
+export const decodeText = (s) => decodeHtmlEntities(s, { named: LABEL_ENTITIES });
 
 /** The attributes of an open tag's text (`<rect x="1" …`, no `>`), each with where it stands, so one can be changed in place. */
 export function attrList(attrs) {

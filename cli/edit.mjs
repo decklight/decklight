@@ -126,7 +126,7 @@ import { semverCompare } from '../tools/semver.mjs';
 // "agent". (`decklight <deck>` builds this argv itself and was never affected.)
 const VALUE_FLAGS = ['--port', '--commit-every', '--agent', '--agent-model', '--agent-ask-model', '--git-mode', '--tts-port', '--lipsync-port',
   '--host', '--root', '--branch', '--into', '--upstream-every'];
-import { NOTES_ASIDE, locateSlide, sectionChildRanges, elementChildRanges, splitOpenTag, carriedChild, readAttrs } from '../tools/deck-html.mjs';
+import { NOTES_ASIDE, locateSlide, sectionCloseIndex, sectionChildRanges, elementChildRanges, splitOpenTag, carriedChild, readAttrs } from '../tools/deck-html.mjs';
 import { splitColumns, insertBlock } from '../tools/starters.mjs';
 import { sanitizePasted } from './paste.mjs';
 import { attributeEntry } from '../tools/vocabulary.mjs';
@@ -227,6 +227,11 @@ export function notesTextToAside(text) {
   return ps.join('\n        ');
 }
 
+function insertSlideAside(seg, aside) {
+  const at = sectionCloseIndex(seg);
+  return at < 0 ? seg : seg.slice(0, at) + '  ' + aside + '\n    ' + seg.slice(at);
+}
+
 /** Replace (or insert) slide N's <aside class="notes"> in the deck html. */
 export function setSlideNotes(html, slide, asideInner) {
   const { parts, idx } = locateSlide(html, slide);
@@ -237,7 +242,7 @@ export function setSlideNotes(html, slide, asideInner) {
     // replacement would read `$1`, `$&`, `` $` `` and `$'` in it as patterns —
     // "$1M" spliced the slide's whole old notes in where it was typed (#646)
     ? seg.replace(NOTES_ASIDE, () => aside)
-    : seg.replace(/<\/section>/, () => `  ${aside}\n    </section>`);
+    : insertSlideAside(seg, aside);
   return parts.join('');
 }
 
@@ -285,7 +290,7 @@ export function setSlideSources(html, slide, asideInner) {
   const aside = `<aside class="sources">\n        ${asideInner}\n      </aside>`;
   parts[idx] = existing.test(seg)
     ? seg.replace(existing, () => `\n      ${aside}`)   // the author's text: never a replacement pattern (#646)
-    : seg.replace(/<\/section>/, () => `  ${aside}\n    </section>`);
+    : insertSlideAside(seg, aside);
   return parts.join('');
 }
 

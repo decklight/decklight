@@ -33,7 +33,7 @@
  */
 
 import { executableAttributes, classifyScripts } from './audit.mjs';
-import { htmlTokens } from '../tools/deck-html.mjs';
+import { htmlTokens } from '../tools/html-tokens.mjs';
 
 /**
  * The elements a paste never keeps, each with how the page says it was left

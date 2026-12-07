@@ -2,6 +2,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { parseHtmlTree as parseTree } from '../tools/html-tokens.mjs';
 /**
  * decklight check — one headless lint of one deck, with one exit code.
  *
@@ -42,7 +43,7 @@ import { computeGroups, orderItem } from '../tools/build-groups.mjs';
 import { findChrome, chromeArgs } from '../tools/chrome.mjs';
 import { runAsync, CODEC_MS } from '../tools/exec.mjs';
 import {
-  NOTES_ASIDE, cleanNotes, readNotes, indexOfCI, readAttrs, sectionBodies, sectionCloseIndex,
+  NOTES_ASIDE, cleanNotes, readNotes, readAttrs, deckSections, sectionBodies, sectionCloseIndex,
   sectionInner, slideHeading, splitOpenTag,
 } from '../tools/deck-html.mjs';
 import { CLICK_MARK } from '../tools/sentences.mjs';
@@ -149,77 +150,8 @@ export function foldRepeats(findings) {
   return out;
 }
 
-// ── a deck as a tree, just enough of one ─────────────────────────────────────
-// Both static halves need the same two things — which element carries which
-// attribute, and how many ELEMENT CHILDREN it has — and neither is answerable
-// with a flat regex sweep. tools/deck-html.mjs walks elements for its own
-// slide-splicing (`sectionChildRanges`), but only ever at one level of one
-// section; this is the same shape generalised, and it stays here because that
-// is the file's job and the runtime never needs it.
-
-const VOID_ELEMENTS = new Set([
-  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
-  'link', 'meta', 'param', 'source', 'track', 'wbr',
-]);
-/** Bodies that are not markup: a chart's JSON spec is not a tag soup. */
-const OPAQUE_ELEMENTS = new Set(['script', 'style']);
-/**
- * Tags HTML lets an author leave open, and what a new one closes. Decks are
- * hand-written, and `<li>a<li>b` is legal HTML that a naive stack would read
- * as one li nested in another — which would then report one build step where
- * the browser will show two, i.e. a warning about a deck that is correct.
- */
-const IMPLIED_CLOSE = {
-  li: ['li'], dt: ['dt', 'dd'], dd: ['dt', 'dd'], p: ['p'], option: ['option'],
-  tr: ['tr'], td: ['td', 'th'], th: ['td', 'th'],
-  thead: ['thead', 'tbody', 'tfoot'], tbody: ['thead', 'tbody', 'tfoot'], tfoot: ['thead', 'tbody', 'tfoot'],
-};
-
-const TAG = /<!--[\s\S]*?-->|<(\/)?([a-zA-Z][\w:.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
-
-/**
- * `html` as a tree of `{ tag, attrs, start, end, children }`, best-effort:
- * `end` is where the node's content stops (its close tag, or the end of the
- * document for one never closed), so its text is `html.slice(start, end)`.
- *
- * Best-effort is the contract: this reads a file somebody is mid-edit on, so a
- * stray `</div>` is ignored rather than thrown on, and an unclosed tag simply
- * ends with the document. A lint that crashes on the deck it was asked about
- * is worse than one that reports a little less.
- */
-export function parseTree(html) {
-  const root = { tag: '#root', attrs: '', start: 0, children: [] };
-  const stack = [root];
-  const re = new RegExp(TAG.source, 'g');
-  let m;
-  while ((m = re.exec(html))) {
-    if (m[0].startsWith('<!--')) continue;
-    const [, closing, rawName, rawAttrs] = m;
-    const tag = rawName.toLowerCase();
-    if (closing) {
-      const at = stack.findLastIndex((n) => n.tag === tag);
-      if (at > 0) {   // a close with no open is somebody's typo, not a nesting level
-        for (const open of stack.slice(at)) open.end = m.index;
-        stack.length = at;
-      }
-      continue;
-    }
-    const selfClosed = /\/\s*$/.test(rawAttrs);
-    const node = { tag, attrs: rawAttrs.replace(/\/\s*$/, ''), start: m.index, end: html.length, children: [] };
-    for (const implied of IMPLIED_CLOSE[tag] ?? []) {
-      if (stack.at(-1).tag === implied) stack.pop();
-    }
-    stack.at(-1).children.push(node);
-    if (selfClosed || VOID_ELEMENTS.has(tag)) { node.end = re.lastIndex; continue; }
-    if (OPAQUE_ELEMENTS.has(tag)) {
-      const close = indexOfCI(html, `</${tag}`, re.lastIndex);
-      re.lastIndex = node.end = close === -1 ? html.length : close;
-      continue;
-    }
-    stack.push(node);
-  }
-  return root;
-}
+export { parseTree };
+const OPAQUE_ELEMENTS = new Set(['script', 'style', 'template']);
 
 /** Every node under `root`, itself excluded, in document order. */
 function* descendants(root) {
@@ -229,28 +161,15 @@ function* descendants(root) {
   }
 }
 
-/**
- * Each slide's byte range in the file, so a finding found at an offset can be
- * given a slide number.
- *
- * The end matters as much as the start: `sectionBodies` cuts at the NEXT
- * `<section`, so the last slide's piece carries the whole tail of the document
- * — `</div>`, the inlined runtime, `</body>`. Bounding each range at the
- * section's own `</section>` (deck-html's `sectionCloseIndex`, which knows
- * about `</section>` shown inside a code block) is what keeps a `<script src>`
- * in the page's tail from being reported as a fault of the last slide.
- */
+/** Each slide's source range, used to attach findings to the visible slide. */
 export function sectionRanges(html) {
-  const bodies = sectionBodies(html);
-  const opens = [...String(html).matchAll(/<section\b/g)].map((m) => m.index);
-  return bodies.map((body, i) => {
-    const start = opens[i];
-    const close = sectionCloseIndex(body);
-    const end = close === -1
-      ? (opens[i + 1] ?? html.length)
-      : start + '<section'.length + close + '</section>'.length;
-    return { slide: i + 1, start, end, body };
-  });
+  return rangesFromSections(html, deckSections(html).slides);
+}
+
+function rangesFromSections(html, sections) {
+  return sections.map(({ start, outerEnd: end }, i) => ({
+    slide: i + 1, start, end, body: html.slice(start + '<section'.length, end),
+  }));
 }
 
 /** The 1-based slide an offset falls in, or null for the head and the tail. */
@@ -701,7 +620,12 @@ function diagramBuilds(svg) {
 export function staticFindings(html, { dir = '.', exists = existsSync, designSystems = deckDesignSystems, stylesheets = linkedStylesheets, deck = '<deck.html>' } = {}) {
   const src = String(html ?? '');
   const out = [];
-  const ranges = sectionRanges(src);
+  const { slides, parked } = deckSections(src);
+  const ranges = rangesFromSections(src, slides);
+  for (const { start } of parked) {
+    const line = src.slice(0, start).split('\n').length;
+    out.push(finding('warn', 'parked-slide', null, 'head', 'parked slide: not shown, not numbered (line ' + line + ')'));
+  }
   // Design systems (SPEC DESIGN_SYSTEMS): resolved only when the deck names
   // one — a deck without any attempts nothing — and one this machine cannot
   // read is said once, its slides' layouts and slots skipped, not guessed.
@@ -1092,8 +1016,7 @@ const sortFindings = (findings) => findings
 export function renderFindings(domHtml, { slides = 0 } = {}) {
   const dom = String(domHtml ?? '');
   const out = [];
-  const tags = [...dom.matchAll(/<section\b[^>]*>/g)];
-  const bodies = sectionBodies(dom);
+  const tags = deckSections(dom).slides;
 
   if (slides && tags.length !== slides) {
     out.push(finding('error', 'not-rendered', null, 'head',
@@ -1119,8 +1042,8 @@ export function renderFindings(domHtml, { slides = 0 } = {}) {
 
   tags.forEach((m, i) => {
     const slide = i + 1;    // print never re-orders: position IS the slide number
-    const head = slideHeading(sectionInner(bodies[i] ?? ''), i);
-    const attrs = readAttrs(m[0].slice('<section'.length).replace(/>$/, ''));
+    const head = slideHeading(dom.slice(m.openEnd, m.end), i);
+    const attrs = readAttrs(m.attrs);
     if (attrs['data-face-warning']) out.push(finding('warn', 'face-cover', slide, head,
       attrs['data-face-warning'].replace(/&quot;/g, '"').replace(/&amp;/g, '&')));
     if ('data-overflow' in attrs) {
@@ -1146,7 +1069,7 @@ export function renderFindings(domHtml, { slides = 0 } = {}) {
     // content the print render does not show, once builds are complete and the
     // deck's own animations finished (src/core/print-visibility.js, #1184): a
     // hole in the PDF. A warning, not an error: the runtime cannot read intent.
-    const invisible = invisibleSaid(m[0]);
+    const invisible = invisibleSaid(dom.slice(m.start, m.openEnd));
     if (invisible) {
       out.push(finding('warn', 'invisible-in-print', slide, head, invisibleMessage(invisible)));
     }

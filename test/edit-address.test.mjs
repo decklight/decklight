@@ -7,6 +7,9 @@
 // where it stands, one node taken out with its line.
 
 import { test } from 'node:test';
+import { decodeHtmlEntities, URL_ENTITIES } from '../tools/html-entities.mjs';
+import { decodeEntities } from '../tools/ooxml.mjs';
+import { decodeText } from '../cli/edit-address.mjs';
 import assert from 'node:assert/strict';
 import {
   checkPath, locateElement, nodeAt, openElement, attrOf, withAttr, withStyle, withStyleProp, withoutNodes,
@@ -114,4 +117,13 @@ test('a node out: with its line when it stood alone on one, inline otherwise', (
   const circle = [text.indexOf('<circle'), text.indexOf('<circle') + 9];
   assert.equal(withoutNodes(text, [rect]), '<g>\n  <line/><circle/>\n</g>');
   assert.equal(withoutNodes(text, [circle, rect]), '<g>\n  <line/>\n</g>', 'several at once, in any order');
+});
+
+test('HTML labels and Office imports preserve invalid numeric entities without throwing', () => {
+  const unknown = '&#x110000; &#1114112; &#0; &#xD800; &unknown;';
+  for (const decode of [decodeText, decodeEntities]) {
+    assert.equal(decode(unknown), unknown);
+    assert.equal(decode('&amp;lt; &#x1F642;'), '&lt; 🙂');
+  }
+  assert.equal(decodeHtmlEntities('a&#0;b', { named: URL_ENTITIES, invalid: '' }), 'ab');
 });

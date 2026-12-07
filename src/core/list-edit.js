@@ -20,7 +20,8 @@
  */
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-const OPAQUE = new Set(['script', 'style', 'textarea', 'title']);
+import { parseHtmlTree } from '../../tools/html-tokens.mjs';
+
 /** What may not sit in a list item's words: a block, which a split or a join cannot honestly cut. */
 const BLOCK = new Set(['address', 'article', 'aside', 'blockquote', 'details', 'dialog', 'div', 'dl', 'fieldset', 'figure',
   'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul',
@@ -37,69 +38,33 @@ const mkText = (raw) => ({ t: 'text', raw });
 const isEl = (n, tag) => n?.t === 'el' && (tag === undefined || (typeof tag === 'string' ? n.tag === tag : tag.has(n.tag)));
 const isWs = (n) => n?.t === 'text' && /^[ \t\n\r\f]*$/.test(n.raw);
 
-function tagEnd(s, at) {
-  let q = null;
-  for (let j = at + 1; j < s.length; j++) {
-    const c = s[j];
-    if (q) { if (c === q) q = null; } else if (c === '"' || c === "'") q = c; else if (c === '>') return j;
-  }
-  return s.length - 1;
-}
-
 /**
- * `html` as a list of nodes. Forgiving where markup is (a stray close tag is
- * text, an unclosed element ends at the end), exact where it is not: every
- * byte read lands in exactly one node, so `serialize(parseMarkup(s)) === s`.
+ * Retain gaps, comments and original tag spelling so untouched markup
+ * serializes byte for byte, including omitted end tags.
  */
 export function parseMarkup(html) {
-  const s = String(html ?? '');
-  let i = 0;
-  // `above`: the tags still open above, so a close tag for one of them ends
-  // everything inside it (`<li>` never closed before `</ul>`)
-  function readKids(closeTag, above = []) {
+  const src = String(html ?? '');
+  // List edits preserve the authored nesting, even for an unfinished item.
+  const tree = parseHtmlTree(src, { fragment: true, impliedCloses: false });
+  function readKids(node, start, end) {
+    const ordered = [...node.children, ...node.comments].sort((a, b) => a.start - b.start);
     const kids = [];
-    let text = '';
-    const flush = () => { if (text) { kids.push(mkText(text)); text = ''; } };
-    while (i < s.length) {
-      if (s[i] !== '<') { text += s[i++]; continue; }
-      if (s.startsWith('<!--', i)) {
-        flush();
-        const e = s.indexOf('-->', i + 4);
-        const end = e < 0 ? s.length : e + 3;
-        kids.push({ t: 'comment', raw: s.slice(i, end) });
-        i = end;
-        continue;
+    let at = start;
+    for (const child of ordered) {
+      if (at < child.start) kids.push(mkText(src.slice(at, child.start)));
+      if (child.type === 'comment') {
+        kids.push({ t: 'comment', raw: src.slice(child.start, child.end) });
+        at = child.end;
+      } else {
+        const { tag, start, openEnd, end, outerEnd } = child;
+        kids.push(mkEl(tag, src.slice(start, openEnd), src.slice(end, outerEnd), readKids(child, openEnd, end)));
+        at = outerEnd;
       }
-      if (s[i + 1] === '/') {
-        const m = /^<\/([a-zA-Z][\w:-]*)\s*>/.exec(s.slice(i));
-        if (m && closeTag && m[1].toLowerCase() === closeTag) { flush(); i += m[0].length; return { kids, close: m[0] }; }
-        if (m && above.includes(m[1].toLowerCase())) { flush(); return { kids, close: '' }; }
-        text += s[i++];
-        continue;
-      }
-      const m = /^<([a-zA-Z][\w:-]*)/.exec(s.slice(i));
-      if (!m) { text += s[i++]; continue; }
-      flush();
-      const tag = m[1].toLowerCase();
-      const end = tagEnd(s, i);
-      const open = s.slice(i, end + 1);
-      i = end + 1;
-      if (VOID.has(tag) || open.endsWith('/>')) { kids.push(mkEl(tag, open, '')); continue; }
-      if (OPAQUE.has(tag)) {
-        const at = s.toLowerCase().indexOf(`</${tag}`, i);
-        const stop = at < 0 ? s.length : at;
-        const close = at < 0 ? '' : s.slice(at, tagEnd(s, at) + 1);
-        kids.push(mkEl(tag, open, close, stop > i ? [mkText(s.slice(i, stop))] : []));
-        i = stop + close.length;
-        continue;
-      }
-      const inner = readKids(tag, closeTag ? [...above, closeTag] : above);
-      kids.push(mkEl(tag, open, inner.close ?? '', inner.kids));
     }
-    flush();
-    return { kids, close: null };
+    if (at < end) kids.push(mkText(src.slice(at, end)));
+    return kids;
   }
-  return readKids(null).kids;
+  return readKids(tree, 0, src.length);
 }
 
 /** The nodes back as markup: exactly the bytes read, for whatever an edit did not touch. */

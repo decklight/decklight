@@ -1,6 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { decodeHtmlEntities } from './html-entities.mjs';
 // A small XML reader, for reading Office parts and nothing else.
 //
 // Regex would do for a flat scrape, and does not do here: a table cell holds
@@ -17,14 +18,7 @@ const NAME = /[A-Za-z_][\w.:-]*/y;
 
 /** `&amp;` and friends — the five predefined entities, plus numeric refs. */
 export function decodeEntities(s) {
-  return String(s).replace(/&(#x?[0-9a-fA-F]+|amp|lt|gt|quot|apos);/g, (m, body) => {
-    if (body[0] === '#') {
-      const code = body[1] === 'x' || body[1] === 'X'
-        ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-    }
-    return { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }[body] ?? m;
-  });
+  return decodeHtmlEntities(s, { caseSensitive: true });
 }
 
 function readAttrs(src, i, end) {

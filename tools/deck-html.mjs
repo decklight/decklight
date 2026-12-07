@@ -1,15 +1,14 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-// A deck is a flat list of top-level <section>s — they never nest — so a split
-// on the open tag is exact. Five call sites across cli/ and tools/ each
-// re-derived that shape; this is the one place that knows it, so the slide
-// count video sees and the slide count voiceover's manifest is keyed on can
-// never drift apart. Lives under tools/ because tools/shot.mjs is a consumer
-// and the dependency only ever flows cli/ → tools/.
+// The editor, checks, video, and voiceover share the stage’s slide addresses.
 
+import { parseHtmlTree } from './html-tokens.mjs';
+import { decodeHtmlEntities, TEXT_ENTITIES } from './html-entities.mjs';
 import { escapeHtml } from './escape.mjs';
 import { PAUSE_MARK, CLICK_MARK, hasWords, notesMarks } from './sentences.mjs';
+
+export { htmlTokens, RAW_TEXT_ELEMENTS } from './html-tokens.mjs';
 
 /**
  * A section's `<aside class="notes">`. Capture group [1] is the inner HTML (what
@@ -17,11 +16,6 @@ import { PAUSE_MARK, CLICK_MARK, hasWords, notesMarks } from './sentences.mjs';
  */
 export const NOTES_ASIDE = /<aside class="notes">([\s\S]*?)<\/aside>/;
 
-/**
- * Read-only: each slide's `<section>` body, in order (the open tag is dropped).
- * What video and voiceover walk to count slides and pull notes — they MUST see
- * the same list, which is exactly why they share this.
- */
 /**
  * The deck's language: `<html lang>`, as written (`fr`, `pt-BR`), or null.
  * It is what the voice is asked to speak (SPEC PRESENTING_VOICE) and what
@@ -32,7 +26,38 @@ export const deckLang = (html) => {
   return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim() || null;
 };
 
-export const sectionBodies = (html) => html.split(/<section\b/).slice(1);
+const SECTION = '<section';
+const hasClass = (node, name) => readAttrs(node.attrs).class?.split(/\s+/).includes(name);
+
+function* outsideTemplates(root) {
+  const pending = [...root.children].reverse();
+  while (pending.length) {
+    const node = pending.pop();
+    yield node;
+    if (node.tag !== 'template' && node.tag !== 'section') {
+      for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i]);
+    }
+  }
+}
+
+/** Find the same direct stage children as the browser. Also accept source fragments. */
+export function deckSections(html) {
+  const tree = parseHtmlTree(html);
+  const candidates = [...outsideTemplates(tree)];
+  const deck = candidates.find((node) => hasClass(node, 'decklight'));
+  const stage = deck?.children.find((node) => hasClass(node, 'decklight-stage')) ?? deck;
+  const slides = (stage?.children ?? candidates).filter((node) => node.tag === 'section');
+  return {
+    slides,
+    stage,
+    parked: (stage?.comments ?? tree.comments).filter(({ start, end }) =>
+      /<section\b/i.test(html.slice(start, end))),
+  };
+}
+
+/** Read-only bodies, in the same order used for editing and narration. */
+export const sectionBodies = (html) => deckSections(html).slides
+  .map(({ start, outerEnd }) => html.slice(start + SECTION.length, outerEnd));
 
 /**
  * Is a `sectionBodies` entry a hidden slide? `data-hidden` on the open tag
@@ -44,21 +69,13 @@ export const sectionBodies = (html) => html.split(/<section\b/).slice(1);
 export const isHiddenSection = (body) => /^[^>]*\sdata-hidden(?=[\s=>\/])/.test(body);
 
 /**
- * A section body from `sectionBodies`, reduced to what is actually inside the
- * section.
- *
- * `sectionBodies` splits on `<section` and keeps everything after it, so each
- * piece begins with the REST OF THE OPEN TAG (` class="x">`) and ends with the
- * closing tag and whatever follows. A DOM reader never sees either. Anything
- * comparing the two — the review fingerprint does — has to drop them, or the
- * file side hashes a stray `>` that the browser side cannot produce.
+ * A section body begins with the rest of the open tag. Return its contents,
+ * excluding that tag and the section's own closing tag.
  */
 export const sectionInner = (body) => {
-  const s = String(body ?? '');
-  const open = s.indexOf('>');
-  const inner = open === -1 ? s : s.slice(open + 1);
-  const close = lastIndexOfCI(inner, '</section>');
-  return close === -1 ? inner : inner.slice(0, close);
+  const src = String(body ?? '');
+  const open = firstSection(src);
+  return open ? src.slice(open.openEnd - SECTION.length, open.end - SECTION.length) : '';
 };
 
 /**
@@ -210,7 +227,7 @@ export const markBrackets = (s) => String(s ?? '')
 // these are the ones an author (or an agent writing HTML) reaches for, and one
 // not listed is left as written rather than guessed at.
 const NAMED = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
+  ...TEXT_ENTITIES,
   mdash: '—', ndash: '–', hellip: '…', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
   laquo: '«', raquo: '»', lang: '⟨', rang: '⟩', larr: '←', rarr: '→', uarr: '↑',
   darr: '↓', harr: '↔', crarr: '↵', times: '×', middot: '·', bull: '•', deg: '°',
@@ -222,11 +239,7 @@ const NAMED = {
  * the named set above, in ONE pass — so `&amp;lt;` is `&lt;`, exactly like a
  * parser. Runs after tags are stripped, so escaped markup survives as text.
  */
-export const decodeNoteEntities = (s) => String(s ?? '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, body) => {
-  if (body[0] !== '#') return NAMED[body] ?? m;
-  const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-  return Number.isInteger(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
-});
+export const decodeNoteEntities = (s) => decodeHtmlEntities(s, { named: NAMED, caseSensitive: true });
 
 /**
  * A slide's notes split into the ⟨CLICK⟩ segments that become FILES, or null
@@ -253,37 +266,33 @@ export const notesSegments = (notes, { marks = false } = {}) => {
 };
 
 /**
- * Locate slide `n` (1-based) for a round-trip rewrite. Returns the capturing
- * split (`[preamble, '<section', body1, '<section', body2, …]`) and the index
- * of slide n's body segment; throws with the deck's real slide count when n is
- * out of range. The caller rewrites `parts[idx]` and `parts.join('')`s it back.
+ * Locate slide n (1-based) for an offset-preserving rewrite. Each pair holds
+ * the bytes before and including its opening "<section", then its own body.
+ * The caller replaces parts[idx] and joins the original pieces back together.
  */
 export function locateSlide(html, n) {
-  const parts = html.split(/(<section\b)/);
-  const idx = 2 * n; // parts[0] preamble, then [tag, body] pairs
-  if (!parts[idx]) throw new Error(`no slide ${n} (deck has ${(parts.length - 1) / 2})`);
-  return { parts, idx };
+  const { slides } = deckSections(html);
+  const node = slides[n - 1];
+  if (!node) throw new Error('no slide ' + n + ' (deck has ' + slides.length + ')');
+  const parts = [''];
+  let at = 0;
+  for (const slide of slides) {
+    const bodyStart = slide.start + SECTION.length;
+    parts.push(html.slice(at, bodyStart), html.slice(bodyStart, slide.outerEnd));
+    at = slide.outerEnd;
+  }
+  parts.push(html.slice(at));
+  return { parts, idx: 2 * n, start: node.start };
 }
 
-/**
- * Where a section body's OWN `</section>` starts, or -1.
- *
- * `sectionBodies` cuts at the next `<section`, so for every slide but the last
- * one the closing tag is simply the last thing in the piece. The last slide's
- * piece carries the whole tail of the document — `</div>`, the inlined runtime,
- * `</body>` — and a deck that SHOWS markup in a code block carries `</section>`
- * as text. So neither end is reliable on its own: scan from the front with
- * script, style and comment bodies blanked out, and take the first real one.
- *
- * Blanking preserves offsets (same length, spaces), so the index found in the
- * blanked copy is the index in the original.
- */
+function firstSection(body) {
+  return parseHtmlTree(SECTION + body).children[0];
+}
+
+/** Where a section body's own closing tag starts, or -1 if it has none. */
 export function sectionCloseIndex(body) {
-  const blanked = String(body ?? '').replace(
-    /<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi,
-    (m) => ' '.repeat(m.length),
-  );
-  return indexOfCI(blanked, '</section>');
+  const node = firstSection(body ?? '');
+  return node?.end < node?.outerEnd ? node.end - SECTION.length : -1;
 }
 
 /**
@@ -324,28 +333,15 @@ export function reindentSection(section, indent) {
 export function insertSectionsAfter(html, n, sections) {
   const list = sections.filter((x) => String(x ?? '').trim());
   if (!list.length) return html;
-  const parts = String(html).split(/(<section\b)/);
-  if (parts.length < 3) throw new Error('this deck has no slides to insert beside');
-  // the whitespace the anchor slide's own <section> sits at: the run after the
-  // last newline of whatever precedes that token
-  const before = parts[Math.max(0, 2 * n - 2)];
-  const indent = /\n([ \t]*)$/.exec(before)?.[1] ?? '';
+  const { start, end, indent } = slideRange(html, n || 1);
   const block = list.map((sec) => reindentSection(sec, indent)).join('\n');
-
   if (n === 0) {
-    // Before the first slide: the deck's preamble ends where slide 1 opens, so
-    // this is the one insertion that never looks for a closing tag.
-    parts[0] = parts[0].replace(/\s*$/, '') + '\n' + block + '\n' + indent;
-    return parts.join('');
+    const before = html.slice(0, start);
+    const lineStart = before.lastIndexOf('\n') + 1;
+    const prefix = before.slice(lineStart).trim() ? before + '\n' : before.slice(0, lineStart);
+    return prefix + block + '\n' + indent + html.slice(start);
   }
-
-  const { parts: p2, idx } = locateSlide(html, n);
-  const seg = p2[idx];
-  const close = sectionCloseIndex(seg);
-  if (close === -1) throw new Error(`slide ${n}: no </section> to insert after`);
-  const end = close + '</section>'.length;
-  p2[idx] = seg.slice(0, end) + '\n' + block + seg.slice(end);
-  return p2.join('');
+  return html.slice(0, end) + '\n' + block + html.slice(end);
 }
 
 /**
@@ -360,120 +356,26 @@ export function injectBeforeBodyEnd(html, fragment) {
   return at === -1 ? null : html.slice(0, at) + fragment + html.slice(at);
 }
 
-// ── a raw section's top-level children (element edit mode, #112) ──────────
-// Void/self-closing tags never open a nesting level, and <script>/<style>
-// bodies are never tag-parsed (a chart's embedded JSON spec is not markup) —
-// between those two, everything else nests by genuine recursion rather than a
-// same-tag-name counter, so a <div> holding another <div>, or an <svg> full of
-// self-closing children, still ends exactly where it should.
-const VOID_ELEMENTS = new Set([
-  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
-  'link', 'meta', 'param', 'source', 'track', 'wbr',
-]);
-const OPAQUE_ELEMENTS = new Set(['script', 'style']);
-
-function skipComment(html, at) {
-  const end = html.indexOf('-->', at + 4);
-  return end === -1 ? html.length : end + 3;
+/** Raw source ranges of the direct element children, by the browser's child order. */
+function childRanges(node, offset) {
+  return (node?.children ?? []).map(({ tag, start, outerEnd }) => ({
+    tag, start: start - offset, end: outerEnd - offset,
+  }));
 }
 
-function readTagName(html, at) {
-  let j = at;
-  while (j < html.length && /[a-zA-Z0-9:_-]/.test(html[j])) j++;
-  return html.slice(at, j).toLowerCase();
-}
-
-/** Index of the '>' that closes the tag opening at `at` (html[at] === '<'), skipping quoted attribute values (a `>` inside `"..."` or `'...'` ends nothing). */
-function findTagEnd(html, at) {
-  let quote = null;
-  for (let j = at + 1; j < html.length; j++) {
-    const c = html[j];
-    if (quote) { if (c === quote) quote = null; }
-    else if (c === '"' || c === "'") quote = c;
-    else if (c === '>') return j;
-  }
-  return html.length - 1;
-}
-
-/**
- * One element starting at `start` (html[start] === '<', an opening tag — never
- * '</' or '<!--', which the caller has already stepped past). Recurses into
- * children to find ITS OWN matching close, so nesting depth falls out of the
- * recursion instead of a counter that would have to know every tag name
- * involved. Malformed input (an unclosed tag) ends at the string's end rather
- * than throwing: a best-effort range for a slide someone is mid-edit on.
- */
-function consumeElement(html, start) {
-  const name = readTagName(html, start + 1);
-  const tagEnd = findTagEnd(html, start);
-  if (html[tagEnd - 1] === '/' || VOID_ELEMENTS.has(name)) {
-    return { tag: name, start, end: tagEnd + 1 };
-  }
-  if (OPAQUE_ELEMENTS.has(name)) {
-    const marker = `</${name}`;
-    const at = indexOfCI(html, marker, tagEnd + 1);
-    const end = at === -1 ? html.length : findTagEnd(html, at) + 1;
-    return { tag: name, start, end };
-  }
-  let i = tagEnd + 1;
-  while (i < html.length) {
-    if (html[i] !== '<') { i++; continue; }
-    if (html.startsWith('<!--', i)) { i = skipComment(html, i); continue; }
-    if (html[i + 1] === '/') return { tag: name, start, end: findTagEnd(html, i) + 1 };
-    i = consumeElement(html, i).end; // a whole child, skipped over regardless of its own name
-  }
-  return { tag: name, start, end: html.length };
-}
-
-/**
- * The top-level element children of slide `n`'s raw `<section>` segment (as
- * `locateSlide` returns it in `parts[idx]`), by RAW POSITION — title included,
- * not filtered as chrome the way the engine's own `splitContent()` filters a
- * live, parsed DOM. `start`/`end` are offsets into `seg` itself, so a caller
- * splices directly: `seg.slice(0, r.start) + replacement + seg.slice(r.end)`.
- * Top-level text and comments are not children and never appear in the list.
- */
+/** Top-level children of the body returned by locateSlide, with offsets into it. */
 export function sectionChildRanges(seg) {
-  const gt = seg.indexOf('>');
-  if (gt < 0) throw new Error('malformed <section> tag');
-  const close = seg.indexOf('</section>', gt);
-  const body = close === -1 ? seg.slice(gt + 1) : seg.slice(gt + 1, close);
-  const ranges = [];
-  let i = 0;
-  while (i < body.length) {
-    if (body[i] !== '<') { i++; continue; }
-    if (body.startsWith('<!--', i)) { i = skipComment(body, i); continue; }
-    if (body[i + 1] === '/') break; // this section's own closing tag
-    const el = consumeElement(body, i);
-    ranges.push({ tag: el.tag, start: el.start + gt + 1, end: el.end + gt + 1 });
-    i = el.end;
+  const node = firstSection(seg);
+  if (!node || (node.openEnd === SECTION.length + seg.length && !seg.endsWith('>'))) {
+    throw new Error('malformed <section> tag');
   }
-  return ranges;
+  return childRanges(node, SECTION.length);
 }
 
-/**
- * The element children of ONE element's raw html (`<g …>…</g>`), by raw
- * position — `sectionChildRanges` one level further down, so an edit can
- * reach a shape inside a diagram by its path from the slide's top-level
- * child. Offsets are into `el` itself. A void or self-closed element has none.
- */
+/** Direct children of the element, with offsets into the original markup. */
 export function elementChildRanges(el) {
-  const src = String(el ?? '');
-  const open = findTagEnd(src, 0);
-  if (src[0] !== '<' || open < 0 || src[open - 1] === '/') return [];
-  const name = readTagName(src, 1);
-  if (VOID_ELEMENTS.has(name) || OPAQUE_ELEMENTS.has(name)) return [];
-  const ranges = [];
-  let i = open + 1;
-  while (i < src.length) {
-    if (src[i] !== '<') { i++; continue; }
-    if (src.startsWith('<!--', i)) { i = skipComment(src, i); continue; }
-    if (src[i + 1] === '/') break; // the element's own closing tag
-    const child = consumeElement(src, i);
-    ranges.push({ tag: child.tag, start: child.start, end: child.end });
-    i = child.end;
-  }
-  return ranges;
+  const node = parseHtmlTree(String(el ?? ''), { fragment: true }).children[0];
+  return node?.start === 0 ? childRanges(node, 0) : [];
 }
 
 // ── what a slide carries (PRESENTING_EDITING, Moving) ─────────────────────
@@ -559,13 +461,12 @@ export function setSectionAttrs(html, n, { clear = [], clearIf = null, set = {} 
  */
 export function slideRange(html, n) {
   const src = String(html ?? '');
-  const { parts, idx } = locateSlide(src, n);
-  let start = 0;
-  for (let i = 0; i < idx - 1; i++) start += parts[i].length;   // up to, not including, the `<section` token
-  const close = sectionCloseIndex(parts[idx]);
-  if (close === -1) throw new Error(`slide ${n}: no </section> to work with`);
-  const end = start + parts[idx - 1].length + close + '</section>'.length;
-  return { start, end, indent: /\n([ \t]*)$/.exec(src.slice(0, start))?.[1] ?? '' };
+  const { slides } = deckSections(src);
+  const slide = slides[n - 1];
+  if (!slide) throw new Error('no slide ' + n + ' (deck has ' + slides.length + ')');
+  const { start, end, outerEnd } = slide;
+  if (end === outerEnd) throw new Error('slide ' + n + ': no </section> to work with');
+  return { start, end: outerEnd, indent: /\n([ \t]*)$/.exec(src.slice(0, start))?.[1] ?? '' };
 }
 
 /**
@@ -705,7 +606,7 @@ export function insertElement(html, slide, index, markup) {
     at = ranges[index].end;
   }
   // a slide with no children to read it from: the section's own, plus two
-  const sectionIndent = /\n([ \t]*)$/.exec(parts[idx - 2] ?? '')?.[1];
+  const sectionIndent = /\n([ \t]*)$/.exec(parts[idx - 1].slice(0, -SECTION.length))?.[1];
   const indent = indentOf(ranges[Math.max(0, position - 1)]) ?? indentOf(ranges[0])
     ?? (!ranges.length && sectionIndent !== undefined && seg.includes('\n') ? `${sectionIndent}  ` : null);
   const block = indentMarkup(markup, indent);
@@ -740,13 +641,14 @@ function nodeRange(html, slide, index, path = []) {
   const ranges = sectionChildRanges(seg);
   const top = ranges[index];
   if (!top) throw new Error(`slide ${slide}: no element at index ${index} (has ${ranges.length})`);
-  let { start, end } = top;
+  let { tag, start, end } = top;
   for (const n of path) {
     const kid = elementChildRanges(seg.slice(start, end))[n];
     if (!kid) throw new Error(`slide ${slide} #${index}: no element at ${path.join('.')}`);
+    tag = kid.tag;
     end = start + kid.end; start += kid.start;
   }
-  return { parts, idx, seg, start, end };
+  return { parts, idx, seg, tag, start, end };
 }
 
 /**
@@ -762,14 +664,14 @@ function nodeRange(html, slide, index, path = []) {
  * element routes address a node inside one by that path.
  */
 export function insertInElement(html, slide, index, { path = [], markup, after = null } = {}) {
-  const { parts, idx, seg, start, end } = nodeRange(String(html ?? ''), slide, index, path);
+  const { parts, idx, seg, tag, start, end } = nodeRange(String(html ?? ''), slide, index, path);
   const kids = elementChildRanges(seg.slice(start, end)).map((k) => ({ start: start + k.start, end: start + k.end }));
   let at; let position; let text;
   if (!kids.length) {
     const own = lineIndent(seg, start);
     const indent = own === null ? null : `${own}  `;
     const close = seg.lastIndexOf('</', end - 1);
-    if (close <= start) throw new Error(`slide ${slide} #${index}: nothing can go inside a <${readTagName(seg, start + 1)}>`);
+    if (close <= start) throw new Error(`slide ${slide} #${index}: nothing can go inside a <${tag}>`);
     position = 0;
     const block = indentMarkup(markup, indent);
     // the close tag keeps a line of its own when it had one
@@ -810,164 +712,4 @@ export function wrapInDiv(html, slide, index) {
   const wrapped = own === null ? `<div class="column">${el}</div>` : `<div class="column">\n${own}  ${indentMarkup(el, '  ')}\n${own}</div>`;
   parts[idx] = seg.slice(0, start) + wrapped + seg.slice(end);
   return parts.join('');
-}
-
-// ── markup as a browser's tokenizer reads it (PRESENTING_EDITING, the clipboard) ──
-
-/**
- * The elements whose content a browser reads as text, not tags, until their
- * own end tag: what `htmlTokens` hands back as one `rawtext` token.
- */
-export const RAW_TEXT_ELEMENTS = new Set([
-  'script', 'style', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'textarea', 'title', 'plaintext',
-]);
-
-const isWs = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
-const isAlpha = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-/** ASCII lower case only, as the tokenizer folds names: `toLowerCase` can change a string's length. */
-const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
-
-/**
- * One tag from `at` (`<name` or `</name`), read by the tokenizer's own rules
- * (HTML Living Standard, tokenization): a name runs to whitespace, `/` or `>`
- * whatever else it holds, a quote only opens a value after `=`, and a tag
- * the input ends inside is no tag at all (null).
- */
-function readTag(s, at, isEnd) {
-  let i = at + (isEnd ? 2 : 1);
-  const nameStart = i;
-  while (i < s.length && !isWs(s[i]) && s[i] !== '/' && s[i] !== '>') i++;
-  const rawName = s.slice(nameStart, i);
-  const attrs = [];
-  let sep = '';
-  for (;;) {
-    const w = i;
-    while (i < s.length && isWs(s[i])) i++;
-    sep += s.slice(w, i);
-    if (i >= s.length) return null;
-    if (s[i] === '>') return { rawName, attrs, selfClosing: false, trail: sep, end: i + 1 };
-    if (s[i] === '/') {
-      if (i + 1 >= s.length) return null;
-      if (s[i + 1] === '>') return { rawName, attrs, selfClosing: true, trail: sep, end: i + 2 };
-      sep += '/';
-      i++;
-      continue;
-    }
-    const ns = i++;
-    while (i < s.length && !isWs(s[i]) && s[i] !== '/' && s[i] !== '>' && s[i] !== '=') i++;
-    const rawAttr = s.slice(ns, i);
-    let j = i;
-    while (j < s.length && isWs(s[j])) j++;
-    let value = null;
-    let quote = '';
-    if (s[j] === '=') {
-      j++;
-      while (j < s.length && isWs(s[j])) j++;
-      if (j >= s.length) return null;
-      if (s[j] === '"' || s[j] === "'") {
-        quote = s[j];
-        const close = s.indexOf(quote, j + 1);
-        if (close === -1) return null;
-        value = s.slice(j + 1, close);
-        i = close + 1;
-      } else {
-        const vs = j;
-        while (j < s.length && !isWs(s[j]) && s[j] !== '>') j++;
-        value = s.slice(vs, j);
-        i = j;
-      }
-    }
-    attrs.push({ rawName: rawAttr, name: asciiLower(rawAttr), value, quote, lead: sep });
-    sep = '';
-  }
-}
-
-/**
- * `html` as the tokens a browser's tokenizer makes of it, in order, each with
- * its `start`/`end` offsets:
- *
- *   { type: 'text', raw }                       characters, a `<` that opens nothing included
- *   { type: 'start', name, rawName, attrs, selfClosing, trail }
- *   { type: 'end', name, rawName }
- *   { type: 'rawtext', name, raw }              what a RAW_TEXT_ELEMENTS element holds
- *   { type: 'comment' }                         a comment, a doctype, `<?…>`, `<![CDATA[…]]>`
- *   { type: 'eof' }                             a tag the input ends inside, which is nothing
- *
- * `attrs` are `{ name, rawName, value, quote, lead }`: `value` is null for
- * a bare name, as written (no character reference decoded); `lead` is what
- * stood before it. Names are ASCII-lowercased in `name`, as written in
- * `rawName`. Read without knowing where it lands, so an `<svg>`'s `<title>`
- * is read as text the way an HTML one is: a reader that keeps markup can
- * only see less of it, never a tag the browser does not.
- */
-export function htmlTokens(html) {
-  const s = String(html ?? '');
-  const out = [];
-  let textFrom = 0;
-  const flushText = (to) => {
-    if (to > textFrom) out.push({ type: 'text', raw: s.slice(textFrom, to), start: textFrom, end: to });
-  };
-  const toGt = (from) => { const e = s.indexOf('>', from); return e === -1 ? s.length : e + 1; };
-  let i = 0;
-  while (i < s.length) {
-    if (s[i] !== '<') { i++; continue; }
-    const c = s[i + 1];
-    if (isAlpha(c ?? '')) {
-      const t = readTag(s, i, false);
-      flushText(i);
-      if (!t) { out.push({ type: 'eof', start: i, end: s.length }); i = textFrom = s.length; break; }
-      const name = asciiLower(t.rawName);
-      out.push({ type: 'start', name, ...t, start: i });
-      i = textFrom = t.end;
-      if (RAW_TEXT_ELEMENTS.has(name)) {
-        let close = s.length;
-        if (name !== 'plaintext') {
-          const re = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
-          re.lastIndex = i;
-          const m = re.exec(s);
-          if (m) close = m.index;
-        }
-        out.push({ type: 'rawtext', name, raw: s.slice(i, close), start: i, end: close });
-        i = textFrom = close;
-      }
-      continue;
-    }
-    if (c === '/') {
-      const n = s[i + 2];
-      if (n === undefined) { i += 2; continue; } // `</` at the very end is text
-      flushText(i);
-      if (isAlpha(n)) {
-        const t = readTag(s, i, true);
-        if (!t) { out.push({ type: 'eof', start: i, end: s.length }); i = textFrom = s.length; break; }
-        out.push({ type: 'end', name: asciiLower(t.rawName), rawName: t.rawName, start: i, end: t.end });
-        i = textFrom = t.end;
-      } else {
-        const end = n === '>' ? i + 3 : toGt(i + 2);
-        out.push({ type: 'comment', start: i, end });
-        i = textFrom = end;
-      }
-      continue;
-    }
-    if (c === '!' || c === '?') {
-      flushText(i);
-      let end;
-      if (s.startsWith('<!--', i)) {
-        const k = i + 4;
-        if (s[k] === '>') end = k + 1;
-        else if (s.startsWith('->', k)) end = k + 2;
-        else {
-          const a = s.indexOf('-->', k);
-          const b = s.indexOf('--!>', k);
-          end = a === -1 && b === -1 ? s.length
-            : b === -1 || (a !== -1 && a < b) ? a + 3 : b + 4;
-        }
-      } else end = toGt(i + 2);
-      out.push({ type: 'comment', start: i, end });
-      i = textFrom = end;
-      continue;
-    }
-    i++;
-  }
-  flushText(s.length);
-  return out;
 }

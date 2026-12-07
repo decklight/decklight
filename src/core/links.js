@@ -1,6 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { decodeHtmlEntities, URL_ENTITIES } from '../../tools/html-entities.mjs';
 /**
  * What a link typed into a slide may point at (SPEC PRESENTING_EDITING).
  *
@@ -33,12 +34,7 @@ const FILE_EXT = /\.(html?|pdf|png|jpe?g|gif|svg|webp|avif|mp4|webm|mov|mp3|wav|
  * same decoding `NO_TRUST#AUDIT` applies (cli/audit.mjs `resolvedValue`).
  */
 export function resolvedScheme(value) {
-  const cp = (n) => (n >= 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '');
-  const named = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', colon: ':', semi: ';', tab: '\t', newline: '\n' };
-  const v = String(value ?? '')
-    .replace(/&#x([0-9a-f]+);?/gi, (_, h) => cp(parseInt(h, 16)))
-    .replace(/&#(\d+);?/g, (_, d) => cp(Number(d)))
-    .replace(/&([a-z]+);/gi, (_, n) => named[n.toLowerCase()] ?? `&${n};`)
+  const v = decodeHtmlEntities(value, { named: URL_ENTITIES, optionalNumericSemicolon: true, invalid: '' })
     .replace(/[\u0000- ]/g, '')
     .toLowerCase();
   return v.match(/^([a-z][a-z0-9+.-]*):/)?.[1] ?? null;

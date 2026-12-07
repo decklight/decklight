@@ -25,6 +25,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, relative, basename } from 'node:path';
+import { deckSections } from '../tools/deck-html.mjs';
 import { isMain } from '../tools/args.mjs';
 import { git, inGitRepo, isIdentityError, oneline, GIT_MAX_BUFFER } from './git.mjs';
 
@@ -68,8 +69,8 @@ export function deckHistory(deckPath, cwd, run = git) {
  */
 export const STAT_DEPTH = 30;
 
-/** Slides in a deck's source. `<section\b` is the same measure `decklight pdf` uses. */
-export const countSlides = (html) => (String(html).match(/<section\b/gi) ?? []).length;
+/** Slides in a deck's source, in the same order as the editor. */
+export const countSlides = (html) => deckSections(String(html ?? '')).slides.length;
 
 /**
  * `git log --numstat`'s output, as `full hash → { add, del }`. Pure.

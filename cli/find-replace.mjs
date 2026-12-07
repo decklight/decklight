@@ -1,6 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { decodeHtmlEntities, TEXT_ENTITIES } from '../tools/html-entities.mjs';
 /**
  * Find and replace across a deck (PRESENTING_EDITING): a phrase looked for in
  * the FILE's text, never in the page's DOM, which the engine rewrites (code
@@ -27,16 +28,7 @@ function unitsOf(run) {
   const out = [];
   const re = /&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);|[\s\S]/giu;
   for (let m = re.exec(run); m; m = re.exec(run)) {
-    let text = m[0];
-    if (m[1]) {
-      const k = m[1].toLowerCase();
-      if (k[0] === '#') {
-        const cp = k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);
-        text = Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m[0];
-      } else {
-        text = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }[k] ?? m[0];
-      }
-    }
+    const text = m[1] ? decodeHtmlEntities(m[0], { named: TEXT_ENTITIES }) : m[0];
     out.push({ start: m.index, end: m.index + m[0].length, text });
   }
   return out;

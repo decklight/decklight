@@ -9,7 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { locateSlide, sectionChildRanges, isHiddenSection, sectionBodies, slideName, slideNamesPhrase, SLIDES_TAIL } from '../tools/deck-html.mjs';
+import { deleteSlide, locateSlide, sectionChildRanges, isHiddenSection, sectionBodies, slideName, slideNamesPhrase, SLIDES_TAIL } from '../tools/deck-html.mjs';
 import { slideCalled } from '../src/core/deckcheck.js';
 
 // sectionChildRanges takes `parts[idx]` exactly as locateSlide hands it back —
@@ -152,4 +152,22 @@ test('the page names a finding\'s slide by its title too, and a number-only titl
   assert.equal(slideCalled({ slide: 4, title: 'slide 4' }), 'an untitled slide');
   assert.equal(slideCalled({ slide: 4 }), 'an untitled slide');
   assert.match(slideCalled({ slide: 4, title: 'a very long opening line that runs well past forty characters' }), /^"[^"]{1,40}…"$/);
+});
+
+test('slide operations use only real stage children and preserve the bytes outside the target', () => {
+  const one = '<SECTION data-title="a > b"><h2>One</h2><section>Nested</section></SECTION>';
+  const two = '<section><pre>&lt;/section&gt;</pre><h2>Two</h2></section>';
+  const parked = '<!-- <section><h2>Parked</h2></section> -->';
+  const other = '<script type="application/json">"<section>"</script>'
+    + '<style>.example::before { content: "<section>"; }</style>'
+    + '<template><section>Template</section></template>';
+  const before = '<div class="decklight"><div class="decklight-stage">' + one + parked + other;
+  const after = '</div><section>Outside the stage</section></div>';
+  const deck = before + two + after;
+  assert.equal(sectionBodies(deck).length, 2);
+  assert.deepEqual(ranges(deck, 1).map(({ tag }) => tag), ['h2', 'section']);
+  assert.deepEqual(ranges(deck, 2).map(({ tag }) => tag), ['pre', 'h2']);
+  assert.equal(deleteSlide(deck, 2), before + after);
+  const { parts } = locateSlide(deck, 2);
+  assert.equal(parts.join(''), deck);
 });
