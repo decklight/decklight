@@ -9,10 +9,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setSlideAttrs, SLIDE_ATTR_NAMES } from '../cli/edit.mjs';
-import { ATTRIBUTES } from '../tools/vocabulary.mjs';
+import { ATTRIBUTES } from '../shared/vocabulary.mjs';
 import { ATTRIBUTE_DOCS } from '../cli/vocabulary-docs.mjs';
 import { SLIDE_FIELDS, BACKGROUND_FIELDS, TITLE_FIELDS, NARRATION_FIELDS, TRANSITIONS, POSITIONS, parseClock, clockText, writeFor, fieldValue, dimValue, morphEdits, stepChoices } from '../src/core/slide-settings.js';
-import { stepRuns } from '../tools/steps.mjs';
+import { stepRuns } from '../shared/steps.mjs';
 
 const DECK = `<!doctype html>
 <html><body>

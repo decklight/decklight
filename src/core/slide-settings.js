@@ -210,7 +210,7 @@ const pathOk = (v) => /^(?![a-z][a-z0-9+.-]*:)(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^
 
 /**
  * The Step field's choices for slide `slide` (1-based) given what the runtime
- * read of the deck's runs (`{ runs, at }`, tools/steps.mjs), or null when the
+ * read of the deck's runs (`{ runs, at }`, shared/steps.mjs), or null when the
  * slide is in no run: first what an absent `data-step` means (the run's first
  * group on the slide that starts it, else the group of the slide before),
  * then every group of the run.

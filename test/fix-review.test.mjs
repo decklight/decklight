@@ -6,7 +6,7 @@
 // discard the candidate, called as functions over a temp deck, and the step
 // comparison the review view stops by (src/core/fixreview.js).
 
-import { fence } from '../tools/agent-fence.mjs';
+import { fence } from '../shared/agent-fence.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';

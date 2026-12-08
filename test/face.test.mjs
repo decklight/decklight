@@ -12,12 +12,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { have } from './helpers.mjs';
-import { parseFaceLayout, faceLayout, faceValue, placeFaceAtBeat, FACE_CORNER } from '../tools/face-layout.mjs';
+import { parseFaceLayout, faceLayout, faceValue, placeFaceAtBeat, FACE_CORNER } from '../shared/face-layout.mjs';
 import { characterSettings, chooseFace } from '../src/core/face-placement.js';
 import { wavSeconds, faceClipArgs, faceJoinArgs, writeFaceClip, joinFaceClips } from '../tools/face-clip.mjs';
 import { extractFaces, faceFor, segmentArgs, FACE_CORNER_PX } from '../tools/video.mjs';
 import { recorderManifest } from '../tools/narration-manifest.mjs';
-import { faceKeyParams, sampleFaceKey } from '../tools/face-key.mjs';
+import { faceKeyParams, sampleFaceKey } from '../shared/face-key.mjs';
 import { narrateMain } from '../cli/narrate.mjs';
 import { recordUrl } from '../cli/record.mjs';
 import { videoExportProblem } from '../cli/edit.mjs';

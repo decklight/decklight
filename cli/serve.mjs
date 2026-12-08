@@ -222,9 +222,9 @@ export const MIME = {
 };
 
 // Re-exported so the server's callers keep one import: the escape itself is
-// tools/escape.mjs's, which also covers quotes — this one did not, under a
+// shared/escape.mjs's, which also covers quotes — this one did not, under a
 // name that reads like it covers everything.
-export { escapeHtml } from '../tools/escape.mjs';
+export { escapeHtml } from '../shared/escape.mjs';
 
 /**
  * Wrap a request handler so EVERY response it writes carries `headers` —

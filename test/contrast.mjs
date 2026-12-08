@@ -6,7 +6,7 @@
 // Zero dependencies. Usage: node test/contrast.mjs [themes-dir]
 // Exit code 0 = all themes pass; 1 = failures (listed per theme).
 //
-// The rules themselves live in tools/theme-check.mjs so that they SHIP: a
+// The rules themselves live in shared/theme-check.mjs so that they SHIP: a
 // theme author outside this repo needs to run the same gates their file will
 // be judged by, and `test/` is not in the npm package. This file is the loop
 // that applies them to themes/; `decklight theme gate` applies them to one
@@ -41,7 +41,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateTheme } from '../tools/theme-check.mjs';
+import { validateTheme } from '../shared/theme-check.mjs';
 
 // fileURLToPath, never `.pathname` — the same trap #273 found in `cli/`, with a
 // second face on Windows: a URL path is percent-encoded (`/Users/First%20Last/…`)
@@ -58,7 +58,7 @@ const summary = [];
 for (const file of files) {
   const name = file.replace(/\.css$/, '');
   // the shipped themes are held to the highlight's gates too, which a theme
-  // from elsewhere is only warned about (tools/theme-check.mjs)
+  // from elsewhere is only warned about (shared/theme-check.mjs)
   const { ok: contractOk, errors: contractErrors, warnings = [] } = validateTheme(readFileSync(join(DIR, file), 'utf8'));
   const ok = contractOk && !warnings.length;
   const errors = [...contractErrors, ...warnings];

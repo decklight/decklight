@@ -51,8 +51,8 @@ import { oneline } from './git.mjs';
 import { slotWriteProblem, slotMoveProblem, applySlideTemplate, insertSlideTemplateSlide, describeTemplateChange, slideSlots } from './design-system-edit.mjs';
 import { designSystemRefs, resolveDesignSystemRef, packageVerdict } from './design-system-refs.mjs';
 import { markedSources } from './theme-refs.mjs';
-import { parseTemplateRef } from '../tools/design-system-format.mjs';
-import { parseFaceLayout } from '../tools/face-layout.mjs';
+import { parseTemplateRef } from '../shared/design-system-format.mjs';
+import { parseFaceLayout } from '../shared/face-layout.mjs';
 import { setDeckConcepts } from './runtime-link.mjs';
 // The whole-slide and image transforms are NOT in edit.mjs with the rest: they
 // are string surgery on a deck's sections, which is what tools/deck-html.mjs
@@ -67,7 +67,7 @@ import {
 } from '../tools/voice-renumber.mjs';
 // What Add and the New slide kinds put in: the server's own closed set
 import { insertStarter, insertBlock, insertSlideOfKind, SLIDE_KINDS } from '../tools/starters.mjs';
-import { escapeHtml } from '../tools/escape.mjs';
+import { escapeHtml } from '../shared/escape.mjs';
 import { svgNotAPicture } from './svg-picture.mjs';
 
 /**

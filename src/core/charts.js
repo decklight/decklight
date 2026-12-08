@@ -23,11 +23,11 @@
 // carry .draw-fade so they materialize on the existing fade channel instead
 // of appearing before their step.
 
-import { escapeHtml as esc } from './escape.js';
-import { parseChart } from '../../tools/chart-spec.mjs';
+import { escapeHtml as esc } from '../../shared/escape.mjs';
+import { parseChart } from '../../shared/chart-spec.mjs';
 
 // Reading a chart's JSON is shared with the Data tab and `decklight check`
-// (tools/chart-spec.mjs); this file draws what it returns.
+// (shared/chart-spec.mjs); this file draws what it returns.
 export { parseChart };
 
 // coordinate formatting: 2 decimals, no FP noise, no "-0"

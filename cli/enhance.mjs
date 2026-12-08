@@ -44,7 +44,7 @@ import { agentAsk, agentUnavailable, applyModelFlags, detectAgents } from './age
 import { argReader, firstPositional, isMain } from '../tools/args.mjs';
 import { runMain } from './util.mjs';
 import { NOTES_ASIDE, cleanNotes, readNotes, sectionBodies, isHiddenSection } from '../tools/deck-html.mjs';
-import { canonMarks, captioned, writtenMarks, CLICK_MARK, PAUSE_MARK } from '../tools/sentences.mjs';
+import { canonMarks, captioned, writtenMarks, CLICK_MARK, PAUSE_MARK } from '../shared/sentences.mjs';
 import { notesTextToAside, setSlideNotes } from './edit.mjs';
 // a cycle (rewrite.mjs reads this file's ask and timeouts), safe because
 // neither module touches the other's bindings while it loads

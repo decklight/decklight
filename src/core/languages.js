@@ -18,7 +18,7 @@
 // On a translation it lists the slides nobody has read, shows the slide's
 // source beside its translation, and R marks the slide read.
 
-import { escapeHtml } from './escape.js';
+import { escapeHtml } from '../../shared/escape.mjs';
 import { mountOverlay, closeOnBackdrop } from './overlay.js';
 import { deckFetch } from './session.js';
 import { sharedEventSource } from './shared-events.js';

@@ -7,7 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeGroups, orderItem } from '../tools/build-groups.mjs';
+import { computeGroups, orderItem } from '../shared/build-groups.mjs';
 import { editConnector, setElementBuildAttrs, TRAVEL_MS, ARRIVALS } from '../cli/edit.mjs';
 import { staticFindings, buildClicks, emptyBuildClick, parseTree } from '../cli/check.mjs';
 import { arrivalOf, travelMsOf, ARRIVALS as RUNTIME_ARRIVALS, TRAVEL_MS as RUNTIME_TRAVEL_MS } from '../src/core/travel.js';

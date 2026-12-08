@@ -7,7 +7,7 @@
 // where it stands, one node taken out with its line.
 
 import { test } from 'node:test';
-import { decodeHtmlEntities, URL_ENTITIES } from '../tools/html-entities.mjs';
+import { decodeHtmlEntities, URL_ENTITIES } from '../shared/html-entities.mjs';
 import { decodeEntities } from '../tools/ooxml.mjs';
 import { decodeText } from '../cli/edit-address.mjs';
 import assert from 'node:assert/strict';

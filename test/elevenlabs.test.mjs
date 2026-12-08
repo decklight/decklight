@@ -13,7 +13,7 @@ import {
   apiKey, shapeVoices, pickVoice, shortName, synthError, createSynth, styleTag, cutTag, cueFor, MAX_TAG_LEN,
   voiceLangs, shapeLibrary,
 } from '../tools/elevenlabs-tts.mjs';
-import { TONES, cutNote } from '../tools/tone-cue.mjs';
+import { TONES, cutNote } from '../shared/tone-cue.mjs';
 import { createEngine, ENGINES, resolveTtsVoice } from '../tools/tts-engines.mjs';
 import { suggestEngine } from '../tools/tts-setup.mjs';
 import { planServices } from '../cli/open.mjs';

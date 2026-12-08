@@ -41,7 +41,7 @@
  * geometry is unit-tested without a browser.
  */
 
-import { outlineOf, outlineToward, flatten } from '../../tools/diagram-shapes.mjs';
+import { outlineOf, outlineToward, flatten } from '../../shared/diagram-shapes.mjs';
 
 // ── matrices ─────────────────────────────────────────────────────────────────
 

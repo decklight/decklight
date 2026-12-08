@@ -20,13 +20,13 @@
  * and that is an ordinary A edit (one undo entry, one commit).
  */
 
-import { fence } from '../tools/agent-fence.mjs';
+import { fence } from '../shared/agent-fence.mjs';
 import { agentAsk, agentUnavailable, detectAgents } from './agents.mjs';
 import { ask, unwrapAnswer, ENHANCE_CONCURRENCY } from './enhance.mjs';
 import {
   NOTES_ASIDE, cleanNotes, isHiddenSection, sectionBodies, sectionInner, slideHeading, slideText,
 } from '../tools/deck-html.mjs';
-import { fingerprint } from '../tools/review-anchor.mjs';
+import { fingerprint } from '../shared/review-anchor.mjs';
 
 /**
  * The rules, in the order findings are listed. Each `ask` is what the prompt

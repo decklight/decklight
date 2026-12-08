@@ -13,7 +13,7 @@ import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmp as scratch } from './helpers.mjs';
-import { baseStyles, conventionalMiss, CONVENTIONAL_SLOTS } from '../tools/design-system-format.mjs';
+import { baseStyles, conventionalMiss, CONVENTIONAL_SLOTS } from '../shared/design-system-format.mjs';
 import { checkDir, reportLines } from '../cli/design-system.mjs';
 import { packageVerdict } from '../cli/design-system-refs.mjs';
 import { applySlideTemplate, describeTemplateChange } from '../cli/design-system-edit.mjs';

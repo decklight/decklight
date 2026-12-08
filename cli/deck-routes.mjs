@@ -32,7 +32,7 @@
 
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { normalizeDeckPath } from '../tools/deck-identity.mjs';
+import { normalizeDeckPath } from '../shared/deck-identity.mjs';
 import { basename } from 'node:path';
 import { sseChannel } from './serve.mjs';
 

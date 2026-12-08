@@ -20,7 +20,7 @@
  */
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-import { parseHtmlTree } from '../../tools/html-tokens.mjs';
+import { parseHtmlTree } from '../../shared/html-tokens.mjs';
 
 /** What may not sit in a list item's words: a block, which a split or a join cannot honestly cut. */
 const BLOCK = new Set(['address', 'article', 'aside', 'blockquote', 'details', 'dialog', 'div', 'dl', 'fieldset', 'figure',

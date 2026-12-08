@@ -1,7 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-// The built-in mouth (tools/mouth.mjs) of one audio file on disk, for the
+// The built-in mouth (shared/mouth.mjs) of one audio file on disk, for the
 // Node side: `decklight lipsync` writing a sidecar without Rhubarb, and
 // `decklight video` reading one it could not have made. A WAV is read
 // directly; anything else goes through ffmpeg, straight to the 16 kHz mono
@@ -11,7 +11,7 @@
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { basename } from 'node:path';
-import { mouthTimeline, wavSamples } from './mouth.mjs';
+import { mouthTimeline, wavSamples } from '../shared/mouth.mjs';
 
 /** The timeline read from `audio`'s voice; throws, saying why, when it cannot be read. */
 export function mouthFromFile(audio) {

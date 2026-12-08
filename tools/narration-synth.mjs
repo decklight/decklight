@@ -33,7 +33,7 @@ import { resolveTtsVoice } from './tts-engines.mjs';
 import { checkedSynth, takeLine } from './take-check.mjs';
 import { cleanNotes, notesSegments } from './deck-html.mjs';
 import { slideNotes, priorSlideTexts, manifestHash, markerPauses, entryMatches, withTrackVoice } from './narration-manifest.mjs';
-import { PAUSE_MARK, speechRuns, hasWords, canonMarks, writtenMarks, forEngine, voicedPauses } from './sentences.mjs';
+import { PAUSE_MARK, speechRuns, hasWords, canonMarks, writtenMarks, forEngine, voicedPauses } from '../shared/sentences.mjs';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { run as runBounded, PROBE_MS, CODEC_MS } from './exec.mjs';
 

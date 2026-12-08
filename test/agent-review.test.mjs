@@ -5,7 +5,7 @@
 // slide, the rules it is asked about, and the check every answer goes through
 // before Check deck… lists a single finding.
 
-import { fence } from '../tools/agent-fence.mjs';
+import { fence } from '../shared/agent-fence.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

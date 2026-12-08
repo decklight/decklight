@@ -23,8 +23,8 @@
 //   Print, still captures, embedded previews, reduced motion, a deep link, a
 //   step backwards and the overview all show the final value.
 
-import { COUNT_MS, figureCount } from '../../tools/figure-count.mjs';
-export { COUNT_MS, parseFigure, formatFigure, countFrom } from '../../tools/figure-count.mjs';
+import { COUNT_MS, figureCount } from '../../shared/figure-count.mjs';
+export { COUNT_MS, parseFigure, formatFigure, countFrom } from '../../shared/figure-count.mjs';
 
 /** How many characters a value shows, for the clamp: what a reader sees, spaces trimmed. */
 export const figureChars = (text) => Math.max(1, [...String(text ?? '').replace(/\s+/g, ' ').trim()].length);

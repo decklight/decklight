@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setElementStyles, setElementGeometry, editedNodes, createHistory } from '../cli/edit.mjs';
 import { registerSlideRoutes } from '../cli/edit-slides.mjs';
-import { LINE_DASHES, LINES, lineOf, CORNERS, cornersOf, cornerRadius } from '../tools/diagram-shapes.mjs';
+import { LINE_DASHES, LINES, lineOf, CORNERS, cornersOf, cornerRadius } from '../shared/diagram-shapes.mjs';
 import { tmp } from './helpers.mjs';
 
 const DECK = `<!doctype html><html><body><div class="decklight">

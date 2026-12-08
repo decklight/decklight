@@ -28,10 +28,10 @@
 
 import { existsSync, readFileSync, readdirSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { escapeHtml } from '../tools/escape.mjs';
+import { escapeHtml } from '../shared/escape.mjs';
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { THEMES_DIR } from './pkg.mjs';
-import { validateTheme } from '../tools/theme-check.mjs';
+import { validateTheme } from '../shared/theme-check.mjs';
 import { configBlock, isDeck } from './runtime-link.mjs';
 import {
   configHome, loadRegistry, saveRegistry, loadCatalog, writeCache, validateManifest,

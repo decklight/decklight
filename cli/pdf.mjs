@@ -26,7 +26,7 @@ import { argReader, isMain } from '../tools/args.mjs';
 import { renderThemeParams } from '../tools/render-theme.mjs';
 import { runAsync, CODEC_MS } from '../tools/exec.mjs';
 import { deckSections, sectionBodies, isHiddenSection } from '../tools/deck-html.mjs';
-import { INVISIBLE_ADVICE, invisibleSaidOf } from '../tools/invisible-in-print.mjs';
+import { INVISIBLE_ADVICE, invisibleSaidOf } from '../shared/invisible-in-print.mjs';
 
 export { INVISIBLE_ADVICE };
 
@@ -186,7 +186,7 @@ export function invisibleReport(html) {
   return out;
 }
 
-// INVISIBLE_ADVICE, said by pdf, check and the Check deck… panel alike, is tools/invisible-in-print.mjs's
+// INVISIBLE_ADVICE, said by pdf, check and the Check deck… panel alike, is shared/invisible-in-print.mjs's
 
 /**
  * Slides mixing data-layout="split" with their own column flexbox (SPEC

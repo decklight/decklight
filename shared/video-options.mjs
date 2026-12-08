@@ -10,7 +10,7 @@
 // It lives in tools/ because that is the side the package ships: src/ reaches
 // the runtime only as the bundle in dist/, so the CLI may not import from it
 // (test/cli.test.mjs), while the runtime importing from here is bundled like
-// src/core/review.js's tools/review-anchor.mjs. No imports and no DOM.
+// src/core/review.js's shared/review-anchor.mjs. No imports and no DOM.
 
 export const VIDEO_FORMATS = [
   { value: 'mp4', label: 'MP4 — H.264, plays everywhere' },

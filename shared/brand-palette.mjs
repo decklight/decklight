@@ -8,7 +8,7 @@
 // high contrast — and may use nothing BUT its swatches, so a brand theme is on
 // brand by construction: an off-palette colour cannot be written down at all.
 //
-// PURE, like tools/design-system-format.mjs beside it: texts and objects in,
+// PURE, like shared/design-system-format.mjs beside it: texts and objects in,
 // objects out, nothing read from disk. `design-system gate` runs it on a
 // package; the servers and `bundle` read what the check already worked out.
 //
@@ -16,7 +16,7 @@
 // scale gets no neutral; a scale with all ten weights gets no weight. What a
 // THEME leaves unstated is chosen among swatches — never mixed — by the same
 // roles the theme generator fills (THEMING R1–R8), and every expanded theme
-// answers the shipped themes' contrast gates (tools/theme-check.mjs).
+// answers the shipped themes' contrast gates (shared/theme-check.mjs).
 
 import { contrast, parseColor, toOklab, fromOklab, rgbToHex } from './color.mjs';
 import { validateTheme, NESTED_MIN_DL, settleMark } from './theme-check.mjs';

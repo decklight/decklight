@@ -15,7 +15,7 @@
 
 import { parseXml, find, findAll, children, textOf } from './ooxml.mjs';
 
-import { escapeHtml } from './escape.mjs';
+import { escapeHtml } from '../shared/escape.mjs';
 
 /** OOXML relationship parts map an rId to a part path, relative to the owner. */
 export function parseRels(xml) {

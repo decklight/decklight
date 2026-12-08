@@ -25,7 +25,7 @@
      last: deeper nesting stays there. */
   /* A highlight (<mark>, PRESENTING_EDITING): the theme's accent tinted over
      the slide, so it is readable on dark and light themes alike (the theme
-     gate checks it, tools/theme-check.mjs). A theme may set --mark-tint, or
+     gate checks it, shared/theme-check.mjs). A theme may set --mark-tint, or
      its own --mark-bg and --mark-fg. */
   --mark-bg: color-mix(in srgb, var(--accent, #6af) var(--mark-tint, 25%), transparent);
   --d-fill-1-in: color-mix(in oklab, var(--d-fill-1) 82%, var(--d-text));

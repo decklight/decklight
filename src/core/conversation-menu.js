@@ -11,7 +11,7 @@
 
 import { pathFrom } from './colorpicker.js';
 import { createEditCommit } from './edit-commit.js';
-import { TURN_KINDS, TURN_ROLES } from '../../tools/conversation.mjs';
+import { TURN_KINDS, TURN_ROLES } from '../../shared/conversation.mjs';
 
 const KIND_LABEL = { speech: 'Speech', thought: 'Thought', 'tool-call': 'Tool call' };
 

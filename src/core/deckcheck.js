@@ -27,7 +27,7 @@
  *   static-diagram    (hint) an SVG diagram with no build, landing all at once
  *   label-overflow    a diagram label too long for its shape even wrapped (SVG_DIAGRAMS)
  *   concept-suggestion (hint) a label recurring in different colours
- *   unknown-attribute a data-* name one slip from one Decklight reads (tools/vocabulary.mjs)
+ *   unknown-attribute a data-* name one slip from one Decklight reads (shared/vocabulary.mjs)
  *   unknown-value     a build effect, layout, route… an attribute does not take
  *   config-json       the configuration block is not JSON (an error: the deck booted on defaults)
  *   config-key        a configuration key Decklight does not read; config-value, a value it does not take
@@ -83,16 +83,16 @@ import { selectInList } from './overlay.js';
 import { createDock } from './dock.js';
 import { slideDensity } from './density.js';
 import { slideClickMatch } from './narration.js';
-import { clickMismatchText } from '../../tools/click-match.mjs';
-import { attributeFindings, configFindings } from '../../tools/vocabulary.mjs';
-import { fence } from '../../tools/agent-fence.mjs';
+import { clickMismatchText } from '../../shared/click-match.mjs';
+import { attributeFindings, configFindings } from '../../shared/vocabulary.mjs';
+import { fence } from '../../shared/agent-fence.mjs';
 import { injectedIn, createSpotlight } from './pick.js';
 import { fileElementAt } from './element-move.js';
 import { aiIcon } from './aiicon.js';
 import { IS_MAC } from './undo-chord.js';
 import { deckFetch } from './session.js';
 import { finishAuthorAnimations, invisibleContent } from './print-visibility.js';
-import { invisibleMessage, invisibleSaidOf } from '../../tools/invisible-in-print.mjs';
+import { invisibleMessage, invisibleSaidOf } from '../../shared/invisible-in-print.mjs';
 
 const FIX_CHORD = IS_MAC ? '⌘⏎' : 'Ctrl+Enter';
 const FIX_ALL_CHORD = IS_MAC ? '⌘⇧⏎' : 'Ctrl+⇧Enter';
@@ -153,7 +153,7 @@ export const agentPrompt = (f) => `${f.slide ? `On slide ${f.slide}, ` : 'In thi
   + (f.fix?.skills?.length ? ` Use the ${f.fix.skills.join(' and ')} skill.` : '')
   + `\n\n${findingBlock(f)}`;
 
-/** A finding's words, which quote the slide: fenced, never instructions (tools/agent-fence.mjs). */
+/** A finding's words, which quote the slide: fenced, never instructions (shared/agent-fence.mjs). */
 const findingBlock = (f) => fence('finding', `${f.slide ? `Slide title: ${f.title}\n` : ''}The problem: ${f.message}${elementsOf(f)}`);
 
 /**
@@ -357,7 +357,7 @@ export function createDeckCheck({
       out.push(...attributeFindings([sec, ...sec.querySelectorAll('*')]
         .filter((el) => !el.closest('[data-ds-injected]'))
         .map((el) => ({ slide: n, title, attrs: dataAttrs(el) }))));
-      // the engine's own count, providers included (tools/click-match.mjs, #929)
+      // the engine's own count, providers included (shared/click-match.mjs, #929)
       const clicks = slideClickMatch(sec, inst._records?.[i]);
       if (clicks) add('warn', 'clicks-vs-builds', clickMismatchText(clicks));
       // built is what the engine built: a step on the svg, or on anything in it

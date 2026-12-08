@@ -27,7 +27,7 @@ import { createEditCommit } from './edit-commit.js';
 import { pathFrom } from './colorpicker.js';
 import { nodeAtPath } from './authoring.js';
 import { UNDO_CHORD } from './undo-chord.js';
-import { CODE_LANGUAGES, FIT_MODES, calloutsOf, calloutsSpec, fitAttr, fitOf, languageOf, lineCount, specOf, stepError, stepsOf, toggleLine } from '../../tools/code-options.mjs';
+import { CODE_LANGUAGES, FIT_MODES, calloutsOf, calloutsSpec, fitAttr, fitOf, languageOf, lineCount, specOf, stepError, stepsOf, toggleLine } from '../../shared/code-options.mjs';
 
 /** How long the fields rest before what they say is written: the chart grid's. */
 const QUIET_MS = 700;

@@ -26,7 +26,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { colorsIn, rgbToHsl, parseTheme } from '../tools/color.mjs';
+import { colorsIn, rgbToHsl, parseTheme } from '../shared/color.mjs';
 
 // fileURLToPath, never `.pathname` — the same trap #273 found in `cli/`, with a
 // second face on Windows: a URL path is percent-encoded (`/Users/First%20Last/…`)

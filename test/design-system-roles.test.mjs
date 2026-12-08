@@ -14,7 +14,7 @@ import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmp as scratch } from './helpers.mjs';
-import { readScales, expandTheme, offRoleColours, nearestRole, roleToken, resolveTokenColours } from '../tools/brand-palette.mjs';
+import { readScales, expandTheme, offRoleColours, nearestRole, roleToken, resolveTokenColours } from '../shared/brand-palette.mjs';
 import { checkDir, reportLines } from '../cli/design-system.mjs';
 import { packageVerdict, designSystemMeta, brandTags, bundleDesignSystem } from '../cli/design-system-refs.mjs';
 import { staticFindings, checkEntry } from '../cli/check.mjs';

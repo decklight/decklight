@@ -22,7 +22,7 @@ import { basename, dirname, relative, resolve } from 'node:path';
 
 import { argReader, isMain } from '../tools/args.mjs';
 import { sectionBodies, sectionInner, slideText, slideHeading } from '../tools/deck-html.mjs';
-import { fingerprint, resolveAnchor, VERDICT_NOTE, foldReview } from '../tools/review-anchor.mjs';
+import { fingerprint, resolveAnchor, VERDICT_NOTE, foldReview } from '../shared/review-anchor.mjs';
 import { reviewPathFor, parseReview, serializeRecord, mergeById, slugUser } from './review-store.mjs';
 import { reviewState } from './review-ref.mjs';
 import { reviewerIdentity } from './review-routes.mjs';

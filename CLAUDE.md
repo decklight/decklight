@@ -64,8 +64,9 @@ you get around to merging, plain `gh pr merge <n>` enqueues it directly.
   version heading) in one pass; keeping it current per-commit is a merge-
   conflict magnet that buys nothing.
 - `dist/` is generated (`npm run build`) and not versioned — never hand-edit it.
-- The runtime has **zero dependencies**. Anything new belongs in `tools/` or
-  `cli/`, which are Node-only.
+- The runtime has **zero dependencies**. `src/` is browser code. `cli/` and
+  `tools/` are Node-only. Put code both use in `shared/` and keep it free
+  of Node and browser APIs.
 - PRs are based on `main`. Keep a bug fix and a feature in separate PRs.
 - **Cite SPEC sections by mnemonic, never by chapter number.** `PRESENTING`, not
   `§8`; `SLIDE_DENSITY`, not `§1.1`. Every SPEC heading carries its mnemonic and

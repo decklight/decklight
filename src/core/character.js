@@ -24,18 +24,18 @@
 //
 // Degradation: if the bridge is down, or a recorded beat has no sidecar (or
 // another take's), fall back per config — 'voice' (default) reads the mouth
-// from the audio itself (tools/mouth.mjs: no Rhubarb, less exact), with the
+// from the audio itself (shared/mouth.mjs: no Rhubarb, less exact), with the
 // coarse loudness mouth while that is read; 'amplitude' is the loudness mouth
 // alone, from a WebAudio analyser; 'hide' shows the idle face.
 // Audio playback NEVER waits on lip-sync.
 
 import { DEFAULT_CHARACTER_SVG, VISEMES } from './character-art.js';
 import { readJson, writeJson } from './prefs.js';
-import { faceLayout, FACE_CORNER } from '../../tools/face-layout.mjs';
+import { faceLayout, FACE_CORNER } from '../../shared/face-layout.mjs';
 import { deckFetch, sessionUrl } from './session.js';
-import { faceKeyParams, validFaceCrop } from '../../tools/face-key.mjs';
-import { timelineFits } from '../../tools/viseme-fit.mjs';
-import { mouthTimeline, wavSamples } from '../../tools/mouth.mjs';
+import { faceKeyParams, validFaceCrop } from '../../shared/face-key.mjs';
+import { timelineFits } from '../../shared/viseme-fit.mjs';
+import { mouthTimeline, wavSamples } from '../../shared/mouth.mjs';
 
 // ── pure core (unit-tested; no DOM) ─────────────────────────────────────────
 
@@ -541,7 +541,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // ── the mouth read from the voice (no bridge, no sidecar) ────────────────
   // The audio read once, then its timeline: a WAV directly (no media stack,
   // which a headless browser may lack), anything else decoded at 16 kHz,
-  // where tools/mouth.mjs reads it (an offline context decodes straight to
+  // where shared/mouth.mjs reads it (an offline context decodes straight to
   // its own rate). One promise per audio, shared by every beat that plays it;
   // a failure (file://, a codec this browser lacks) leaves the loudness mouth.
   const voiceReads = new Map();

@@ -1,7 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-import { decodeHtmlEntities, TEXT_ENTITIES } from '../tools/html-entities.mjs';
+import { decodeHtmlEntities, TEXT_ENTITIES } from '../shared/html-entities.mjs';
 // Where a write-mode edit lands in the deck FILE, and how one attribute or
 // one node is changed there (PRESENTING_EDITING). Every element transform in
 // cli/edit.mjs addresses its target the same way, so the way lives here once:
@@ -19,9 +19,9 @@ import { decodeHtmlEntities, TEXT_ENTITIES } from '../tools/html-entities.mjs';
 // around it survive.
 
 import { badRequest } from './edit-errors.mjs';
-import { parseHtmlTree } from '../tools/html-tokens.mjs';
+import { parseHtmlTree } from '../shared/html-tokens.mjs';
 import { locateSlide, sectionChildRanges, splitOpenTag } from '../tools/deck-html.mjs';
-import { escapeHtml } from '../tools/escape.mjs';
+import { escapeHtml } from '../shared/escape.mjs';
 
 /** The page and the file disagree about what is where: a 409, not a bad request. */
 export const stale = (message) => Object.assign(new Error(message), { code: 'STALE' });

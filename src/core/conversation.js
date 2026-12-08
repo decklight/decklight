@@ -25,7 +25,7 @@
 
 import { highlightText } from '../code/code.js';
 import { fitsNow, chainTo, largestFitting, FIT_MIN } from '../code/fit.js';
-import { TURN_KINDS, TURN_ROLES, codeLanguage } from '../../tools/conversation.mjs';
+import { TURN_KINDS, TURN_ROLES, codeLanguage } from '../../shared/conversation.mjs';
 
 export { TURN_KINDS, TURN_ROLES, codeLanguage };
 

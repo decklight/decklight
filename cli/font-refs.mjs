@@ -20,7 +20,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { realpathSync, statSync } from 'node:fs';
-import { escapeHtml } from '../tools/escape.mjs';
+import { escapeHtml } from '../shared/escape.mjs';
 import { FONT_API_VERSION, FACE_EXTENSIONS, fontFaceCss, fontStack } from '../tools/font-format.mjs';
 import { configBlock, isDeck } from './runtime-link.mjs';
 import { configHome, loadRegistry, loadCatalog, MarketplaceError, NAME_RE } from './marketplace.mjs';

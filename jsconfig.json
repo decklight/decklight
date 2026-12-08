@@ -17,14 +17,13 @@
     "maxNodeModuleJsDepth": 0
   },
   "include": [
-    "src/core/escape.js",
     "src/core/charts.js",
     "src/core/chartdata.js",
     "src/core/connectors.js",
     "src/core/pick.js",
     "src/core/devmode.js",
-    "tools/color.mjs",
-    "tools/escape.mjs",
+    "shared/color.mjs",
+    "shared/escape.mjs",
     "tools/deck-html.mjs",
     "tools/zip.mjs",
     "cli/paste.mjs",

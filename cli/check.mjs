@@ -2,7 +2,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-import { parseHtmlTree as parseTree } from '../tools/html-tokens.mjs';
+import { parseHtmlTree as parseTree } from '../shared/html-tokens.mjs';
 /**
  * decklight check — one headless lint of one deck, with one exit code.
  *
@@ -39,33 +39,33 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
 import { argReader, firstPositional, isMain } from '../tools/args.mjs';
-import { computeGroups, orderItem } from '../tools/build-groups.mjs';
+import { computeGroups, orderItem } from '../shared/build-groups.mjs';
 import { findChrome, chromeArgs } from '../tools/chrome.mjs';
 import { runAsync, CODEC_MS } from '../tools/exec.mjs';
 import {
   NOTES_ASIDE, cleanNotes, readNotes, readAttrs, deckSections, sectionBodies, sectionCloseIndex,
   sectionInner, slideHeading, splitOpenTag,
 } from '../tools/deck-html.mjs';
-import { CLICK_MARK } from '../tools/sentences.mjs';
-import { parseChart } from '../tools/chart-spec.mjs';
-import { calloutBlocks, calloutSteps, calloutsOf, stepsOf as lineStepsOf } from '../tools/code-options.mjs';
-import { clickMismatch, clickMismatchText, readClickMismatch } from '../tools/click-match.mjs';
-import { isTemplateRef, parseTemplateRef } from '../tools/design-system-format.mjs';
+import { CLICK_MARK } from '../shared/sentences.mjs';
+import { parseChart } from '../shared/chart-spec.mjs';
+import { calloutBlocks, calloutSteps, calloutsOf, stepsOf as lineStepsOf } from '../shared/code-options.mjs';
+import { clickMismatch, clickMismatchText, readClickMismatch } from '../shared/click-match.mjs';
+import { isTemplateRef, parseTemplateRef } from '../shared/design-system-format.mjs';
 import { auditDeck } from './audit.mjs';
 import { leavesFolder } from './bundle-contain.mjs';
 import {
   designSystemRefs, packageVerdict, resolveDesignSystemRef, deckDesignSystemVersions, linkedStylesheets, migrationStatus, behindMessage,
 } from './design-system-refs.mjs';
-import { composeRenames, migrationsOf } from '../tools/design-system-migrations.mjs';
+import { composeRenames, migrationsOf } from '../shared/design-system-migrations.mjs';
 import { markedSources } from './theme-refs.mjs';
-import { parseColor, toOklab } from '../tools/color.mjs';
-import { ON_PALETTE_DISTANCE, offRoleColours, nearestRole, resolveTokenColours } from '../tools/brand-palette.mjs';
+import { parseColor, toOklab } from '../shared/color.mjs';
+import { ON_PALETTE_DISTANCE, offRoleColours, nearestRole, resolveTokenColours } from '../shared/brand-palette.mjs';
 import { serveForRender } from './serve.mjs';
 import { printUrl, invisibleSaid } from './pdf.mjs';
-import { invisibleMessage } from '../tools/invisible-in-print.mjs';
+import { invisibleMessage } from '../shared/invisible-in-print.mjs';
 import { configBlock, hasDoctype, isDeck } from './runtime-link.mjs';
-import { attributeFindings, configFindings } from '../tools/vocabulary.mjs';
-import { stepRuns } from '../tools/steps.mjs';
+import { attributeFindings, configFindings } from '../shared/vocabulary.mjs';
+import { stepRuns } from '../shared/steps.mjs';
 import { runMain } from './util.mjs';
 import { translationFindings } from './translate-files.mjs';
 import { legacyWriting, migrateWriting } from './migrate-writing.mjs';
@@ -898,7 +898,7 @@ export function staticFindings(html, { dir = '.', exists = existsSync, designSys
       designSystemFindings(attrs['data-template'], tree, systems, configured.map((r) => r.ref),
         (rule, message) => out.push(finding('warn', rule, slide, head, message)));
     }
-    // ⟨CLICK⟩ markers against build clicks (tools/click-match.mjs, #929), as
+    // ⟨CLICK⟩ markers against build clicks (shared/click-match.mjs, #929), as
     // far as the file can count them: a provider's steps exist only once the
     // runtime has read them, so such a slide is left to the render half,
     // which counts them in the browser and replaces this estimate when it runs.
@@ -938,7 +938,7 @@ export function staticFindings(html, { dir = '.', exists = existsSync, designSys
 
   const tree = parseTree(src);
 
-  // A word Decklight does not know (tools/vocabulary.mjs): `data-buld`, a
+  // A word Decklight does not know (shared/vocabulary.mjs): `data-buld`, a
   // build effect spelled `fade-upp`, a configuration key typed `trasition`
   // all render as if absent, and nothing else would ever say so.
   const titles = new Map();

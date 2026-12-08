@@ -70,7 +70,7 @@ import { resolveEngine, engineBlocker, engineMenu, engineStatus, ENGINES, listVo
 import { loadTtsConfig, runSetupWizard, ttsConfigPath } from './tts-setup.mjs';
 import { argReader, isMain, parsePort, badPort } from './args.mjs';
 import { readBody, gateBridge, refuse, bridgeSession, JSON_MAX } from './bridge.mjs';
-import { forEngine } from './sentences.mjs';
+import { forEngine } from '../shared/sentences.mjs';
 import { installedVoices } from '../cli/units.mjs';
 import { readyLine } from '../cli/banner.mjs';
 

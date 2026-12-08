@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // A code block's settings from the inspector's Options tab (PRESENTING_EDITING,
-// CODE_AND_MATH): the shared reading of them (tools/code-options.mjs), the
+// CODE_AND_MATH): the shared reading of them (shared/code-options.mjs), the
 // server's one transform (setElementOptions) and its route.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { registerSlideRoutes } from '../cli/edit-slides.mjs';
 import { createHistory, setElementOptions, undoMeta, whatWrote } from '../cli/edit.mjs';
-import { CODE_LANGUAGES, FIT_MODES, calloutBlocks, calloutSteps, calloutsOf, calloutsSpec, fitAttr, fitOf, languageOf, lineCount, linesError, specOf, stepError, stepsOf, toggleLine } from '../tools/code-options.mjs';
+import { CODE_LANGUAGES, FIT_MODES, calloutBlocks, calloutSteps, calloutsOf, calloutsSpec, fitAttr, fitOf, languageOf, lineCount, linesError, specOf, stepError, stepsOf, toggleLine } from '../shared/code-options.mjs';
 import { hljs } from '../src/code/code.js';
 import { tmp } from './helpers.mjs';
 

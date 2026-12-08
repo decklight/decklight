@@ -56,7 +56,7 @@ export const ALL = [
 ];
 
 /**
- * The two lint harnesses read `themes/` and `tools/`, never the built runtime —
+ * The two lint harnesses read `themes/` and `shared/`, never the built runtime —
  * so a change to `src/` does not implicate them, and a change to a theme does.
  * Kept as a named set because "every harness except the ones that never open a
  * browser" is the distinction the rules below keep needing.
@@ -106,9 +106,9 @@ const RULES = [
   [/^src\/core\/hud\.js$/, ENGINE, 'clock and progress live on the engine'],
   [/^src\/core\/slide-media\.js$/, [...ENGINE, 'pdf-render'], 'a slide\'s own videos: the engine harness steps through them, print shows their first frame'],
   [/^src\/core\/finder\.js$/, [...ENGINE, 'review-render'], 'slide titles: the finder names them, review anchors by them'],
-  [/^(src\/core\/steps\.js|tools\/steps\.mjs)$/, ['steps-render', 'pdf-render', ...ENGINE], 'a run\'s strip: drawn, numbered, printed, and folded in the finder'],
+  [/^(src\/core\/steps\.js|shared\/steps\.mjs)$/, ['steps-render', 'pdf-render', ...ENGINE], 'a run\'s strip: drawn, numbered, printed, and folded in the finder'],
   [/^src\/core\/travel\.js$/, ['travel-render', 'engine-render:builds', 'engine-render:diagrams', 'edit-e2e'], 'a token along a wire: its trip, its end state, print and the overview; the Builds tab row and Wire ▸ that add and set it'],
-  [/^src\/core\/conversation(-menu)?\.js$|^tools\/conversation\.mjs$/, ['conversation-render', 'pdf-render', 'engine-render:blocks', 'edit-e2e'], 'a conversation: its bubbles, its scroll to the newest turn, its printed page, and Turn ▸'],
+  [/^src\/core\/conversation(-menu)?\.js$|^shared\/conversation\.mjs$/, ['conversation-render', 'pdf-render', 'engine-render:blocks', 'edit-e2e'], 'a conversation: its bubbles, its scroll to the newest turn, its printed page, and Turn ▸'],
   [/^src\/core\/figure\.js$/, ['figure-render', 'starter-render', 'pdf-render'], 'figures: their clamp and their count, the starter\'s figures slide, and the printed page'],
   [/^src\/terminal\//, ['player-render'], 'the cast player'],
   [/^src\/code\/fit\.js$/, ['fit-render', 'pdf-render', 'lines-render'], 'data-fit, the print view pdf reads it from, and the gutter a line walk keeps for its callouts'],
@@ -125,7 +125,7 @@ const RULES = [
   [/^cli\/(init|starter-full)\.mjs$/, ['starter-render'], 'the starter deck init writes, walked in every theme'],
   [/^cli\/deckfile\.mjs$/, ['deckfile-render'], 'the .decklight container'],
   [/^cli\/pdf\.mjs$/, ['pdf-render', 'print-visibility-render'], 'PDF export, and what it says about a slide that prints with a hole'],
-  [/^tools\/invisible-in-print\.mjs$/, ['print-visibility-render', 'pdf-render'], 'the sentence pdf, check and the Check deck panel say about a slide that prints with a hole'],
+  [/^shared\/invisible-in-print\.mjs$/, ['print-visibility-render', 'pdf-render'], 'the sentence pdf, check and the Check deck panel say about a slide that prints with a hole'],
   [/^cli\/pptx-export\.mjs$/, ['pptx-render', 'lines-render'], 'PowerPoint export, and the printed page it asks for (capture=print)'],
   [/^tools\/pptx-write\.mjs$/, ['pptx-render'], 'the file the PowerPoint export writes'],
   [/^cli\/(edit|shot)\.mjs$/, ['shot-render'], 'the deck server, and the screenshot containment it asserts'],
@@ -134,16 +134,18 @@ const RULES = [
   [/^cli\/(units|marketplace|loader|pin)\.mjs$/, ['pin-render', 'extension-check-render'],
     'unit pinning and the admission check'],
   [/^tools\/extension-check\.mjs$/, ['extension-check-render'], 'the admission gate itself'],
-  [/^tools\/(theme-check|color)\.mjs$/, LINT, 'the theme lints'],
+  [/^shared\/(theme-check|color|brand-palette)\.mjs$/, ALL, 'theme linting, generation, and styling in the browser and CLI'],
   [/^tools\/chrome\.mjs$/, ALL, 'every harness starts a browser through it'],
   [/^tools\/render-theme\.mjs$/, ['pdf-render', 'pptx-render', 'shot-render'], 'the theme a render is told to open on'],
-  [/^tools\/review-anchor\.mjs$/, ['review-render'], 'the anchor resolver both halves share'],
-  [/^tools\/code-options\.mjs$/, ['engine-render:blocks', 'edit-e2e', 'lines-render'], 'a code block\'s settings: the Options tab shows them, the edit server writes them, and the runtime reads its callouts'],
-  [/^tools\/vocabulary\.mjs$/, ['engine-render:palette'], 'the authoring vocabulary: Check deck… reads it off the live page'],
+  [/^shared\/review-anchor\.mjs$/, ['review-render'], 'the anchor resolver both halves share'],
+  [/^shared\/code-options\.mjs$/, ['engine-render:blocks', 'edit-e2e', 'lines-render'], 'a code block\'s settings: the Options tab shows them, the edit server writes them, and the runtime reads its callouts'],
+  [/^shared\/vocabulary\.mjs$/, ['engine-render:palette'], 'the authoring vocabulary: Check deck… reads it off the live page'],
   [/^tools\/(tts-engines|local-voice|voiceover-server|lipsync)\.mjs$/, [...NARRATION, 'record-render'],
     'the voice bridge narration talks to'],
   [/^themes\//, ['render', 'starter-render', ...LINT], 'a theme, the gates that read every theme, and the full starter walked in each'],
   [/^demo\//, ['render'], 'the smoke deck itself'],
+
+  [/^shared\//, ALL, 'a shared module can affect the runtime and CLI'],
 
   // ── things no harness reads ────────────────────────────────────────────
   // Named explicitly rather than left to the fallback, so "nothing" is a

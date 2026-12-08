@@ -3,12 +3,12 @@
 
 // The editor, checks, video, and voiceover share the stage’s slide addresses.
 
-import { parseHtmlTree } from './html-tokens.mjs';
-import { decodeHtmlEntities, TEXT_ENTITIES } from './html-entities.mjs';
-import { escapeHtml } from './escape.mjs';
-import { PAUSE_MARK, CLICK_MARK, hasWords, notesMarks } from './sentences.mjs';
+import { parseHtmlTree } from '../shared/html-tokens.mjs';
+import { decodeHtmlEntities, TEXT_ENTITIES } from '../shared/html-entities.mjs';
+import { escapeHtml } from '../shared/escape.mjs';
+import { PAUSE_MARK, CLICK_MARK, hasWords, notesMarks } from '../shared/sentences.mjs';
 
-export { htmlTokens, RAW_TEXT_ELEMENTS } from './html-tokens.mjs';
+export { htmlTokens, RAW_TEXT_ELEMENTS } from '../shared/html-tokens.mjs';
 
 /**
  * A section's `<aside class="notes">`. Capture group [1] is the inner HTML (what
@@ -208,7 +208,7 @@ export const cleanNotes = (s, { marks = false } = {}) => decodeNoteEntities(read
  * A slide's notes markup with every marker in its one canonical form, the way
  * the runtime reads them: brackets written as entities are brackets, and
  * `[pause]`, `<click>`, `<slow>…</slow>` and the rest are `⟨PAUSE⟩`,
- * `⟨CLICK⟩`, `⟨SLOW⟩…⟨/SLOW⟩` (tools/sentences.mjs `notesMarks`). Everything
+ * `⟨CLICK⟩`, `⟨SLOW⟩…⟨/SLOW⟩` (shared/sentences.mjs `notesMarks`). Everything
  * that splits the raw file on a marker reads it through this first.
  */
 export const readNotes = (s) => notesMarks(markBrackets(s));

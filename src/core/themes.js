@@ -10,7 +10,8 @@
 // forwarding calls; nothing else in the engine now knows that a theme can be a
 // <style> element, or that packs exist.
 
-import { generateTheme, tokensToCss, luminance } from './themegen.js';
+import { generateTheme, tokensToCss } from './themegen.js';
+import { luminance } from '../../shared/color.mjs';
 import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 import { createPreview } from './preview.js';
 import { readPref, readJson, writePref, writeJson } from './prefs.js';

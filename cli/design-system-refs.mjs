@@ -34,10 +34,10 @@
 
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
-import { escapeHtml } from '../tools/escape.mjs';
+import { escapeHtml } from '../shared/escape.mjs';
 import { SVG_PICTURE_HEADERS } from './svg-picture.mjs';
-import { DESIGN_SYSTEM_API_VERSION, ASSET_EXTENSIONS, tokenPrefixOf } from '../tools/design-system-format.mjs';
-import { pendingMigrations, composeRenames, findRenamed, majorOf, applyRenames, RENAME_KINDS } from '../tools/design-system-migrations.mjs';
+import { DESIGN_SYSTEM_API_VERSION, ASSET_EXTENSIONS, tokenPrefixOf } from '../shared/design-system-format.mjs';
+import { pendingMigrations, composeRenames, findRenamed, majorOf, applyRenames, RENAME_KINDS } from '../shared/design-system-migrations.mjs';
 import { configBlock, isDeck } from './runtime-link.mjs';
 import { configHome, loadRegistry, loadCatalog, MarketplaceError, NAME_RE } from './marketplace.mjs';
 import {

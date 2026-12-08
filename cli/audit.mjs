@@ -1,8 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-import { decodeHtmlEntities, URL_ENTITIES } from '../tools/html-entities.mjs';
-import { htmlTokens } from '../tools/html-tokens.mjs';
+import { decodeHtmlEntities, URL_ENTITIES } from '../shared/html-entities.mjs';
+import { htmlTokens } from '../shared/html-tokens.mjs';
 /**
  * The ingredients label — what a deck will execute, itemised.
  *

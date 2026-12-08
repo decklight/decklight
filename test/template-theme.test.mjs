@@ -12,7 +12,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseTemplateTheme, themeFromTemplate } from '../tools/template-theme.mjs';
-import { validateTheme } from '../tools/theme-check.mjs';
+import { validateTheme } from '../shared/theme-check.mjs';
 import { unzip } from '../tools/zip.mjs';
 import { zipSync } from '../cli/zip.mjs';
 import { cli } from './helpers.mjs';

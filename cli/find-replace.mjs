@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { badRequest } from './edit-errors.mjs';
-import { decodeHtmlEntities, TEXT_ENTITIES } from '../tools/html-entities.mjs';
+import { decodeHtmlEntities, TEXT_ENTITIES } from '../shared/html-entities.mjs';
 /**
  * Find and replace across a deck (PRESENTING_EDITING): a phrase looked for in
  * the FILE's text, never in the page's DOM, which the engine rewrites (code

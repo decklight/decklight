@@ -1,7 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-import { decodeHtmlEntities } from './html-entities.mjs';
+import { decodeHtmlEntities } from '../shared/html-entities.mjs';
 // A small XML reader, for reading Office parts and nothing else.
 //
 // Regex would do for a flat scrape, and does not do here: a table cell holds

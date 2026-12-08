@@ -6,7 +6,7 @@
 // extras rather than its own copy of the whole.
 
 import { createHash } from 'node:crypto';
-import { normalizeDeckPath } from '../tools/deck-identity.mjs';
+import { normalizeDeckPath } from '../shared/deck-identity.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

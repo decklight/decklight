@@ -5,7 +5,7 @@
 // #1188): the run's groups in order, the one this slide is in lit in the
 // accent, the ones done muted, and "3 of 7" when the run numbers its slides.
 //
-// Drawn by the runtime from what the slides say (tools/steps.mjs), on every
+// Drawn by the runtime from what the slides say (shared/steps.mjs), on every
 // sync, so a slide inserted, split, moved or hidden renumbers the run with
 // nothing to retype; the file holds only the run's groups and each slide's.
 // The strip is the engine's, like the background layer and the hero logo: it
@@ -18,7 +18,7 @@
 // slide template with an empty `data-slot="steps"` gets the strip in that
 // slot instead.
 
-import { stepRuns, stepLabel } from '../../tools/steps.mjs';
+import { stepRuns, stepLabel } from '../../shared/steps.mjs';
 
 /** The strip's class: what every reader of a slide's content leaves out. */
 export const STEPS_CLASS = 'decklight-steps';

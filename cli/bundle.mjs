@@ -52,8 +52,8 @@ import { addedThemeStyle, markedRefs, markedShipped, markedSources, resolveTheme
 import { bundleDesignSystem, designSystemRefs, packageVerdict, resolveDesignSystemRef } from './design-system-refs.mjs';
 import { bundleFont, fontRefs, fontVerdict, resolveFontRef } from './font-refs.mjs';
 import { MarketplaceError } from './marketplace.mjs';
-import { escapeHtml } from '../tools/escape.mjs';
-import { faceKeyParams } from '../tools/face-key.mjs';
+import { escapeHtml } from '../shared/escape.mjs';
+import { faceKeyParams } from '../shared/face-key.mjs';
 import { readManifest } from '../tools/deck-family.mjs';
 import { isMain } from '../tools/args.mjs';
 import { AUDIO_CHOICES, CODECS, estimateAudio, inlineAudio, narrationAudio, sizeLabel } from './bundle-audio.mjs';

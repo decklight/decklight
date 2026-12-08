@@ -29,10 +29,10 @@ import { openPage } from './cdp.mjs';
 import { argReader, isMain } from './args.mjs';
 import { renderThemeParams } from './render-theme.mjs';
 import { injectBeforeBodyEnd, sectionBodies, isHiddenSection, NOTES_ASIDE, cleanNotes, notesSegments, deckLang } from './deck-html.mjs';
-import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, valuesOf, videoFileName } from './video-options.mjs';
+import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, valuesOf, videoFileName } from '../shared/video-options.mjs';
 import { containerBounds, deckModules, slug } from '../cli/bundle-module.mjs';
 import { deckTitle } from '../cli/runtime-link.mjs';
-import { splitSentences, speechRuns, stripAudioTags, PAUSE_MARK, CLICK_MARK, canonMarks, hasWords } from './sentences.mjs';
+import { splitSentences, speechRuns, stripAudioTags, PAUSE_MARK, CLICK_MARK, canonMarks, hasWords } from '../shared/sentences.mjs';
 import { serveForRender } from '../cli/serve.mjs';
 import { run as runBounded, PROBE_MS } from './exec.mjs';
 import { staleSlides, slideTexts, priorSlideTexts, slideNotes, slideBeats, scriptDrift, markerPauses } from './narration-manifest.mjs';
@@ -42,10 +42,10 @@ import { characterMode, lipsyncAfterVoicing, haveRhubarb } from './lipsync-auto.
 import { createEngine, engineStatus, engineBlocker, ENGINES, piperModelDir } from './tts-engines.mjs';
 import { loadTtsConfig } from './tts-setup.mjs';
 import { createTtsCache } from './tts-cache.mjs';
-import { faceLayout } from './face-layout.mjs';
-import { faceKeyParams, validFaceCrop } from './face-key.mjs';
+import { faceLayout } from '../shared/face-layout.mjs';
+import { faceKeyParams, validFaceCrop } from '../shared/face-key.mjs';
 import { videoCache, videoDigest, videoMarkup } from './video-cache.mjs';
-import { COUNT_MS } from './figure-count.mjs';
+import { COUNT_MS } from '../shared/figure-count.mjs';
 import { captureLive } from './video-live.mjs';
 import { visemeMismatch, wavDuration } from './viseme-match.mjs';
 import { mouthFromFile } from './mouth-file.mjs';
@@ -384,7 +384,7 @@ function visemeCheck(dir, rhubarb = rhubarbHere()) {
  * The viseme timeline for each `{ audio, file, duration }`, checked against
  * that audio. The CLI remakes bad sidecars by default (tools/lipsync.mjs);
  * when that cannot run (no Rhubarb), the mouth is read from the voice itself
- * (tools/mouth.mjs), less exact than Rhubarb and nothing written to disk,
+ * (shared/mouth.mjs), less exact than Rhubarb and nothing written to disk,
  * rather than stopping. Only audio that cannot even be read stops the export.
  * `skipBad` (exporting as-is) neither remakes nor reads.
  * Returns file → timeline.
@@ -775,7 +775,7 @@ function wrapCue(text, line = CUE_MAX_CHARS / 2) {
  * frame's real audio.
  *
  * The unit is the sentence, split by the very function the live captions use
- * (`splitSentences`, tools/sentences.mjs), so a video's subtitles break
+ * (`splitSentences`, shared/sentences.mjs), so a video's subtitles break
  * where the deck's captions do. Within one beat the audio is ONE file, so
  * where a sentence starts inside it is read off the clip's own pauses
  * (`alignToPauses`); a clip with none to read is shared out by length. The breath
@@ -1773,7 +1773,7 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
     const chrome = chromeBin('video');
     const work = mkdtempSync(join(tmpdir(), 'decklight-video-'));
     const media = new Map();
-    media.set(FIGURE_MODULE, fileURLToPath(new URL('./figure-count.mjs', import.meta.url)));
+    media.set(FIGURE_MODULE, fileURLToPath(new URL('../shared/figure-count.mjs', import.meta.url)));
     let server;
     let total;
     try {

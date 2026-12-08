@@ -26,7 +26,7 @@
 import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 import { readPref, writePref } from './prefs.js';
 import { pageDesignSystems } from './design-system.js';
-import { STACKS } from '../../tools/font-stacks.mjs';
+import { STACKS } from '../../shared/font-stacks.mjs';
 import { UNDO_CHORD } from './undo-chord.js';
 import { deckFetch } from './session.js';
 

@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setDeckConfig, setDeckTitle, deckTitle, deckSettings, deckConfigSource, DECK_SETTINGS } from '../cli/runtime-link.mjs';
-import { CONFIG_KEYS } from '../tools/vocabulary.mjs';
+import { CONFIG_KEYS } from '../shared/vocabulary.mjs';
 
 const data = (inner, title = '<title>Talk</title>') => `<!doctype html>
 <html><head>

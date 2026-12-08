@@ -44,7 +44,7 @@ import { refProblem } from './marketplace.mjs';
 import { putBlob, remoteHead } from './git-tree.mjs';
 import { reviewPathFor, parseReview, mergeById, serializeRecord, slugUser, branchName } from './review-store.mjs';
 import { reviewState } from './review-ref.mjs';
-import { foldReview } from '../tools/review-anchor.mjs';
+import { foldReview } from '../shared/review-anchor.mjs';
 import { reviewerIdentity } from './review-routes.mjs';
 import { ghReady } from './init.mjs';
 

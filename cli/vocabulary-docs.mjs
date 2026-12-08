@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * What each word of tools/vocabulary.mjs means, for a person: where an
+ * What each word of shared/vocabulary.mjs means, for a person: where an
  * attribute goes (when that matters) and one line on what it does, and the
  * same line for each configuration key. Joined to the table by name when the
  * editor support files are written (cli/editor-support.mjs).

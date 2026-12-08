@@ -25,7 +25,7 @@
  */
 
 import { isImeKey } from './overlay.js';
-import { toOklab } from '../../tools/color.mjs';
+import { toOklab } from '../../shared/color.mjs';
 import { conceptFill } from './svg.js';
 import { UNDO_CHORD } from './undo-chord.js';
 

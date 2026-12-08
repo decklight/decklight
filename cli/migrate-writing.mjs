@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path';
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { deckFamily } from '../tools/deck-family.mjs';
 import { decodeNoteEntities, elementChildRanges, sectionCloseIndex, splitOpenTag } from '../tools/deck-html.mjs';
-import { escapeHtml } from '../tools/escape.mjs';
+import { escapeHtml } from '../shared/escape.mjs';
 import { attrList, attrOf, withAttr, withStyle } from './edit-address.mjs';
 import { deckParts, formatRecord, parseRecord, slideParts, slideShape } from './translate-core.mjs';
 import { recordOf, resolveSource } from './translate-files.mjs';

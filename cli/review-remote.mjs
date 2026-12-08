@@ -40,7 +40,7 @@ import { runGit, classifyFailure } from './upstream.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { parseReview, mergeById, reviewPathFor } from './review-store.mjs';
-import { foldReview } from '../tools/review-anchor.mjs';
+import { foldReview } from '../shared/review-anchor.mjs';
 
 /** Every review branch a remote has. A literal, not built from anything. */
 const REVIEW_GLOB = 'refs/heads/review/*';

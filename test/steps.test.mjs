@@ -3,12 +3,12 @@
 
 // A run of slides that shows where it is (SPEC DECK_ANATOMY, #1188): where it
 // starts and ends, which group each slide is in, how it is counted, and the
-// one finding `decklight check` makes of it. tools/steps.mjs is the one
+// one finding `decklight check` makes of it. shared/steps.mjs is the one
 // reading the strip, the finder and the check share.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSteps, listSteps, stepRuns, stepLabel, stepKey, STEP_GROUPS_MAX } from '../tools/steps.mjs';
+import { parseSteps, listSteps, stepRuns, stepLabel, stepKey, STEP_GROUPS_MAX } from '../shared/steps.mjs';
 import { staticFindings } from '../cli/check.mjs';
 
 test('a run\'s groups: comma-separated, trimmed, each once, bounded', () => {

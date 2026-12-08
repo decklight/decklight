@@ -126,6 +126,17 @@ export function contrast(c1, c2) {
   return (l1 + 0.05) / (l2 + 0.05);
 }
 
+/** HSL (degrees and percentages) to 8-bit sRGB channels. */
+export function hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360; s = Math.max(0, Math.min(100, s)) / 100; l = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const seg = Math.floor(h / 60) % 6;
+  const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][seg];
+  return rgb.map((v) => Math.round((v + m) * 255));
+}
+
 /** [r,g,b] → { h(0–360), s(0–100), l(0–100), chroma(0–1) }. */
 export function rgbToHsl([r, g, b]) {
   r /= 255; g /= 255; b /= 255;

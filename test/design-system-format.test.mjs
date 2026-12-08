@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { rmTemp } from './helpers.mjs';
 import {
   checkPackage, parseTemplates, templateProblems, svgProblems, readManifest, DESIGN_SYSTEM_API_VERSION, ASSET_WARN_BYTES,
-} from '../tools/design-system-format.mjs';
+} from '../shared/design-system-format.mjs';
 import { readPackage, checkDir } from '../cli/design-system.mjs';
 import { validateManifest, INSTALL_HINT } from '../cli/marketplace.mjs';
 
@@ -320,13 +320,13 @@ test('nothing about design systems says "layout": the code, and SPEC DESIGN_SYST
   const files = [
     ...fs.readdirSync(path.join(root, 'cli')).filter((f) => /^design-system.*\.mjs$/.test(f)).map((f) => `cli/${f}`),
     ...fs.readdirSync(path.join(root, 'src/core')).filter((f) => /^design-system.*\.js$/.test(f)).map((f) => `src/core/${f}`),
-    'tools/design-system-format.mjs',
+    'shared/design-system-format.mjs',
   ];
   assert.ok(files.length >= 4, `the globs found too little: ${files}`);
   const allowed = (file, line) => line.includes('ds-layout-attr')
     || (file === 'src/core/design-system.js' && line.includes('the built-in `data-layout`'))
     // This module parses narrator placement for data-face on a template.
-    || (file === 'tools/design-system-format.mjs' && /^import [^'"]+ from '\.\/face-layout\.mjs';$/.test(line))
+    || (file === 'shared/design-system-format.mjs' && /^import [^'"]+ from '\.\/face-layout\.mjs';$/.test(line))
     // leaving a template for a built-in layout (PRESENTING_EDITING): the built-in word, said as such
     || (file === 'SPEC.md' && line.includes('names a built-in layout'));
   const word = /\blayouts?\b/i;   // grep -w -i 'layouts?': a hyphen is a boundary

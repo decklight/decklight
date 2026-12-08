@@ -13,7 +13,7 @@
 //
 // Outputs, next to the audio they belong to (config: narration.files dir):
 //   --visemes (default) — slide-NN.visemes.json  (timeline v1, via Rhubarb;
-//                         without it, read from the voice: tools/mouth.mjs)
+//                         without it, read from the voice: shared/mouth.mjs)
 //   --video             — slide-NN.mp4           (muted talking head)
 //
 // Rhubarb wants WAV: slide-NN.wav is used when present (voiceover.mjs
@@ -52,7 +52,7 @@ import { createVeo, DEFAULT_PROMPT, VEO_MODELS } from './veo.mjs';
 import { argReader } from './args.mjs';
 import { runRhubarb, runWav2lip, runSadtalker, muteFaststart } from './lipsync-engines.mjs';
 import { run, PROBE_MS, CODEC_MS } from './exec.mjs';
-import { captioned, canonMarks } from './sentences.mjs';
+import { captioned, canonMarks } from '../shared/sentences.mjs';
 import { loadLipsyncConfig, parsePortrait } from './lipsync-config.mjs';
 import { audioStamp, visemeHash, visemeMismatch, wavDuration } from './viseme-match.mjs';
 import { mouthFromFile } from './mouth-file.mjs';
@@ -124,7 +124,7 @@ function defaultJobs() {
 const have = (bin, flags = ['--version']) => {
   try { run(bin, flags, { stdio: 'ignore', timeout: PROBE_MS }); return true; } catch (e) { return e?.code !== 'ENOENT'; }
 };
-// Without Rhubarb the mouth is read from the voice (tools/mouth.mjs): less
+// Without Rhubarb the mouth is read from the voice (shared/mouth.mjs): less
 // exact, seconds for a whole track, and marked `source: 'builtin'`, so every
 // reader takes it as out of date once Rhubarb is here (tools/viseme-match.mjs).
 const rhubarbHere = !doVisemes || have(rhubarb);

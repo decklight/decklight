@@ -2,10 +2,11 @@ import globals from 'globals';
 
 const node = ['cli/**/*.mjs', 'tools/**/*.mjs', 'test/*.mjs', 'build.mjs'];
 const browser = ['src/**/*.js', 'src/**/*.mjs'];
+const shared = ['shared/**/*.js', 'shared/**/*.mjs'];
 
 export default [
   {
-    files: [...node, ...browser],
+    files: [...node, ...browser, ...shared],
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
       'no-undef': 'error',
@@ -42,7 +43,7 @@ export default [
     files: [
       'cli/edit.mjs', 'src/core/editmode.js', 'src/core/engine.js',
       'src/core/narration.js', 'src/core/review.js', 'src/core/shapes.js',
-      'tools/brand-palette.mjs',
+      'shared/brand-palette.mjs',
     ],
     rules: { 'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none', ignoreRestSiblings: true }] },
   },
@@ -50,7 +51,7 @@ export default [
   {
     files: [
       'src/core/chartdata.js', 'src/core/charts.js', 'src/core/inspect-facts.js',
-      'src/core/inspector.js', 'src/core/themes.js', 'tools/chart-spec.mjs',
+      'src/core/inspector.js', 'src/core/themes.js', 'shared/chart-spec.mjs',
     ],
     rules: { 'no-implicit-coercion': ['warn', { allow: ['!!'] }] },
   },

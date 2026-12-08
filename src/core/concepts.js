@@ -11,7 +11,7 @@
 // `concepts` event. Digits 1–6 pin the selected concept to a slot, 0 (or ⌫)
 // takes the pin off and the name falls back to its stable hash.
 
-import { escapeHtml } from './escape.js';
+import { escapeHtml } from '../../shared/escape.mjs';
 import { isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { conceptFill, conceptSlot } from './svg.js';
 import { UNDO_CHORD } from './undo-chord.js';

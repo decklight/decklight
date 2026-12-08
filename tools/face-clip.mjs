@@ -16,8 +16,8 @@
 
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NO_SCREEN, SAMPLE_WIDTH, SAMPLE_HEIGHT, sampleFaceKey, setManifestFaceKey, validFaceCrop } from './face-key.mjs';
-import { validFaceZoom } from './face-layout.mjs';
+import { NO_SCREEN, SAMPLE_WIDTH, SAMPLE_HEIGHT, sampleFaceKey, setManifestFaceKey, validFaceCrop } from '../shared/face-key.mjs';
+import { validFaceZoom } from '../shared/face-layout.mjs';
 import { readManifest } from './deck-family.mjs';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { runAsync, CODEC_MS, PROBE_MS } from './exec.mjs';

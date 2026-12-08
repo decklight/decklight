@@ -26,7 +26,7 @@
 // admitted and again when it was served; it is checked a THIRD time here, on
 // the clone, because this is the copy that becomes live DOM.
 
-import { NAME_RE, isTemplateRef, parseTemplateRef } from '../../tools/design-system-format.mjs';
+import { NAME_RE, isTemplateRef, parseTemplateRef } from '../../shared/design-system-format.mjs';
 
 export { isTemplateRef, parseTemplateRef };
 

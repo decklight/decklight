@@ -1,8 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-import { decodeHtmlEntities } from '../../tools/html-entities.mjs';
-import { htmlTokens } from '../../tools/html-tokens.mjs';
+import { decodeHtmlEntities } from '../../shared/html-entities.mjs';
+import { htmlTokens } from '../../shared/html-tokens.mjs';
 /**
  * A chart's numbers as a grid (the inspector's Data tab, SPEC CHARTS and
  * PRESENTING_EDITING): read from the chart's own JSON, edited a cell at a
@@ -20,7 +20,7 @@ import { htmlTokens } from '../../tools/html-tokens.mjs';
  * node:test without a browser.
  */
 
-import { cellNumber, resolveAt } from '../../tools/chart-spec.mjs';
+import { cellNumber, resolveAt } from '../../shared/chart-spec.mjs';
 
 // ---------------------------------------------------------------------------
 // the JSON, as offsets
@@ -199,7 +199,7 @@ export const GRID_TYPES = ['bar', 'line', 'area', 'pie', 'donut'];
 const isPie = (t) => t === 'pie' || t === 'donut';
 
 // Cell text → the JSON it writes: shared with the chart itself, which reads
-// a value the way a cell does (tools/chart-spec.mjs).
+// a value the way a cell does (shared/chart-spec.mjs).
 export { cellNumber };
 
 /** The type a chart is, from its `data-chart` attribute or else its JSON, donut told apart: `{ type, from }`. */
@@ -1018,7 +1018,7 @@ const escAttr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
  * chart's JSON may say `"<b>"` and it is no tag).
  */
 function tagsOf(html) {
-  /** @type {(Extract<import('../../tools/html-tokens.mjs').HtmlToken, {type: 'start' | 'end'}> & {close: boolean, contentEnd?: number})[]} */
+  /** @type {(Extract<import('../../shared/html-tokens.mjs').HtmlToken, {type: 'start' | 'end'}> & {close: boolean, contentEnd?: number})[]} */
   const tags = [];
   for (const token of htmlTokens(html)) {
     if (token.type === 'rawtext') tags.at(-1).contentEnd = token.end;

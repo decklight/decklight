@@ -3,7 +3,7 @@
 
 // The marketplace admission gate for build-time code (MARKETPLACE.md
 // EXTENSIONS#CHECK, SPEC EXTENSIONS_CHECK) — what `decklight library gate transform`
-// runs. Lives under tools/, which ships, for the reason tools/theme-check.mjs
+// runs. Lives under tools/, which ships, for the reason shared/theme-check.mjs
 // already gives: test/ does not, so a marketplace's own CI needs this
 // reachable from the installed package, not from a suite that never travels.
 //

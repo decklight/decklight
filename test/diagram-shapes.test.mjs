@@ -14,8 +14,8 @@ import {
   setElementGeometry, addDiagramShape, duplicateDiagramNode, withTranslate, translateOf, shiftPathData, shiftPoints,
   formatCoord, createHistory, pathDataValue, pointsValue,
 } from '../cli/edit.mjs';
-import { SHAPES, SHAPE_LABELS, shapeGeometry, shapeBox, outlineOf, outlineToward } from '../tools/diagram-shapes.mjs';
-import { ATTRIBUTES } from '../tools/vocabulary.mjs';
+import { SHAPES, SHAPE_LABELS, shapeGeometry, shapeBox, outlineOf, outlineToward } from '../shared/diagram-shapes.mjs';
+import { ATTRIBUTES } from '../shared/vocabulary.mjs';
 import { registerSlideRoutes } from '../cli/edit-slides.mjs';
 import { resizeBox, followLabel, keepGrain, setTranslate, localStep, leadingTranslate, viewOf, clampPoint, clampStep } from '../src/core/shapes.js';
 import { tmp } from './helpers.mjs';
