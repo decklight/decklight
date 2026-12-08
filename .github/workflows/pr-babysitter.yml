@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # main, whatever woke the run: a review event would otherwise check out
           # the PR's merge commit, and with it the PR's copy of this workflow
@@ -177,7 +177,7 @@ jobs:
 
       - name: diagnose
         if: steps.gather.outputs.found == '1'
-        uses: anthropics/claude-code-action@d1f58ad5e6f4d2b79547e63e37c2116064135896 # v1.0.277
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         with:
           # A subscription token (`claude setup-token`), not a metered API key —
           # see ready-to-dev for the two ways a prepaid balance killed this. Only

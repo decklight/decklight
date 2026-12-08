@@ -123,7 +123,7 @@ jobs:
           echo "conflict=$conflict" >> "$GITHUB_OUTPUT"
           echo "#$N on $branch — failing:$failing conflicting:$conflict"
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.pr.outputs.branch }}
           fetch-depth: 0 # a rebase onto main needs history; so does the DCO check
@@ -134,7 +134,7 @@ jobs:
           # job as a bundle, and the push job pushes them from a clean clone.
           persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
@@ -163,7 +163,7 @@ jobs:
           echo "sum=$(gitstate | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: fix it
-        uses: anthropics/claude-code-action@d1f58ad5e6f4d2b79547e63e37c2116064135896 # v1.0.277
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
         with:
@@ -318,7 +318,7 @@ jobs:
       # Push as CI_NUDGE_PAT when there is one, so GitHub is willing to start
       # CI from it; as GITHUB_TOKEN otherwise, which lands the commit but
       # leaves the checks stale. The PAT enters this job and no other.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.fix.outputs.branch }}
           fetch-depth: 0 # the bundle's prerequisites, and the DCO check, need history

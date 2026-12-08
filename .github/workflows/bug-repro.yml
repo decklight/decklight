@@ -58,13 +58,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # the agent gets a shell but never a token — publishing and posting
           # happen in later steps that hold GH_TOKEN themselves
           persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
@@ -102,7 +102,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: attempt the reproduction
-        uses: anthropics/claude-code-action@d1f58ad5e6f4d2b79547e63e37c2116064135896 # v1.0.277
+        uses: anthropics/claude-code-action@55f40d5a5f8e26ab89392273c9ba4aa91db07a19 # v1.0.295
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
         with:
