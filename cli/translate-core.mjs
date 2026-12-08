@@ -21,7 +21,7 @@
 
 import { createHash } from 'node:crypto';
 import { NOTES_ASIDE, decodeNoteEntities, readNotes, sectionCloseIndex, deckLang, deckSections, splitOpenTag } from '../tools/deck-html.mjs';
-import { CLICK_MARK, hasWords } from '../tools/sentences.mjs';
+import { CLICK_MARK, hasWords } from '../shared/sentences.mjs';
 import { textRuns } from './rewrite.mjs';
 import { deckTitle, setDeckTitle, withConfigKeys } from './runtime-link.mjs';
 

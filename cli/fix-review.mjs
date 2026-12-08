@@ -27,7 +27,7 @@
 // The routes take their bindings explicitly, like cli/edit-slides.mjs, so a
 // test drives them with a temp deck and no socket.
 
-import { fence } from '../tools/agent-fence.mjs';
+import { fence } from '../shared/agent-fence.mjs';
 import { deckOutline, slideNames } from './commit-message.mjs';
 import { SLIDES_TAIL, slideNamesPhrase } from '../tools/deck-html.mjs';
 import { slideOps } from './commit-split.mjs';

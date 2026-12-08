@@ -1,7 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-import { FACE_CORNERS, faceLayout, faceValue, parseFaceLayout } from '../../tools/face-layout.mjs';
+import { FACE_CORNERS, faceLayout, faceValue, parseFaceLayout } from '../../shared/face-layout.mjs';
 import { finishAuthorAnimations } from './print-visibility.js';
 import { pageDesignSystems } from './design-system.js';
 

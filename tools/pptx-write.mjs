@@ -26,7 +26,7 @@
  */
 
 import { zipSync } from '../cli/zip.mjs';
-import { escapeHtml as esc } from './escape.mjs';
+import { escapeHtml as esc } from '../shared/escape.mjs';
 
 const NS = {
   p: 'http://schemas.openxmlformats.org/presentationml/2006/main',

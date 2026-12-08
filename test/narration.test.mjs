@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { notesSegments } from '../tools/deck-html.mjs';
 import { speechRuns, stripPauses, PAUSE_MARK, canonMarks, markTags, notesMarks, spoken,
-  writtenMarks, stripAudioTags, forEngine, captioned, hasWords, markAudioTags, LONG_PAUSE, voicedPauses } from '../tools/sentences.mjs';
+  writtenMarks, stripAudioTags, forEngine, captioned, hasWords, markAudioTags, LONG_PAUSE, voicedPauses } from '../shared/sentences.mjs';
 
 // speechRuns as the ⟨PAUSE⟩ tests read it: words and holds
 const pauseRuns = (t) => { const { lead, runs } = speechRuns(t); return { lead, runs: runs.map(({ text, pause }) => ({ text, pause })) }; };

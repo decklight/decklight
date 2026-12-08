@@ -25,7 +25,7 @@
 // author).
 //
 // `foldReview` — turning the log into comments, resolved or not — lives in
-// tools/review-anchor.mjs instead, because the BROWSER needs it too and the
+// shared/review-anchor.mjs instead, because the BROWSER needs it too and the
 // runtime may never import from cli/. The dependency only ever points one way.
 
 /** The sidecar that belongs to a deck: `talk.html` → `talk.review.jsonl`. */

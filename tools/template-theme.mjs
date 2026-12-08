@@ -16,7 +16,7 @@
  * from them. Derives, not copies: a template has twelve colours and a theme
  * needs fifty-six tokens with contrast gates between them, so the rest is
  * chosen from the twelve and then PUSHED until every gate in
- * tools/theme-check.mjs clears — a link colour that reads on the slide
+ * shared/theme-check.mjs clears — a link colour that reads on the slide
  * background, six diagram fills a label can be read on, a code palette that
  * is legible on the block. The result is validated by the same function
  * `decklight theme gate` runs, and if it cannot be made to pass, that is
@@ -24,8 +24,8 @@
  */
 
 import { parseXml, find } from './ooxml.mjs';
-import { parseColor, contrast } from './color.mjs';
-import { validateTheme, GATES, settleMark } from './theme-check.mjs';
+import { parseColor, contrast } from '../shared/color.mjs';
+import { validateTheme, GATES, settleMark } from '../shared/theme-check.mjs';
 
 const SLOTS = ['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
 

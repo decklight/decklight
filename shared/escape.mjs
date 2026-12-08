@@ -1,7 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-// The Node side's HTML escape. One function, deliberately.
+// HTML escaping for the browser runtime and Node tools.
 //
 // This file replaced four of them: `cli/serve.mjs` escaped `& < >`,
 // `cli/bundle.mjs`'s escAttr escaped `& " <`, `tools/pptx.mjs` and
@@ -22,11 +22,6 @@
 // they are about what a SCRIPT body may contain, not what text may, and
 // `scriptSafe` in cli/util.mjs owns them.
 //
-// The runtime has its own copy in src/core/escape.js, because src/ is bundled
-// into a zero-dependency artifact and cannot import from tools/. A test pins
-// the two against each other so "its own copy" cannot become "its own
-// behaviour" (test/deck-html.test.mjs).
-
 /**
  * Escape `s` for HTML text or a double-quoted attribute value.
  *

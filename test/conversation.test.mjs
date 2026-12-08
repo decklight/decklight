@@ -13,14 +13,14 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { codeLanguage, callName, nextTurnRole, TURN_KINDS } from '../tools/conversation.mjs';
+import { codeLanguage, callName, nextTurnRole, TURN_KINDS } from '../shared/conversation.mjs';
 import { dedent } from '../src/core/conversation.js';
 import { setConversationTurn, createHistory } from '../cli/edit.mjs';
 import { registerSlideRoutes } from '../cli/edit-slides.mjs';
 import { insertStarter, ELEMENT_KINDS } from '../tools/starters.mjs';
 import { buildSteps, buildClicks, parseTree, staticFindings } from '../cli/check.mjs';
-import { attributeEntry, configFindings } from '../tools/vocabulary.mjs';
-import { turnGates, validateTheme } from '../tools/theme-check.mjs';
+import { attributeEntry, configFindings } from '../shared/vocabulary.mjs';
+import { turnGates, validateTheme } from '../shared/theme-check.mjs';
 import { tmp } from './helpers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

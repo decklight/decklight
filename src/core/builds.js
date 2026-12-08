@@ -5,7 +5,7 @@
 // The container opts in; the engine claims children. A step is either a DOM
 // element or one unit of a registered provider's count.
 
-import { computeGroups, orderItem } from '../../tools/build-groups.mjs';
+import { computeGroups, orderItem } from '../../shared/build-groups.mjs';
 import { pointAlong, shapeLength } from './stroke-geometry.js';
 import { routeConnectors } from './connectors.js';
 import { syncTravel, travelLabel } from './travel.js';
@@ -73,7 +73,7 @@ function stepSource(el) {
   return eligibleChildren(el);
 }
 
-// The click grouping rule lives in tools/build-groups.mjs, shared with
+// The click grouping rule lives in shared/build-groups.mjs, shared with
 // `decklight check` (#526); re-exported here for the engine's callers.
 export { computeGroups };
 

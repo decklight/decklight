@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { colorsIn, parseColor, parseColorAlpha } from '../tools/color.mjs';
-import { minContrast, validateTheme } from '../tools/theme-check.mjs';
+import { colorsIn, parseColor, parseColorAlpha } from '../shared/color.mjs';
+import { minContrast, validateTheme } from '../shared/theme-check.mjs';
 
 test('CSS literals normalize angle units, scale percentages, and reject malformed input', () => {
   for (const value of ['hsl(-30,50%,50%)', 'hsl(330 50% 50%)']) {

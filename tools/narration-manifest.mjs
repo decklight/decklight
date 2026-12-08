@@ -21,7 +21,7 @@ import { cacheKey } from './tts-cache.mjs';
 import { readsAudioTags } from './elevenlabs-tts.mjs';
 import { sectionBodies, NOTES_ASIDE, cleanNotes, readNotes, isHiddenSection, notesSegments } from './deck-html.mjs';
 import { deckConfig } from '../cli/runtime-link.mjs';
-import { PAUSE_MARK } from './sentences.mjs';
+import { PAUSE_MARK } from '../shared/sentences.mjs';
 
 /**
  * Each slide's notes as WRITTEN — the notes aside's markup, or a markdown

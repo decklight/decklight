@@ -20,7 +20,7 @@
  * deck… lists it.
  */
 
-import { shapeBox } from '../../tools/diagram-shapes.mjs';
+import { shapeBox } from '../../shared/diagram-shapes.mjs';
 
 /** A label's line height, in em: the server's LINE_HEIGHT_EM. */
 export const LINE_EM = 1.2;

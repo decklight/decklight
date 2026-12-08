@@ -1,7 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-// tools/vocabulary.mjs: the one table of what an author may write, and the
+// shared/vocabulary.mjs: the one table of what an author may write, and the
 // rules that read it. The first tests keep the table honest against the code
 // that acts on it, in both directions: a `data-*` name the runtime reads that
 // the table does not know would be reported as a typo of something, and an
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import {
   ATTRIBUTES, CONFIG_KEYS, ENGINE_ATTRIBUTES, attributeEntry, attributeFindings, configFindings,
   didYouMean, editDistance, isKnownAttribute, jsonErrorAt,
-} from '../tools/vocabulary.mjs';
+} from '../shared/vocabulary.mjs';
 import { staticFindings } from '../cli/check.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -62,8 +62,8 @@ test('every data-* name the runtime spells is in the table, as authored or as th
 });
 
 test('every name in the table is read somewhere: no entry completes in an editor for nothing', () => {
-  const corpus = [...sources('src', /\.(m?js|css)$/), ...sources('cli', /\.mjs$/), ...sources('tools', /\.mjs$/)]
-    .filter(([file]) => !file.endsWith(`tools${path.sep}vocabulary.mjs`) && !/cli[\\/](editor-support|vocabulary-docs)\.mjs$/.test(file));
+  const corpus = [...sources('src', /\.(m?js|css)$/), ...sources('cli', /\.mjs$/), ...sources('tools', /\.mjs$/), ...sources('shared', /\.mjs$/)]
+    .filter(([file]) => !file.endsWith(`shared${path.sep}vocabulary.mjs`) && !/cli[\\/](editor-support|vocabulary-docs)\.mjs$/.test(file));
   const spelled = new Set();
   for (const [, text] of corpus) for (const n of dataNames(text)) spelled.add(n);
   assert.deepEqual(ALL.filter((n) => !spelled.has(n)), []);

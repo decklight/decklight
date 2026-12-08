@@ -1,6 +1,6 @@
 // #1244: a viseme sidecar is checked against the audio it plays beside — in
 // the export (tools/video.mjs visemesFor), in the batch tool (tools/lipsync.mjs)
-// and, by length, in the runtime (tools/viseme-fit.mjs).
+// and, by length, in the runtime (shared/viseme-fit.mjs).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { audioStamp, visemeHash, visemeMismatch, wavDuration } from '../tools/viseme-match.mjs';
-import { timelineFits } from '../tools/viseme-fit.mjs';
+import { timelineFits } from '../shared/viseme-fit.mjs';
 import { visemesFor } from '../tools/video.mjs';
 import { winShellSkip as winSkip, writeRhubarbStub, tmp } from './helpers.mjs';
 

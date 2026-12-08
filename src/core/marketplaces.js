@@ -24,7 +24,7 @@
 // list marketplace units are told to ask again (`onChanged`), so a new
 // catalog's design systems, themes and fonts are there without a reload.
 
-import { escapeHtml } from './escape.js';
+import { escapeHtml } from '../../shared/escape.mjs';
 import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { deckFetch } from './session.js';
 

@@ -20,8 +20,8 @@
 // served — and `fontFaceCss` is the one place an @font-face rule is written,
 // for the servers and for bundle alike.
 
-import { SEMVER_RE } from './semver.mjs';
-import { NAME_RE, packagePathProblem } from './design-system-format.mjs';
+import { SEMVER_RE } from '../shared/semver.mjs';
+import { NAME_RE, packagePathProblem } from '../shared/design-system-format.mjs';
 
 /** The font-package contract's own version — additive only, like DESIGN_SYSTEM_API_VERSION. */
 export const FONT_API_VERSION = 1;

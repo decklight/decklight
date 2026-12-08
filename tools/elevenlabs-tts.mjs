@@ -17,7 +17,7 @@
 // chose ElevenLabs and lets your environment remember the secret.
 
 import { wavFromPcm } from './gemini-tts.mjs';
-import { styleTag } from './tone-cue.mjs';
+import { styleTag } from '../shared/tone-cue.mjs';
 
 export const KEY_ENV = 'ELEVENLABS_API_KEY';
 const API = 'https://api.elevenlabs.io/v1';
@@ -71,8 +71,8 @@ export const STABILITY_PRESETS = { creative: 0, natural: 0.5, robust: 1 };
 export const SHORT_TEXT = 60;
 
 // The tag a tone becomes, and where it is cut, live with the built-in tones:
-// the deck's tone picker needs both too (tools/tone-cue.mjs).
-export { styleTag, cutTag, cueFor, MAX_TAG_LEN } from './tone-cue.mjs';
+// the deck's tone picker needs both too (shared/tone-cue.mjs).
+export { styleTag, cutTag, cueFor, MAX_TAG_LEN } from '../shared/tone-cue.mjs';
 
 // PCM is what the rest of decklight is built on: the deck's recorder stitches per-slide WAVs
 // out of the sentence cache, and rhubarb reads WAV to find visemes. mp3 plays

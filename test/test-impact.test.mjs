@@ -37,7 +37,7 @@ test('every harness a rule names is a real harness', () => {
     'src/core/character.js', 'src/decklight.css', 'src/terminal/player.mjs',
     'cli/audit.mjs', 'cli/pdf.mjs', 'cli/plugin.mjs', 'cli/import.mjs',
     'cli/deckfile.mjs', 'cli/edit.mjs', 'cli/comments.mjs', 'cli/units.mjs',
-    'tools/extension-check.mjs', 'tools/color.mjs', 'tools/chrome.mjs',
+    'tools/extension-check.mjs', 'shared/color.mjs', 'tools/chrome.mjs',
     'themes/anything.css', 'demo/smoke.html', 'build.mjs', 'package.json',
   ];
   for (const p of paths) {
@@ -63,7 +63,10 @@ test('a subsystem selects its own harness and not the whole suite', () => {
   assert.deepEqual(forPath('src/core/review.js').harnesses, ['review-render']);
   // pdf.mjs also says what prints with a hole (#1184): that harness prints a PDF too
   assert.deepEqual(forPath('cli/pdf.mjs').harnesses, ['pdf-render', 'print-visibility-render']);
-  assert.deepEqual(forPath('tools/invisible-in-print.mjs').harnesses, ['print-visibility-render', 'pdf-render']);
+  assert.deepEqual(forPath('shared/invisible-in-print.mjs').harnesses, ['print-visibility-render', 'pdf-render']);
+  assert.deepEqual(forPath('shared/escape.mjs').harnesses, ALL);
+  assert.ok(forPath('shared/color.mjs').harnesses.includes('engine-render:themes'));
+  assert.ok(forPath('shared/color.mjs').harnesses.includes('contrast'));
   assert.deepEqual(forPath('src/terminal/player.mjs').harnesses, ['player-render']);
   assert.ok(forPath('src/core/narration.js').harnesses.includes('narration-render:live'));
   assert.ok(!forPath('src/core/narration.js').harnesses.includes('pdf-render'),
@@ -71,7 +74,7 @@ test('a subsystem selects its own harness and not the whole suite', () => {
 });
 
 test('core and the stylesheet reach every BROWSER harness, but not the theme lints', () => {
-  // contrast/palette-rules read themes/ and tools/, never the built runtime —
+  // contrast/palette-rules read themes/ and shared/, never the built runtime —
   // making them ride on every src/ edit would put 2 harnesses back on every run
   // for no signal.
   for (const p of ['src/core/engine.js', 'src/decklight.css']) {

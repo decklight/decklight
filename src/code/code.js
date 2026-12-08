@@ -20,7 +20,7 @@ import rust from 'highlight.js/lib/languages/rust';
 import xml from 'highlight.js/lib/languages/xml';
 import css from 'highlight.js/lib/languages/css';
 import plaintext from 'highlight.js/lib/languages/plaintext';
-import { calloutBlocks, calloutSteps, calloutsOf } from '../../tools/code-options.mjs';
+import { calloutBlocks, calloutSteps, calloutsOf } from '../../shared/code-options.mjs';
 
 hljs.registerLanguage('sql', sql);
 hljs.registerLanguage('javascript', javascript);

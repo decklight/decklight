@@ -7,7 +7,7 @@
 // in ?embedded mode, driven by src hash.
 
 import { readJson, writeJson, readPref, writePref } from './prefs.js';
-import { notesMarks, markAudioTags, CLICK_MARK, PAUSE_MARK } from '../../tools/sentences.mjs';
+import { notesMarks, markAudioTags, CLICK_MARK, PAUSE_MARK } from '../../shared/sentences.mjs';
 
 /** Where a deck's rehearsal lives when no edit server can write it into the file. */
 // `location` exists in the deck; the unit tests build speakerState without one
@@ -67,7 +67,7 @@ export function paceLine({ slide, spent, planned, total, plannedTotal }) {
 
 /**
  * Notes markup cut into its ⟨CLICK⟩ segments, every marker spelling read the
- * way narration reads it (`notesMarks`, tools/sentences.mjs) — `[click]`,
+ * way narration reads it (`notesMarks`, shared/sentences.mjs) — `[click]`,
  * `<click>`, `&lt;CLICK&gt;` all cut — so the segment the view lights is the
  * one the voice is on. A hold shows as a cue beside CLICK's, and so does an
  * audio tag (`[whispers]`) — direction to read, not words to say. The popup

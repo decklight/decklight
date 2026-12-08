@@ -3,9 +3,7 @@
 
 /**
  * What `invisible-in-print` says (#1184): one sentence for `decklight pdf`,
- * `decklight check` and the Check deck… panel, so the three read alike. Pure,
- * and here rather than in src/ for the reason tools/click-match.mjs gives:
- * cli/ never imports src/, src/ may import a tool.
+ * `decklight check` and the Check deck… panel, so the three read alike.
  */
 
 /** What usually makes such a hole, and the way out of it. */

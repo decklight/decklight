@@ -16,7 +16,7 @@ import {
   AGENTS, agentAsk, agentCommand, agentEnv, agentPermission, agentUnavailable, setUnrestricted, unrestrictedAgents,
 } from '../cli/agents.mjs';
 import { folderState, trustFolder, forgetFolder, agentConfigFiles } from '../cli/agent-folders.mjs';
-import { fence } from '../tools/agent-fence.mjs';
+import { fence } from '../shared/agent-fence.mjs';
 import { agentPrompt, explainPrompt } from '../src/core/deckcheck.js';
 
 const all = () => true;

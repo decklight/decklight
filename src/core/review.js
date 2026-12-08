@@ -30,10 +30,10 @@ import { readJson, writeJson } from './prefs.js';
 // place to look, and inlined by esbuild like any other import.
 export {
   fingerprint, resolveAnchor, VERDICT_NOTE, indexSlides, foldReview,
-} from '../../tools/review-anchor.mjs';
+} from '../../shared/review-anchor.mjs';
 import {
   resolveAnchor, VERDICT_NOTE, indexSlides, foldReview,
-} from '../../tools/review-anchor.mjs';
+} from '../../shared/review-anchor.mjs';
 import { deckFetch } from './session.js';
 
 // ── anchoring ─────────────────────────────────────────────────────────────

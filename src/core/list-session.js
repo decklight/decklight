@@ -26,7 +26,7 @@ import {
   setItemWords, cleanInline, tableOp, tableEdit, tableShape, elementAt,
 } from './list-edit.js';
 import { slideClickMatch } from './narration.js';
-import { clickMismatchText } from '../../tools/click-match.mjs';
+import { clickMismatchText } from '../../shared/click-match.mjs';
 import { placeUnordered, orderGroups } from './buildlist.js';
 import { writesPlainText } from './letter-writing.js';
 

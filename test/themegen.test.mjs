@@ -9,6 +9,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { generateTheme, tokensToCss, safeTokens } from '../src/core/themegen.js';
 
 // ── independent WCAG math (ported from test/contrast.mjs) ───────────────────
@@ -315,4 +316,15 @@ test('a generated theme that needs a lighter highlight carries --mark-tint, writ
   const { tokens } = generateTheme(70);   // one of the seeds whose muted ink was under the gate at 25%
   assert.match(tokens['--mark-tint'] ?? '', /^\d+%$/);
   assert.match(tokensToCss('x', tokens), /--accent-contrast: [^;]+;\n {2}--mark-tint: \d+%;/, 'written beside the accent');
+});
+
+test('fixed seeds preserve their names and exact generated token values', () => {
+  const fixtures = [
+    [1, 'b6e7e3775237e4d26010e53a2c1e060db37fc6ebabe70e7ce7b1bf0959c66b37'],
+    [42, 'c1b82f55a1840374189a45dde3282720d01a751b548ee6209c5167be6b95f937'],
+    [70, '7ceaaf65a6671a9c51b89a9210a726933837ebf82d1d5f87637bbc0b38bc8d2d'],
+  ];
+  for (const [seed, expected] of fixtures) {
+    assert.equal(createHash('sha256').update(JSON.stringify(generateTheme(seed))).digest('hex'), expected, 'seed ' + seed);
+  }
 });

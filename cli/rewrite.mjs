@@ -1,7 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-import { decodeHtmlEntities, TEXT_ENTITIES } from '../tools/html-entities.mjs';
+import { decodeHtmlEntities, TEXT_ENTITIES } from '../shared/html-entities.mjs';
 /**
  * The slide-text writing tools (SPEC PRESENTING_WRITING): the words ON the
  * slide, rewritten by the locally installed agent and reviewed before they

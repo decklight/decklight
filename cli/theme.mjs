@@ -25,7 +25,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import path, { resolve } from 'node:path';
 import { argReader, isMain } from '../tools/args.mjs';
-import { validateTheme, themeNameFrom, validThemeName, REQUIRED } from '../tools/theme-check.mjs';
+import { validateTheme, themeNameFrom, validThemeName, REQUIRED } from '../shared/theme-check.mjs';
 import { checkoutPath, classifySource, configHome, MarketplaceError, loadRegistry, loadCatalog, resolveEntry, recordInstall } from './marketplace.mjs';
 import { setMarked, addToLocalMarketplace, resolveThemeRef, cacheThemeCss, markedEntries, parseRef, parseShipped, refForDeck } from './theme-refs.mjs';
 

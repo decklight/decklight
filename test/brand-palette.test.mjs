@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { tmp as scratch } from './helpers.mjs';
 import {
   readScales, expandThemes, expandTheme, parseSwatchRef, nearestSwatch, paletteEntries, WEIGHTS,
-} from '../tools/brand-palette.mjs';
-import { validateTheme } from '../tools/theme-check.mjs';
+} from '../shared/brand-palette.mjs';
+import { validateTheme } from '../shared/theme-check.mjs';
 import { checkDir } from '../cli/design-system.mjs';
 import { linkDesignSystems, setDesignSystem } from '../cli/design-system-refs.mjs';
 

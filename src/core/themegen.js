@@ -10,9 +10,9 @@
 //   generateTheme(seed?) → { name, seed, tokens: { '--bg': …, … } }
 //   tokensToCss(name, tokens) → theme-file-shaped CSS text
 
-// The highlight's gate (THEMING, PRESENTING_EDITING) is the shipped one, from
-// tools/: a generated theme settles its --mark-tint the way a template's does.
-import { settleMark } from '../../tools/theme-check.mjs';
+import { contrast, hslToRgb, luminance, rgbToHex } from '../../shared/color.mjs';
+// A generated theme settles its highlight tint the way a template does.
+import { settleMark } from '../../shared/theme-check.mjs';
 
 // ── seeded PRNG (mulberry32: tiny, deterministic) ───────────────────────────
 function mulberry32(a) {
@@ -22,34 +22,6 @@ function mulberry32(a) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-// ── color math (same WCAG formulas as test/contrast.mjs) ────────────────────
-function hslToRgb(h, s, l) {
-  h = ((h % 360) + 360) % 360; s = Math.max(0, Math.min(100, s)) / 100; l = Math.max(0, Math.min(100, l)) / 100;
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
-  const seg = Math.floor(h / 60) % 6;
-  const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][seg];
-  return rgb.map((v) => Math.round((v + m) * 255));
-}
-
-function rgbToHex([r, g, b]) {
-  return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
-}
-
-export function luminance([r, g, b]) {
-  const lin = [r, g, b].map((v) => {
-    v /= 255;
-    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
-}
-
-function contrast(c1, c2) {
-  const [l1, l2] = [luminance(c1), luminance(c2)].sort((a, b) => b - a);
-  return (l1 + 0.05) / (l2 + 0.05);
 }
 
 const minContrastVs = (rgb, stops) => Math.min(...stops.map((s) => contrast(rgb, s)));

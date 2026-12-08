@@ -18,26 +18,26 @@ import { createCharacter, concatTimelines } from './character.js';
 import { createFilmRecorder, cameraUnavailable, refusal as cameraRefusal } from './film.js';
 import { createFaceCam, hasCamera } from './facecam.js';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
-import { CROP_EDGES, NO_CROP, validFaceCrop, sampleFaceKey, SAMPLE_WIDTH, SAMPLE_HEIGHT, NO_SCREEN } from '../../tools/face-key.mjs';
+import { CROP_EDGES, NO_CROP, validFaceCrop, sampleFaceKey, SAMPLE_WIDTH, SAMPLE_HEIGHT, NO_SCREEN } from '../../shared/face-key.mjs';
 import { createFacePlacement, faceAttribute } from './face-placement.js';
-import { faceLayout, faceValue, parseFaceLayout, placeFaceAtBeat, validFaceZoom, FACE_CORNERS, FACE_ZOOM_MIN, FACE_ZOOM_MAX } from '../../tools/face-layout.mjs';
+import { faceLayout, faceValue, parseFaceLayout, placeFaceAtBeat, validFaceZoom, FACE_CORNERS, FACE_ZOOM_MIN, FACE_ZOOM_MAX } from '../../shared/face-layout.mjs';
 import { createDock } from './dock.js';
 import { workspaceButton, workspaceChoice, workspaceGroup, workspaceHeader, workspaceSegments, workspaceSelect } from './narration-workspace.js';
-import { splitSentences, speechRuns, stripPauses, spoken, canonMarks, writtenMarks, stripAudioTags, hasWords, voicedPauses, CLICK_MARK, PAUSE_MARK } from '../../tools/sentences.mjs';
+import { splitSentences, speechRuns, stripPauses, spoken, canonMarks, writtenMarks, stripAudioTags, hasWords, voicedPauses, CLICK_MARK, PAUSE_MARK } from '../../shared/sentences.mjs';
 import { rangeLabel } from './ranges.js';
 import { createLiveClipCache } from './live-clip-cache.js';
 import { withTimeout, retrying, failureReason, notSavedLine, slidesPhrase, TTS_TIMEOUT_MS } from './take-retry.js';
 import { slideTitle, slideBody } from './finder.js';
 import { thinking } from './thinking.js';
-import { escapeHtml } from './escape.js';
+import { escapeHtml } from '../../shared/escape.mjs';
 import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { readPref, readJson, writePref, writeJson } from './prefs.js';
 import {
   manifestSegmentUrl, manifestSlideUrl, expiryState, timeLeft, stampOf, resignCommand, trackKey,
 } from './voicetrack.js';
 import { UNDO_CHORD } from './undo-chord.js';
-import { TONES, cutNote } from '../../tools/tone-cue.mjs';
-import { clickMismatch, clickCounts, clickCountsShort, clickCause } from '../../tools/click-match.mjs';
+import { TONES, cutNote } from '../../shared/tone-cue.mjs';
+import { clickMismatch, clickCounts, clickCountsShort, clickCause } from '../../shared/click-match.mjs';
 import { deckFetch } from './session.js';
 
 /**
@@ -354,7 +354,7 @@ export function narrationTracks(narration) {
  * sentence boundary and a WAV header are unit tests, and now they are.
  */
 
-// splitSentences lives in tools/sentences.mjs, shared with a video's subtitles.
+// splitSentences lives in shared/sentences.mjs, shared with a video's subtitles.
 export { splitSentences };
 
 /**
@@ -373,7 +373,7 @@ export { splitSentences };
  * no run, which is exactly how `segmentFileIndex` numbers them: skipped, never
  * numbered.
  *
- * Markers are placed by `speechRuns` (tools/sentences.mjs); the ones a segment
+ * Markers are placed by `speechRuns` (shared/sentences.mjs); the ones a segment
  * leads with hold before its first sentence — after the build it narrates is
  * revealed, which is why they are `before` and not the previous segment's
  * `after`.
@@ -488,7 +488,7 @@ const paintsNothing = (el) => !el.textContent.trim() && !el.matches(PAINTS) && !
 /**
  * Do this slide's [click] markers match its build clicks, counted from the
  * live deck: `{ markers, clicks, cause }` when they disagree, else null
- * (tools/click-match.mjs has the rule and the sentence, #929).
+ * (shared/click-match.mjs has the rule and the sentence, #929).
  *
  * The clicks are the engine's own `record.groups`, so a provider's steps
  * (code stepping, a terminal, a chart, a staged stroke) count as they will be
@@ -853,7 +853,7 @@ export function createNarration({
     return p;
   }
 
-  // Each built-in tone carries the same tone twice (tools/tone-cue.mjs): a
+  // Each built-in tone carries the same tone twice (shared/tone-cue.mjs): a
   // Gemini-shaped instruction, and a short cue for ElevenLabs, which reads a
   // bracketed tag rather than a prompt. toneStyle() picks the one the live
   // engine can act on.

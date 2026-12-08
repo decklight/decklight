@@ -916,7 +916,7 @@ before 0.3.0 ships to npm.
    own `.decklight/marketplace.json` as `theme` entries, installable the same
    way any third-party theme is (`decklight theme add star-wars@decklight`).
    This also answers the ticket's "decide where grading lives": the two gates are not
-   one bar wearing two names. `theme gate` (`tools/theme-check.mjs`, SPEC
+   one bar wearing two names. `theme gate` (`shared/theme-check.mjs`, SPEC
    `THEME_DISTRIBUTION`) is the token contract + WCAG gates, and it travels
    with a theme wherever it lives, because it is about whether the theme
    RENDERS correctly against a runtime: the same reason it already ships

@@ -5,8 +5,7 @@
  * Do a slide's [click] markers match its build clicks (SPEC BUILD_SEMANTICS)?
  * One rule and one sentence for everything that asks: `decklight check` from
  * the file or from a rendered page, the Check deck… panel, and the recorder
- * before a take (#929). Pure, and here rather than in src/ for the reason
- * tools/build-groups.mjs gives: cli/ never imports src/, src/ may import a tool.
+ * before a take (#929).
  *
  * The notes want one [click] per build click: the words before the first
  * marker are said on arrival, and each marker reveals the next build. Notes

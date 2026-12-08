@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { stripAudioTags } from './sentences.mjs';
+import { stripAudioTags } from '../shared/sentences.mjs';
 import { wavSeconds } from './face-clip.mjs';
 import { PROBE_MS } from './exec.mjs';
 

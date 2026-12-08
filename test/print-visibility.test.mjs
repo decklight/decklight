@@ -209,7 +209,7 @@ test('check reports invisible-in-print as a warning on that slide, naming the el
 });
 
 test('one sentence for pdf, check and the Check deck panel (#1184)', async () => {
-  const { invisibleSaidOf, invisibleMessage, INVISIBLE_ADVICE } = await import('../tools/invisible-in-print.mjs');
+  const { invisibleSaidOf, invisibleMessage, INVISIBLE_ADVICE } = await import('../shared/invisible-in-print.mjs');
   assert.equal(invisibleSaidOf('a box “Batch” (opacity 0)', 0), 'a box “Batch” (opacity 0)');
   assert.equal(invisibleSaidOf('a box “Batch” (opacity 0)', 1), 'a box “Batch” (opacity 0), and 1 more element');
   assert.equal(invisibleSaidOf('a list (visibility hidden)', '3'), 'a list (visibility hidden), and 3 more elements', 'a count read off an attribute');

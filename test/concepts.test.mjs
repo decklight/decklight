@@ -25,7 +25,7 @@ test('conceptFill: hash fallback, numeric override, raw CSS override', () => {
 });
 
 // ── nested tones (#541): the runtime's derivation, in Node, for the gate ──
-import { parseColor, nestedTone, toOklab, fromOklab, mixOklab, rgbToHex, contrast } from '../tools/color.mjs';
+import { parseColor, nestedTone, toOklab, fromOklab, mixOklab, rgbToHex, contrast } from '../shared/color.mjs';
 
 test('the nested tone is one lightness step of the panel toward the ink — same hue, in dark and light themes alike', () => {
   const ink = parseColor('#f2ece4'); const panel = parseColor('#33201a');

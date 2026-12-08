@@ -13,7 +13,7 @@
 // picker: a marketplace that could not be read is named with the command that
 // fixes it, never silently missing.
 
-import { escapeHtml } from './escape.js';
+import { escapeHtml } from '../../shared/escape.mjs';
 import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 import { pageDesignSystems, setupSlideTemplates, isTemplateRef } from './design-system.js';
 import { UNDO_CHORD } from './undo-chord.js';

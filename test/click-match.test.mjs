@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clickMismatch, clickMismatchText, clickCounts, clickCountsShort, readClickMismatch, stampClickMismatch,
-} from '../tools/click-match.mjs';
+} from '../shared/click-match.mjs';
 
 test('one [click] per build click, and notes without a [click] make no claim (#929)', () => {
   assert.equal(clickMismatch({ markers: 3, clicks: 3 }), null, 'in step');

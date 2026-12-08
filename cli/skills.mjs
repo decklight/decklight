@@ -35,7 +35,7 @@ import { zipSync } from './zip.mjs';
 import {
   PKG, AGENTS_MARKER, sharedSkillsHref, agentsSection, claudeSkillMd, homePath, referenceDoc, skillVersionOf, SIBLING_SKILLS,
 } from './skill-content.mjs';
-import { semverCompare } from '../tools/semver.mjs';
+import { semverCompare } from '../shared/semver.mjs';
 import { librarySkills } from './units.mjs';
 import { configHome } from './marketplace.mjs';
 

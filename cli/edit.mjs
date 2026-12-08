@@ -86,16 +86,16 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, watch, existsSync,
 // that is interrupted leaves a prefix of a talk where the talk was.
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { sampleTrackScreen, updateTrackFace } from '../tools/face-clip.mjs';
-import { placeFaceAtBeat } from '../tools/face-layout.mjs';
-import { LINE_DASHES, SHAPES, SHAPE_LABELS, shapeGeometry, shapeBox } from '../tools/diagram-shapes.mjs';
+import { placeFaceAtBeat } from '../shared/face-layout.mjs';
+import { LINE_DASHES, SHAPES, SHAPE_LABELS, shapeGeometry, shapeBox } from '../shared/diagram-shapes.mjs';
 import { resolve, relative, dirname, sep, basename } from 'node:path';
-import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_FACE, VIDEO_RENDER_MODES, valuesOf } from '../tools/video-options.mjs';
+import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_FACE, VIDEO_RENDER_MODES, valuesOf } from '../shared/video-options.mjs';
 import { visemesWhyNot } from '../tools/lipsync-config.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { agentAsk, agentCommand, agentModel, agentPermission, applyModelFlags, detectAgents, agentUnavailable, preferredAgent, setPreferredAgent, setAgentModel, setUnrestricted, takesModel, MODEL_ENV, claudeActivity } from './agents.mjs';
 import { folderState, trustFolder } from './agent-folders.mjs';
-import { fence } from '../tools/agent-fence.mjs';
+import { fence } from '../shared/agent-fence.mjs';
 import { exitWhenOrphaned } from './supervise.mjs';
 import { readyLine } from './banner.mjs';
 
@@ -119,7 +119,7 @@ import { PKG, AGENTS_MARKER, skillVersionOf } from './skill-content.mjs';
 import { selfCommand } from './pkg.mjs';
 import { slideRenumber } from './commit-split.mjs';
 import { outsideEdit } from './outside-edit.mjs';
-import { semverCompare } from '../tools/semver.mjs';
+import { semverCompare } from '../shared/semver.mjs';
 
 // The flags that take a value, so the deck can be found past them. `--git-mode`
 // was missing, so `edit.mjs --git-mode agent deck.html` refused a deck called
@@ -129,14 +129,14 @@ const VALUE_FLAGS = ['--port', '--commit-every', '--agent', '--agent-model', '--
 import { NOTES_ASIDE, locateSlide, sectionCloseIndex, sectionChildRanges, elementChildRanges, splitOpenTag, carriedChild, readAttrs } from '../tools/deck-html.mjs';
 import { splitColumns, insertBlock } from '../tools/starters.mjs';
 import { sanitizePasted } from './paste.mjs';
-import { attributeEntry } from '../tools/vocabulary.mjs';
+import { attributeEntry } from '../shared/vocabulary.mjs';
 import {
   stale, checkPath, locateElement, nodeAt, openElement, attrList, attrOf, withAttr, withStyle, decodeText, withoutNodes,
 } from './edit-address.mjs';
-import { canonMarks, writtenMarks, CLICK_MARK } from '../tools/sentences.mjs';
-import { CODE_LANGUAGES, languageOf, lineCount, linesError } from '../tools/code-options.mjs';
+import { canonMarks, writtenMarks, CLICK_MARK } from '../shared/sentences.mjs';
+import { CODE_LANGUAGES, languageOf, lineCount, linesError } from '../shared/code-options.mjs';
 import { webAddress } from '../tools/starters.mjs';
-import { TURN_KINDS, ROLE_WORD, nextTurnRole, callName } from '../tools/conversation.mjs';
+import { TURN_KINDS, ROLE_WORD, nextTurnRole, callName } from '../shared/conversation.mjs';
 import { configBlock, hasEmbeddedRuntime, linkRuntime } from './runtime-link.mjs';
 import { linkReferences } from './deck-refs.mjs';
 import { slideTexts, priorSlideTexts, staleSlides, trackDrift } from '../tools/narration-manifest.mjs';
@@ -181,14 +181,14 @@ import { readBody } from '../tools/bridge.mjs';
 import { reviewPathFor, parseReview } from './review-store.mjs';
 import { createReviewRoutes } from './review-routes.mjs';
 import { createDeckRoutes } from './deck-routes.mjs';
-import { foldReview } from '../tools/review-anchor.mjs';
+import { foldReview } from '../shared/review-anchor.mjs';
 import { recordingImpact, impactWarning, slidesFromFiles } from '../tools/recording-impact.mjs';
 import { indexDeckFile, slideTextOf } from './comments.mjs';
 import { isCommitHash } from './restore.mjs';
 import { escapeHtml, staticFiles, listenTakingOverIfNeeded, gateRequest, lanAddress, isOwnOrigin, CSP } from './serve.mjs';
 import { reviewsWaiting, reviewLine, reviewCheckSuppressed } from './review-remote.mjs';
 import { configureEngine, forgetCredentials, validateSchema, provenance, BRIDGE_ADDR, CONFIGURED, UNREACHABLE, PREREQUISITE } from './wizard.mjs';
-import { parseSteps, STEP_NAME_MAX } from '../tools/steps.mjs';
+import { parseSteps, STEP_NAME_MAX } from '../shared/steps.mjs';
 import { registerTranslateRoutes, structureRefusal, newlyBehind } from './edit-translate.mjs';
 
 // The `/deck/edit/*` surface answers loopback only — but "loopback" is the wrong
@@ -1711,7 +1711,7 @@ function layoutOf(svgSrc, svgLineIndent) {
  *            defines, or the shipped one added to its `<defs>`
  *   diamond, hexagon, cylinder, document, note, cloud
  *            a group of one shape marked `data-shape` (its geometry from
- *            shapeGeometry, tools/diagram-shapes.mjs) and a centred label,
+ *            shapeGeometry, shared/diagram-shapes.mjs) and a centred label,
  *            the look and the size of the nearest of its kind, else of the
  *            nearest box, else theme tokens
  *

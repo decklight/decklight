@@ -14,7 +14,7 @@
 // `decklight library gate transform` and `decklight theme gate`: a valid package
 // prints what it holds and exits 0; a broken or unsafe one names the file,
 // the line and the rule for every problem, and exits 1. Every rule lives in
-// tools/design-system-format.mjs, which is pure — this file only reads a
+// shared/design-system-format.mjs, which is pure — this file only reads a
 // directory into the shape it takes.
 //
 // A deck depends on a design system by REFERENCE (cli/design-system-refs.mjs):
@@ -26,7 +26,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { argReader, isMain } from '../tools/args.mjs';
-import { checkPackage, DESIGN_SYSTEM_API_VERSION, ASSET_EXTENSIONS } from '../tools/design-system-format.mjs';
+import { checkPackage, DESIGN_SYSTEM_API_VERSION, ASSET_EXTENSIONS } from '../shared/design-system-format.mjs';
 import { THEMES_DIR } from './pkg.mjs';
 
 const USAGE = `usage: decklight design-system <add|remove|list|templates|apply|migrate|gate> …
@@ -337,7 +337,7 @@ async function listMain(args) {
   const [deck] = args.filter((a) => !a.startsWith('-'));
   const { marketplaceDesignSystems, designSystemRefs, resolveDesignSystemRef, deckDesignSystemVersions } = await import('./design-system-refs.mjs');
   const { semverCompare } = await import('./marketplace.mjs');
-  const { majorOf } = await import('../tools/design-system-migrations.mjs');
+  const { majorOf } = await import('../shared/design-system-migrations.mjs');
   const { markedSources } = await import('./theme-refs.mjs');
   if (deck) {
     const d = readDeckArg('list', deck);

@@ -56,7 +56,7 @@ import { resolve, join, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { createEngine, voiceLang } from './tts-engines.mjs';
 import { createTtsCache } from './tts-cache.mjs';
-import { cueFor, cutNote } from './tone-cue.mjs';
+import { cueFor, cutNote } from '../shared/tone-cue.mjs';
 import { argReader } from './args.mjs';
 import { deckLang, sectionBodies } from './deck-html.mjs';
 import { defaultTrackDir } from './deck-family.mjs';

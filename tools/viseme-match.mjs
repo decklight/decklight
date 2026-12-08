@@ -17,12 +17,12 @@
 //   - the timeline's own `duration` against the audio's, the floor: a take of
 //     different length is a different take.
 //
-// Node-only. The runtime makes the duration check alone (tools/viseme-fit.mjs).
+// Node-only. The runtime makes the duration check alone (shared/viseme-fit.mjs).
 
 import { createHash } from 'node:crypto';
-import { timelineEnd, timelineFits } from './viseme-fit.mjs';
+import { timelineEnd, timelineFits } from '../shared/viseme-fit.mjs';
 
-export { DRIFT_S, timelineEnd, timelineFits } from './viseme-fit.mjs';
+export { DRIFT_S, timelineEnd, timelineFits } from '../shared/viseme-fit.mjs';
 
 const sha = (...parts) => {
   const h = createHash('sha256');
@@ -57,7 +57,7 @@ export function wavDuration(bytes) {
 /**
  * Why `tl` is not the lip-sync of this audio, or null when nothing says so.
  * `rhubarb`: whether Rhubarb runs here. A sidecar read from the voice
- * (tools/mouth.mjs, `source: 'builtin'`) stands in for Rhubarb's only while
+ * (shared/mouth.mjs, `source: 'builtin'`) stands in for Rhubarb's only while
  * Rhubarb is missing: once it is here, every reader takes that sidecar as out
  * of date, so the next lip-sync run or export replaces it with Rhubarb's.
  * `audioBytes`: the audio file. `stateHash`/`text`: lipsync.json's entry for

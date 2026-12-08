@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inlineRuntime, PKG } from '../cli/pkg.mjs';
-import { semverCompare } from './semver.mjs';
+import { semverCompare } from '../shared/semver.mjs';
 import { isMain } from './args.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

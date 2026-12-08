@@ -6,7 +6,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mouthTimeline, shapeOf, wavSamples } from '../tools/mouth.mjs';
+import { mouthTimeline, shapeOf, wavSamples } from '../shared/mouth.mjs';
 
 const SR = 16000;
 /** A vowel-like buzz: harmonics of 140 Hz shaped by two resonances. */
@@ -54,7 +54,7 @@ test('the rules: hiss shows teeth, a quiet hum closes the lips, formants shape t
 });
 
 test('a voice decoded at 48 kHz reads as it does at 16 kHz: the reader works at 16 kHz either way', async () => {
-  const { at16k } = await import('../tools/mouth.mjs');
+  const { at16k } = await import('../shared/mouth.mjs');
   const at48 = (s16) => Float32Array.from({ length: s16.length * 3 }, (_, i) => s16[Math.floor(i / 3)]);
   const voice = join(silence(0.3), vowel(0.5, 800, 1300), vowel(0.5, 300, 2400), silence(0.3));
   const a = mouthTimeline(voice, SR), b = mouthTimeline(at48(voice), 48000);

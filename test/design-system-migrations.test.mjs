@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { tmp as scratch } from './helpers.mjs';
 import {
   composeRenames, applyRenames, findRenamed, pendingMigrations, migrationsOf, migrationShapeProblems,
-} from '../tools/design-system-migrations.mjs';
+} from '../shared/design-system-migrations.mjs';
 import { checkDir, reportLines } from '../cli/design-system.mjs';
 import {
   packageVerdict, migrationStatus, behindMessage, setDesignSystem, setDesignSystemVersion, deckDesignSystemVersions, linkDesignSystems,

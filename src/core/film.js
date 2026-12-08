@@ -13,7 +13,7 @@
 // frame-by-frame in script would be absurd. The camera stays open from the
 // first look to the last retake, and is closed on every way out.
 
-import { escapeHtml } from './escape.js';
+import { escapeHtml } from '../../shared/escape.mjs';
 import { mountOverlay, closeOnBackdrop } from './overlay.js';
 import { thinking } from './thinking.js';
 import { deckFetch } from './session.js';

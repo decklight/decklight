@@ -123,7 +123,7 @@ try {
   results.missingBeatDidNotReuseTheSlide = el?.getAttribute('data-viseme') !== 'E';
 
   // …and with its audio to hand, that beat's mouth is read from the voice
-  // (tools/mouth.mjs): at rest in the silence, open in the vowel.
+  // (shared/mouth.mjs): at rest in the silence, open in the vowel.
   character.setMode('off'); character.setMode('viseme');   // a fresh beat key
   character.beginSlide({ dir: 'voiceover' }, 1, 9, 'voiceover/beat-09.wav');
   // the mock audio is no media element, so there is no loudness mouth: X until the read lands

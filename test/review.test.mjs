@@ -12,7 +12,7 @@ import {
 } from '../cli/review-store.mjs';
 import {
   fingerprint, resolveAnchor, VERDICT_NOTE, indexSlides, foldReview,
-} from '../tools/review-anchor.mjs';
+} from '../shared/review-anchor.mjs';
 import { sectionBodies, sectionInner, slideText, slideHeading } from '../tools/deck-html.mjs';
 
 // ── the store ─────────────────────────────────────────────────────────────
@@ -430,18 +430,16 @@ test('the shared anchor imports nothing, and must not start', async () => {
   // claim is zero dependencies — and it would break it at bundle time, in a
   // file nobody was looking at.
   //
-  // It lives in tools/ rather than src/ because `files` does not ship src/: the
-  // CLI importing from there works in a checkout and fails on every install.
-  // The soak found that, which is what the soak is for.
+  // The CLI imports it directly, so the shared directory must be published.
   const { readFileSync } = await import('node:fs');
   const { fileURLToPath } = await import('node:url');
   const nodePath = await import('node:path');
   const here = nodePath.dirname(fileURLToPath(import.meta.url));
-  const text = readFileSync(nodePath.join(here, '..', 'tools', 'review-anchor.mjs'), 'utf8');
+  const text = readFileSync(nodePath.join(here, '..', 'shared', 'review-anchor.mjs'), 'utf8');
   assert.doesNotMatch(text, /^\s*import\s/m, 'the shared anchor grew an import');
   assert.doesNotMatch(text, /require\s*\(/, 'the shared anchor grew a require');
 
   // …and it is in a directory the published package actually contains
   const pkg = JSON.parse(readFileSync(nodePath.join(here, '..', 'package.json'), 'utf8'));
-  assert.ok(pkg.files.includes('tools/'), 'tools/ is no longer published — the CLI would break on install');
+  assert.ok(pkg.files.includes('shared/'), 'shared/ must be published for the anchor import to resolve');
 });

@@ -60,7 +60,7 @@ import { clearBuildMarks, stepShowing } from './builds.js';
 import { orderGroups } from './buildlist.js';
 import { addressOf } from './build-edit.js';
 import { linesOf, setLines, fitOnShape, overflowingLabels } from './diagram-labels.js';
-import { LINE_DASHES, LINES, lineOf, CORNERS, cornersOf, cornerRadius, SHAPES, shapeGeometry, shapeBox } from '../../tools/diagram-shapes.mjs';
+import { LINE_DASHES, LINES, lineOf, CORNERS, cornersOf, cornerRadius, SHAPES, shapeGeometry, shapeBox } from '../../shared/diagram-shapes.mjs';
 import {
   IDENTITY, WIRE_TAGS, connectorsIn, isConnector, nodeNamed, nodeBox, endsOf, geometryFor, wireGeometry, setGeometry,
   ROUTES, routeOf, tagForRoute, svgOf, invert, toRoot, union, applyTo, boxThrough,

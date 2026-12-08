@@ -239,7 +239,7 @@ test('init HTML-escapes the title where it lands (<title> and the h1)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'decklight-init-'));
   execFileSync('node', [CLI, 'init', 'Q3 <Review> & "Friends"', '--dir', dir, '--no-skill'], { encoding: 'utf8' });
   const deck = fs.readFileSync(path.join(dir, 'deck.html'), 'utf8');
-  // Quotes escape too, since the shared escape (tools/escape.mjs) is the one
+  // Quotes escape too, since the shared escape (shared/escape.mjs) is the one
   // that is correct in an attribute as well — `&quot;` renders as `"` in text,
   // so this is the same title, spelled so that the same function stays safe
   // when a title eventually lands in `title="…"`. It used to leave them raw,
@@ -1440,7 +1440,7 @@ test('the writing skills agree on the plan, and the voiceover one on how a sente
   for (const md of [slides, voice]) assert.match(md, /\*\*The slide shows, the voice explains\.\*\*/);
   // the skill's claim about periods is the splitter's behaviour: if the
   // splitter learns to keep "2.5" whole, this fails and the skill is reworded
-  const { splitSentences } = await import('../tools/sentences.mjs');
+  const { splitSentences } = await import('../shared/sentences.mjs');
   assert.ok(splitSentences('Version 2.5 ships today.').length > 1);
   assert.match(voice, /no periods inside a\s+sentence/);
 });

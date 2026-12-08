@@ -194,7 +194,7 @@ export function registerLookRoutes(routes, {
         const status = r.entry && r.entry.type !== 'theme' ? 400 : r.entry ? 409 : 404;
         return json(status, { ok: false, error: r.missing });
       }
-      const { validateTheme } = await import('../tools/theme-check.mjs');
+      const { validateTheme } = await import('../shared/theme-check.mjs');
       const check = validateTheme(css);
       if (!check.ok) {
         // The deck is left byte-for-byte unchanged.

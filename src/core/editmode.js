@@ -16,7 +16,7 @@
 // probe — wireRemote, below — because it belongs to a server with no
 // edit surface at all, and a clicker should never have cost you one.
 
-import { normalizeDeckPath } from '../../tools/deck-identity.mjs';
+import { normalizeDeckPath } from '../../shared/deck-identity.mjs';
 import { activeOption, mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { reloadLine } from './debuglog.js';
 import { holdDraft, unsavedDrafts, draftList, heldReloadText } from './drafts.js';
@@ -35,7 +35,7 @@ import { authoredTop, authoredIndex, pageDesignSystems } from './design-system.j
 import { wordDiff, diffCounts } from './worddiff.js';
 import { createFixReview, fixReviewOn, setFixReview, askReviewOn, setAskReview } from './fixreview.js';
 import { createWritingPicker, WRITING_TOOLS } from './writing.js';
-import { writtenMarks } from '../../tools/sentences.mjs';
+import { writtenMarks } from '../../shared/sentences.mjs';
 import { notesParts, withPart, hasClick, partFor, partLabel, wholeWhy } from './notesparts.js';
 import { hljs } from '../code/code.js';
 import { UNDO_CHORD, DUPLICATE_CHORD, GROUP_CHORD, UNGROUP_CHORD, IS_MAC, undoSaid } from './undo-chord.js';

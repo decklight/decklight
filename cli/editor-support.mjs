@@ -14,7 +14,7 @@
  * `decklight init --vscode` writes the same.
  *
  * GENERATED WHEN WRITTEN, never committed as copies: both files are made from
- * tools/vocabulary.mjs, the one table `decklight check` and the Check deck
+ * shared/vocabulary.mjs, the one table `decklight check` and the Check deck
  * panel read, at the moment they are written, its words described by
  * cli/vocabulary-docs.mjs (kept out of the runtime bundle). So they say what the installed
  * Decklight reads, and re-running after an upgrade refreshes them.
@@ -34,7 +34,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { ATTRIBUTES, CONFIG_KEYS, attributeEntry } from '../tools/vocabulary.mjs';
+import { ATTRIBUTES, CONFIG_KEYS, attributeEntry } from '../shared/vocabulary.mjs';
 import { ATTRIBUTE_DOCS, CONFIG_DOCS } from './vocabulary-docs.mjs';
 import { PKG } from './skill-content.mjs';
 import { isMain } from '../tools/args.mjs';

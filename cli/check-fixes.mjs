@@ -32,8 +32,8 @@ import { deckDesignSystems } from './check.mjs';
 import { configBlock } from './runtime-link.mjs';
 import { deckBehind, designSystemRefs, marketplaceDesignSystems, planMigration } from './design-system-refs.mjs';
 import { configHome, loadRegistry } from './marketplace.mjs';
-import { applyRenames, composeRenames, findRenamed, migrationsOf } from '../tools/design-system-migrations.mjs';
-import { tokenPrefixOf } from '../tools/design-system-format.mjs';
+import { applyRenames, composeRenames, findRenamed, migrationsOf } from '../shared/design-system-migrations.mjs';
+import { tokenPrefixOf } from '../shared/design-system-format.mjs';
 import { locateSlide, sectionBodies, slideName } from '../tools/deck-html.mjs';
 
 /** The rules whose fix is deterministic and safe to apply to every slide at once. */

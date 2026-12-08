@@ -19,7 +19,7 @@
  *     parallel (`--jobs`), its `[k/N]` progress passed on line by line.
  *
  * Without Rhubarb the sidecars are still made, read from the voice
- * (tools/mouth.mjs, marked `source: 'builtin'`), and the caller says ONCE how
+ * (shared/mouth.mjs, marked `source: 'builtin'`), and the caller says ONCE how
  * to get Rhubarb's (`RHUBARB_HINT`). Once Rhubarb is here those count as out
  * of date (tools/viseme-match.mjs), so the next run replaces them.
  *

@@ -32,7 +32,7 @@ import {
 } from './theme-refs.mjs';
 import { resolveFontRef, setFont, fontRefs, FONT_DEFAULT_KEY } from './font-refs.mjs';
 import { checkFontDir } from './font.mjs';
-import { STACK_LABELS } from '../tools/font-stacks.mjs';
+import { STACK_LABELS } from '../shared/font-stacks.mjs';
 
 /** The registered catalogs this machine has fetched. */
 function catalogs(home) {

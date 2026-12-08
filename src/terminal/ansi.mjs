@@ -36,10 +36,10 @@ export function xterm256ToRgb(n) {
 }
 
 // Re-exported for player.mjs, which renders the same screen text: the escape
-// is src/core/escape.js's, which also covers quotes. Imported first, because
+// is shared/escape.mjs's, which also covers quotes. Imported first, because
 // this module escapes its own output below and a bare `export … from` would
 // create no local binding.
-import { escapeHtml } from '../core/escape.js';
+import { escapeHtml } from '../../shared/escape.mjs';
 
 export { escapeHtml };
 

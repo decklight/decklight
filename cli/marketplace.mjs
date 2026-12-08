@@ -124,11 +124,11 @@ export const checkoutPath = (home, name) => join(home, 'marketplaces', name);
 // convention a code entry needs, SPEC UNIT_COMPAT) and not decklight's own
 // package version.
 
-// SEMVER_RE and semverCompare live in tools/semver.mjs — pure, so the
-// design-system format (tools/design-system-format.mjs) shares them without
+// SEMVER_RE and semverCompare live in shared/semver.mjs — pure, so the
+// design-system format (shared/design-system-format.mjs) shares them without
 // importing this module's filesystem and git — and are re-exported here.
-export { SEMVER_RE, semverCompare } from '../tools/semver.mjs';
-import { SEMVER_RE, semverCompare } from '../tools/semver.mjs';
+export { SEMVER_RE, semverCompare } from '../shared/semver.mjs';
+import { SEMVER_RE, semverCompare } from '../shared/semver.mjs';
 
 /**
  * What was installed from which catalog, at which version and commit:

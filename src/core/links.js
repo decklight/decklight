@@ -1,7 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-import { decodeHtmlEntities, URL_ENTITIES } from '../../tools/html-entities.mjs';
+import { decodeHtmlEntities, URL_ENTITIES } from '../../shared/html-entities.mjs';
 /**
  * What a link typed into a slide may point at (SPEC PRESENTING_EDITING).
  *

@@ -6,10 +6,8 @@
  * sorts by its order key — the explicit `data-build-order`, or its document
  * position — and only EXPLICIT steps sharing a key advance together.
  *
- * Pure, and here rather than in src/core/builds.js so `decklight check` can
- * count a slide's clicks from the file by the same rule the runtime applies
- * to the DOM (#526): cli/ and tools/ never import src/, which the package
- * does not ship, while src/ may import a tool.
+ * The runtime and the CLI use the same rule for counting a slide's clicks
+ * from the DOM or the deck file (#526).
  *
  * A step marked `with` (`data-build-with`, and no explicit key of its own)
  * arrives on the click of the step emitted just before it: it takes that

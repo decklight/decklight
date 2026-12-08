@@ -17,7 +17,7 @@ import { createSynth, languageCode, DEFAULT_MODEL, KEY_ENV } from '../tools/elev
 import { cacheKey, clipKey } from '../tools/tts-cache.mjs';
 import { manifestHash } from '../tools/narration-manifest.mjs';
 import { rhubarbArgs, rhubarbRecognizer } from '../tools/lipsync-engines.mjs';
-import { splitSentences } from '../tools/sentences.mjs';
+import { splitSentences } from '../shared/sentences.mjs';
 import { planServices } from '../cli/open.mjs';
 
 test('deckLang reads <html lang>, however it is quoted, and null when there is none', () => {

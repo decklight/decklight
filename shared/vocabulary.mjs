@@ -13,9 +13,8 @@
  *     `data-buld` and `data-build="fade-upp"` are findings now, with what
  *     was meant.
  *
- * Here and not in src/ for the reason tools/click-match.mjs gives: cli/ never
- * imports src/, src/ may import a tool. It ships in the runtime bundle, so it
- * stays a table and a few small functions, zero dependencies.
+ * It ships in the runtime bundle, so it stays a table and a few small
+ * functions with zero dependencies.
  *
  * test/vocabulary.test.mjs keeps it honest: every `data-*` name in src/ is
  * either here or in ENGINE_ATTRIBUTES, and every entry here is read somewhere.

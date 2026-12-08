@@ -245,7 +245,7 @@ test('video track preflight reports only missing audio, old notes, and bad lip-s
 // --- formats, quality and subtitles ------------------------------------------
 
 test('every format the export card offers is one this command encodes, at every quality', async () => {
-  const { VIDEO_FORMATS, VIDEO_QUALITIES } = await import('../tools/video-options.mjs');
+  const { VIDEO_FORMATS, VIDEO_QUALITIES } = await import('../shared/video-options.mjs');
   assert.deepEqual(VIDEO_FORMATS.map((o) => o.value).sort(), Object.keys(ENCODINGS).sort());
   for (const format of Object.keys(ENCODINGS)) {
     for (const { value: quality } of VIDEO_QUALITIES) {

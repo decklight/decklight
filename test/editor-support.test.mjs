@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // cli/editor-support.mjs: VS Code's completions and snippets, generated from
-// tools/vocabulary.mjs when they are written, and the settings.json they need
+// shared/vocabulary.mjs when they are written, and the settings.json they need
 // merged into, never over, the person's own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ import {
   DATA_FILE, DATA_REF, SNIPPETS_FILE, customData, expandSnippet, maskJsonc, mergeSettings, snippets, snippetsText,
   vscodeMain, writeEditorSupport,
 } from '../cli/editor-support.mjs';
-import { ATTRIBUTES, CONFIG_KEYS, attributeEntry } from '../tools/vocabulary.mjs';
+import { ATTRIBUTES, CONFIG_KEYS, attributeEntry } from '../shared/vocabulary.mjs';
 import { ATTRIBUTE_DOCS, CONFIG_DOCS } from '../cli/vocabulary-docs.mjs';
 import { checkMain, staticFindings } from '../cli/check.mjs';
 import { planVscode } from '../cli/init.mjs';
