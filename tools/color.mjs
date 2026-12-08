@@ -13,43 +13,99 @@
 // which sharing this test-only module does not violate — but it is left alone
 // to avoid the churn, and its independence is by design.
 
-const NAMED = { white: [255, 255, 255], black: [0, 0, 0] };
+const NAMED = new Map([['white', [255, 255, 255, 1]], ['black', [0, 0, 0, 1]], ['transparent', [0, 0, 0, 0]]]);
+const NUMBER = /^([+-]?(?:\d+\.\d+|\d+|\.\d+)(?:e[+-]?\d+)?)(%|deg|rad|grad|turn)?$/i;
+const clamp = (n, max) => Math.min(max, Math.max(0, n));
 
-/** A CSS color literal → [r,g,b] (0–255), or null. Handles #hex (3/4/6/8),
- *  rgb()/rgba(), hsl()/hsla(), and the white/black keywords. */
-export function parseColor(str) {
-  str = str.trim();
-  if (NAMED[str.toLowerCase()]) return NAMED[str.toLowerCase()];
-  let m = str.match(/^#([0-9a-f]{3,8})$/i);
-  if (m) {
-    let h = m[1];
-    if (h.length === 3 || h.length === 4) h = [...h].map((c) => c + c).join('');
-    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
-  }
-  m = str.match(/^rgba?\(([^)]*)\)$/i);
-  if (m) return m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat).slice(0, 3);
-  m = str.match(/^hsla?\(([^)]*)\)$/i);
-  if (m) {
-    const p = m[1].split(/[\s,\/]+/).filter(Boolean);
-    const h = parseFloat(p[0]), s = parseFloat(p[1]) / 100, l = parseFloat(p[2]) / 100;
-    const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), mm = l - c / 2;
-    const seg = Math.floor(h / 60) % 6;
-    const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][seg];
-    return rgb.map((v) => Math.round((v + mm) * 255));
-  }
-  return null;
+function component(token, units) {
+  const m = NUMBER.exec(token ?? '');
+  const unit = m?.[2]?.toLowerCase() ?? '';
+  if (!m || !Object.hasOwn(units, unit) || !Number.isFinite(Number(m[1]))) return NaN;
+  return Number(m[1]) * units[unit];
 }
 
-/** Every color literal in a value — handles a gradient's every stop, and the
- *  white/black keywords (R6 forbids a pure one). */
-export function colorsIn(value) {
-  const out = [];
-  const re = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)|\b(?:white|black)\b/gi;
-  for (const m of value.match(re) ?? []) {
-    const c = parseColor(m);
-    if (c) out.push(c);
+/** Parse an sRGB CSS literal as [r,g,b,a], or null if unsupported or invalid. */
+export function parseColorAlpha(str) {
+  if (typeof str !== 'string') return null;
+  const text = str.trim().toLowerCase();
+  if (NAMED.has(text)) return [...NAMED.get(text)];
+  if (/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(text)) {
+    const raw = text.slice(1);
+    const hex = raw.length < 5 ? [...raw].map((c) => c + c).join('') : raw;
+    const rgba = hex.match(/../g).map((part) => parseInt(part, 16));
+    return [...rgba.slice(0, 3), (rgba[3] ?? 255) / 255];
   }
-  return out;
+  const m = /^(rgb|hsl)a?\(([^()]*)\)$/.exec(text);
+  if (!m) return null;
+  let channels, alpha;
+  if (m[2].includes(',')) {
+    channels = m[2].split(',').map((part) => part.trim());
+    if (channels.length === 4) alpha = channels.pop();
+    if (m[1] === 'rgb' && channels.some((part) => part.endsWith('%')) && !channels.every((part) => part.endsWith('%'))) return null;
+  } else {
+    const parts = m[2].split('/');
+    if (parts.length > 2) return null;
+    channels = parts[0].trim().split(/\s+/);
+    if (parts.length === 2) alpha = parts[1].trim();
+  }
+  if (channels.length !== 3) return null;
+  const a = alpha === undefined ? 1 : component(alpha, { '': 1, '%': 0.01 });
+  if (!Number.isFinite(a)) return null;
+  if (m[1] === 'rgb') {
+    const rgb = channels.map((part) => {
+      const n = component(part, { '': 1, '%': 1 });
+      return part.endsWith('%') ? n / 100 * 255 : n;
+    });
+    return rgb.every(Number.isFinite) ? [...rgb.map((v) => clamp(v, 255)), clamp(a, 1)] : null;
+  }
+  const h0 = component(channels[0], { '': 1, deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 });
+  const s0 = component(channels[1], { '%': 0.01 });
+  const l0 = component(channels[2], { '%': 0.01 });
+  if (![h0, s0, l0].every(Number.isFinite)) return null;
+  const h = ((h0 % 360) + 360) % 360;
+  const s = clamp(s0, 1), l = clamp(l0, 1);
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), mm = l - c / 2;
+  const rgb = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(h / 60)];
+  return [...rgb.map((v) => Math.round((v + mm) * 255)), clamp(a, 1)];
+}
+
+/** A CSS color literal as [r,g,b]. Keeps the existing three-channel API. */
+export const parseColor = (str) => parseColorAlpha(str)?.slice(0, 3) ?? null;
+
+/** Every supported color in a literal or in a gradient's stops. */
+export function colorsIn(value, { alpha = false } = {}) {
+  const parse = alpha ? parseColorAlpha : parseColor;
+  const single = parse(value);
+  if (single) return [single];
+  const gradient = typeof value === 'string' && /^\s*(?:repeating-)?(?:linear|radial|conic)-gradient\(([\s\S]*)\)\s*$/i.exec(value);
+  if (!gradient) return [];
+  const body = gradient[1];
+  const parts = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === '(') depth++;
+    else if (body[i] === ')' && --depth < 0) return [];
+    else if (body[i] === ',' && depth === 0) { parts.push(body.slice(start, i).trim()); start = i + 1; }
+  }
+  if (depth !== 0) return [];
+  parts.push(body.slice(start).trim());
+  const position = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:%|[a-z]+)?$/i;
+  const header = /^(?:to |circle\b|ellipse\b|closest-|farthest-|at |from |in |[+-]?[\d.]+(?:deg|rad|grad|turn)\b)/i;
+  const colors = [];
+  for (const [i, part] of parts.entries()) {
+    if (i === 0 && header.test(part)) continue;
+    if (position.test(part)) continue; // a transition hint has a position and no color
+    const literal = /^(#[\w-]+|(?:rgb|hsl)a?\([^)]*\)|white|black|transparent)(?=\s|$)/i.exec(part);
+    const color = literal && parse(literal[1]);
+    if (!color || part.slice(literal[0].length).trim().split(/\s+/).some((p) => p && !position.test(p))) return [];
+    colors.push(color);
+  }
+  return colors.length >= 2 ? colors : [];
+}
+
+/** Paint a foreground (optional alpha) over an opaque sRGB background. */
+export function compositeColor([r, g, b, alpha = 1], background) {
+  return [r, g, b].map((v, i) => v * alpha + background[i] * (1 - alpha));
 }
 
 /** WCAG relative luminance of an [r,g,b]. */
@@ -63,7 +119,7 @@ export function luminance([r, g, b]) {
 
 /** WCAG contrast ratio between two [r,g,b]. */
 export function contrast(c1, c2) {
-  const [l1, l2] = [luminance(c1), luminance(c2)].sort((a, b) => b - a);
+  const [l1, l2] = [luminance(compositeColor(c1, c2)), luminance(c2)].sort((a, b) => b - a);
   return (l1 + 0.05) / (l2 + 0.05);
 }
 

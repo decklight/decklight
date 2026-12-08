@@ -31,6 +31,14 @@ const only = (findings, rule) => findings.filter((f) => f.rule === rule);
 
 // ── the file half ────────────────────────────────────────────────────────────
 
+
+test('an empty deck receives a deck-level error', () => {
+  const issues = staticFindings('<!doctype html><div class="decklight"><!-- <section>Parked</section> --></div>');
+  const empty = issues.find((finding) => finding.rule === 'empty-deck');
+  assert.equal(empty?.level, 'error');
+  assert.match(empty.message, /no slides yet/);
+});
+
 test('a <section> that never closes is an error, named on its own slide', () => {
   const html = deck(`  <section>
     <h2>Open forever</h2>

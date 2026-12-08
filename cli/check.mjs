@@ -620,7 +620,10 @@ function diagramBuilds(svg) {
 export function staticFindings(html, { dir = '.', exists = existsSync, designSystems = deckDesignSystems, stylesheets = linkedStylesheets, deck = '<deck.html>' } = {}) {
   const src = String(html ?? '');
   const out = [];
-  const { slides, parked } = deckSections(src);
+  const { slides, parked, stage } = deckSections(src);
+  if (!slides.length && (stage || isDeck(src))) {
+    out.push(finding('error', 'empty-deck', null, 'head', 'This deck has no slides yet. Add a section to the deck.'));
+  }
   const ranges = rangesFromSections(src, slides);
   for (const { start } of parked) {
     const line = src.slice(0, start).split('\n').length;

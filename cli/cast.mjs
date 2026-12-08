@@ -430,6 +430,7 @@ export function buildCast(script, steps, shellName) {
       cols: script.cols ?? 100,
       rows: script.rows ?? 28,
       recorded: new Date().toISOString(),
+      idle_time_limit: script.max_idle ?? 2,
       prompt: script.prompt ?? '$ ',
     },
     script: scrubScript(script),
@@ -453,6 +454,7 @@ export function exportAsciicast(cast) {
     version: 2,
     width: cast.meta?.cols ?? 100,
     height: cast.meta?.rows ?? 28,
+    idle_time_limit: cast.meta?.idle_time_limit ?? cast.script?.max_idle ?? 2,
     ...(Number.isFinite(recorded) ? { timestamp: Math.floor(recorded / 1000) } : {}),
     env: { SHELL: cast.meta?.shell ?? 'sh', TERM: 'xterm-256color' },
   }));

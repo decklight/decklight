@@ -58,7 +58,7 @@ import { setDeckConcepts } from './runtime-link.mjs';
 // are string surgery on a deck's sections, which is what tools/deck-html.mjs
 // is, and nothing about them wants the server.
 import {
-  sectionBodies, sectionCloseIndex, insertBlankSlide, duplicateSlide, deleteSlide, swapSlides, insertSectionsAfter, slideRange,
+  deckSections, sectionBodies, sectionCloseIndex, insertBlankSlide, duplicateSlide, deleteSlide, swapSlides, insertSectionsAfter, slideRange,
 } from '../tools/deck-html.mjs';
 // A slide op moves the deck's recordings with their slides (#916): Node-only
 // file moves, which is what tools/ is for.
@@ -1003,7 +1003,7 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
    */
   function slideRoute({ body, json }) {
     const { op, slide, to, kind = null, section: pasted = null, quiet: inPlace = false, from = null } = JSON.parse(body || '{}');
-    if (!SLIDE_OPS.has(op) || !Number.isInteger(slide) || slide < 1) {
+    if (!SLIDE_OPS.has(op) || !Number.isInteger(slide) || slide < (op === 'new' ? 0 : 1)) {
       return json(400, { ok: false, error: 'bad payload' });
     }
     // a slide from the clipboard (paste): cleaned as an element is, one <section>, after slide N
@@ -1019,10 +1019,14 @@ export function registerSlideRoutes(routes, { readDeck, applyEdit, history, deck
     }
     if (op === 'move' && (!Number.isInteger(to) || to < 1)) return json(400, { ok: false, error: 'bad payload' });
     const before = readDeck();
-    const total = sectionBodies(before).length;
+    const { slides, stage } = deckSections(before);
+    const total = slides.length;
+    if (slide === 0 && total > 0) return json(400, { ok: false, error: 'bad payload' });
+    if (!total && op === 'new' && slide === 0 && (!stage || stage.end === stage.outerEnd)) {
+      return json(409, { ok: false, error: 'the deck has no closed slide container for its first slide' });
+    }
     if (slide > total) return json(404, { ok: false, error: `no slide ${slide} (deck has ${total})` });
-    // The three refusals, said as sentences: a deck with no slides is not a
-    // deck, and the ends of the list are the ends of the list.
+    // Keep at least one slide through the editor, and respect the list ends.
     if (op === 'delete' && total === 1) return json(409, { ok: false, error: 'a deck needs at least one slide' });
     if (op === 'up' && slide === 1) return json(409, { ok: false, error: 'already the first slide' });
     if (op === 'down' && slide === total) return json(409, { ok: false, error: 'already the last slide' });

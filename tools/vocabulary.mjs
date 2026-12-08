@@ -128,6 +128,7 @@ export const ATTRIBUTES = [
   { name: 'data-rows', number: true },
   { name: 'data-type-speed', number: true },
   { name: 'data-max-step', number: true },
+  { name: 'data-idle-time-limit', number: true },
   { name: 'data-speed', kind: 'playback speed', values: ['1', '2', '4'] },
   { name: 'data-type-sound', kind: 'key sound', values: ['thocky', 'creamy', 'clacky', 'off'] },
 

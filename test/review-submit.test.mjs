@@ -26,7 +26,7 @@ import { branchName, slugUser, ownerRepo, compareUrl, submitReview } from '../cl
 
 // --- the pure half ----------------------------------------------------------
 
-const DAY = new Date('2026-08-24T09:41:00Z');
+const DAY = new Date(2026, 7, 24, 9, 41);
 
 test('branchName is review/<user>-<ISO date>, and git accepts every one of them', () => {
   const cases = [
@@ -42,6 +42,23 @@ test('branchName is review/<user>-<ISO date>, and git accepts every one of them'
     const b = branchName(who, DAY);
     assert.equal(b, expected, JSON.stringify(who));
     assert.equal(refProblem(b), null, `git would refuse ${b}`);
+  }
+});
+
+test('the CLI and in-editor Git paths use the same local review day', () => {
+  const evaluate = [
+    "import { branchName } from './cli/review-store.mjs';",
+    "import { reviewRef } from './cli/review-ref.mjs';",
+    "for (const hour of [0, 23]) {",
+    "  const time = new Date(2026, 10, 13, hour, 30);",
+    "  console.log(branchName('ana', time), reviewRef('ana', time));",
+    "}",
+  ].join('\n');
+  for (const TZ of ['America/Los_Angeles', 'Asia/Tokyo', 'UTC']) {
+    const lines = execFileSync(process.execPath, ['--input-type=module', '-e', evaluate], {
+      env: { ...process.env, TZ }, encoding: 'utf8',
+    }).trim().split(/\r?\n/);
+    assert.deepEqual(lines, Array(2).fill('review/ana-2026-11-13 refs/heads/review/ana-2026-11-13'), TZ);
   }
 });
 

@@ -94,6 +94,7 @@ export const ATTRIBUTE_DOCS = {
   'data-rows': { on: 'div.terminal', desc: 'The terminal\'s height in rows.' },
   'data-type-speed': { on: 'div.terminal', desc: 'Typing speed, 1 (slow) to 10 (fast).' },
   'data-max-step': { on: 'div.terminal', desc: 'The longest a step may play, in seconds.' },
+  'data-idle-time-limit': { on: 'div.terminal', desc: 'Longest idle gap in play mode, in seconds, overriding the recording.' },
   'data-speed': { on: 'div.terminal', desc: 'Initial playback speed.' },
   'data-type-sound': { on: 'div.terminal', desc: 'The keyboard\'s sound (default thocky).' },
   'data-scroll-ok': { desc: 'This element scrolls on purpose: not counted as clipped.' },

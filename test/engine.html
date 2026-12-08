@@ -205,6 +205,12 @@
       // a file's bytes (a picture, a video) are not JSON: recorded by name and type
       if (init?.method === 'POST') CALLS.post.push({ u, body: init.body instanceof Blob ? { file: init.body.name, type: init.headers?.['content-type'] } : JSON.parse(init.body ?? '{}') });
       else CALLS.get.push(u);
+      if (HARNESS_MODE === 'emptydeck') {
+        if (u.endsWith('/deck/ping')) return json({ ok: true, undo: 0, redo: 0, git: false });
+        if (u.endsWith('/deck/edit/slide') && init?.method === 'POST') {
+          return json({ ok: true, slide: 1, total: 1, inPlace: true, section: '<section><h2>First slide</h2></section>', undo: 1 });
+        }
+      }
       if (HARNESS_MODE === 'decksettings' && init?.body instanceof Blob) return json({ ok: true, src: `assets/${init.body.name}`, bytes: init.body.size });
       // a slide's source (Copy slide reads it when the Slide menu opens or an
       // overview cell is chosen): answered here, before any mode's catch-all
@@ -2157,11 +2163,17 @@
       [...document.querySelectorAll('.decklight > section')].slice(0, 3)
         .forEach((sec, i) => sec.insertAdjacentHTML('beforeend', `<aside class="notes"><p>What slide ${i + 1} says.</p></aside>`));
     }
+    let emptyReady;
+    if (HARNESS_MODE === 'emptydeck') {
+      const root = document.querySelector('.decklight');
+      root.querySelectorAll(':scope > section').forEach((section) => section.remove());
+      root.addEventListener('decklight:ready', (event) => { emptyReady = event.detail; });
+    }
     // exportpptx has a recorded voice too: it is what offers bundling the audio
     const chapterParams = new URLSearchParams(location.search);
     const deck = Decklight.init(HARNESS_MODE === 'chapterslabel'
       ? { ...(chapterParams.has('label') && { chapterLabel: true }), slideNumber: chapterParams.has('numbers') ? 'n/N' : false }
-      : HARNESS_MODE === 'exportvideo'
+      : HARNESS_MODE === 'emptydeck' ? { slideNumber: 'n/N' } : HARNESS_MODE === 'exportvideo'
       ? { narration: { files: [{ label: 'My voice', dir: 'voices/me', ext: 'wav' }, { label: 'voiceover', dir: 'voiceover' }, { label: 'Daniel · say', dir: 'voices/older' }] } }
       : HARNESS_MODE === 'narration' || HARNESS_MODE === 'exportpptx' || HARNESS_MODE === 'exportmodule'
       ? { narration: { files: [{ label: 'Test voice', dir: 'voices/t', ext: 'wav' }] } }
@@ -2234,6 +2246,42 @@
     if (params.has('shot')) { sink.textContent = 'DECKLIGHT-ENGINE-RESULTS ' + JSON.stringify({ shot: true }); }
     else (async () => {
     try {
+      if (mode === 'emptydeck') {
+        const empty = () => document.querySelector('.decklight-empty');
+        r.ready = emptyReady?.slides === 0 && deck.root.__decklight === deck;
+        r.initial = deck.state.slide === 0 && deck.state.step === 0 && deck.state.totalSlides === 0
+          && empty()?.textContent === 'This deck has no slides yet' && !document.querySelector('.decklight-slide-number')?.textContent;
+        if (!params.has('print')) {
+          press('ArrowRight'); press('Home'); press('End'); press('o'); press('g'); press('p'); press('s');
+          r.safeKeys = deck.state.slide === 0 && !document.querySelector('.decklight-overview-grid, .decklight-finder');
+          press('/');
+          r.paletteOpens = !!document.querySelector('.decklight-palette');
+          press('Escape');
+          const slideButton = () => document.querySelector('.eb-slide');
+          await until(slideButton);
+          slideButton()?.click();
+          const menu = (text) => [...document.querySelectorAll('.decklight-ctxmenu .cm-row')].find((row) => row.textContent === text);
+          menu('New slide ▸')?.click();
+          menu('Blank')?.click();
+          await until(() => deck.state.slide === 1);
+          r.newFromBar = deck.state.totalSlides === 1 && /First slide/.test(deck.stage.querySelector('section.active')?.textContent)
+            && CALLS.post.some(({u, body}) => u.endsWith('/deck/edit/slide') && body.slide === 0 && body.op === 'new') && !empty();
+          deck.stage.querySelectorAll('section').forEach((s) => s.remove());
+          deck.sync();
+          r.canBecomeEmpty = !!empty() && deck.state.slide === 0;
+          deck.stage.insertAdjacentHTML('beforeend', '<section><h2>Recovered</h2></section><section><h2>Second</h2></section>');
+          deck.sync();
+          r.canRecover = deck.state.slide === 1 && !!deck.stage.querySelector('section.active') && !empty();
+          deck.goto(2);
+          deck.stage.querySelector('section.active').remove();
+          deck.sync();
+          deck.goto(2);
+          r.clampsAfterShrink = deck.state.slide === 1 && deck.stage.querySelector('section.active').textContent === 'Recovered';
+        }
+        r.PASS = Object.values(r).every((v) => v === true);
+        sink.textContent = 'DECKLIGHT-ENGINE-RESULTS ' + JSON.stringify(r);
+        return;
+      }
       if (mode === 'added') {
         // A LINK-mode deck carrying an added theme in both shapes: a block an
         // older `theme add` pasted in, and a link the server wrote for a theme

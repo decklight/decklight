@@ -95,7 +95,18 @@
     const results = {};
 
     try {
+      const idle = Object.assign(document.createElement('div'), { className: 'terminal' });
+      idle.dataset.mode = 'play';
+      idle.dataset.cast = 'data:text/plain,' + encodeURIComponent([
+        '{"version":2,"width":72,"height":24,"idle_time_limit":1}',
+        '[0,"o","First"]',
+        '[60,"o"," last"]',
+      ].join('\n'));
+      const override = idle.cloneNode();
+      override.dataset.idleTimeLimit = '0.2';
+      document.body.append(idle, override);
       await registerTerminals(MockDecklight);
+      results.deckOverridesIdle = override._decklightTerminal?.idleLimit === 0.2;
       const p = providers.find(x => x.el.id === 't-step')?.provider;
       results.providerCount = p?.count;
       // 1-based, as the speaker view asks for them (stepLabels): step 1 is the first command
@@ -220,6 +231,23 @@
           n.stops && n.stops.length >= 2 && n.stops[n.stops.length - 1] < n.stops[0]);
       }
 
+      const waitFor = async (test) => {
+        for (let i = 0; i < 80 && !test(); i++) await sleep(20);
+        return test();
+      };
+      const player = idle._decklightTerminal;
+      const play = idle.querySelector('.terminal-play');
+      const terminalText = () => idle.querySelector('.terminal-lines').textContent;
+      play.click();
+      results.asciicastCapsIdle = player.idleLimit === 1 && await waitFor(() => terminalText().includes('last'));
+      idle.querySelector('.terminal-restart').click();
+      await sleep(450);
+      results.restartStaysEmpty = player._playedUpTo === 0 && !terminalText().includes('last') && play.textContent === '▶';
+      play.click();
+      await waitFor(() => terminalText().includes('last'));
+      play.click();
+      await sleep(450);
+      results.pauseStaysOnTheCurrentCommand = player._playedUpTo === 0 && play.textContent === '▶';
       results.PASS = Object.entries(results).every(([k, v]) => k === 'PASS' || v === true ||
         (k === 'providerCount' && v === 3) || (k === 'featProviderCount' && v === 2) ||
         (k === 'importProviderCount' && v === 2) ||

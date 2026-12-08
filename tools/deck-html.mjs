@@ -333,6 +333,16 @@ export function reindentSection(section, indent) {
 export function insertSectionsAfter(html, n, sections) {
   const list = sections.filter((x) => String(x ?? '').trim());
   if (!list.length) return html;
+  if (n === 0) {
+    const { slides, stage } = deckSections(html);
+    if (!slides.length && stage && stage.end < stage.outerEnd) {
+      const indent = /\n([ \t]*)$/.exec(html.slice(0, stage.start))?.[1] ?? '';
+      const eol = html.includes('\r\n') ? '\r\n' : '\n';
+      const block = list.map((sec) => reindentSection(sec, indent + '  ')).join('\n').replaceAll('\n', eol);
+      const rest = html.slice(stage.openEnd);
+      return html.slice(0, stage.openEnd) + eol + block + (/^\r?\n/.test(rest) ? '' : eol + indent) + rest;
+    }
+  }
   const { start, end, indent } = slideRange(html, n || 1);
   const block = list.map((sec) => reindentSection(sec, indent)).join('\n');
   if (n === 0) {

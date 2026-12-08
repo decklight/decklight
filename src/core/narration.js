@@ -25,6 +25,7 @@ import { createDock } from './dock.js';
 import { workspaceButton, workspaceChoice, workspaceGroup, workspaceHeader, workspaceSegments, workspaceSelect } from './narration-workspace.js';
 import { splitSentences, speechRuns, stripPauses, spoken, canonMarks, writtenMarks, stripAudioTags, hasWords, voicedPauses, CLICK_MARK, PAUSE_MARK } from '../../tools/sentences.mjs';
 import { rangeLabel } from './ranges.js';
+import { createLiveClipCache } from './live-clip-cache.js';
 import { withTimeout, retrying, failureReason, notSavedLine, slidesPhrase, TTS_TIMEOUT_MS } from './take-retry.js';
 import { slideTitle, slideBody } from './finder.js';
 import { thinking } from './thinking.js';
@@ -848,6 +849,7 @@ export function createNarration({
       debugLog('tts', `voice ${was} is not on this bridge — using ${liveCfg.voice}`);
       if (narrSet?.live) toast(`voice ${was} → ${liveCfg.voice} (this bridge speaks its own roster)`, 2600);
     }
+    useLiveVoice();
     return p;
   }
 
@@ -971,7 +973,25 @@ export function createNarration({
   // leaking the loser's blob URL. Failures evict themselves so a bridge
   // hiccup isn't cached forever. The text is in the key, so an edited
   // sentence is a miss and its untouched neighbours stay hits (#537).
-  const liveCache = new Map();
+  const liveCache = createLiveClipCache();
+  let cacheVoice = null;
+  let releaseLiveClip = null;
+  let finishLiveAudio = null;
+  let liveMediaAttached = false;
+  function stopLiveClip() {
+    if (finishLiveAudio) {
+      narrAudio?.pause();
+      finishLiveAudio();
+      finishLiveAudio = null;
+    }
+    if (liveMediaAttached) {
+      narrAudio?.removeAttribute?.('src');
+      narrAudio?.load?.();
+      liveMediaAttached = false;
+    }
+    releaseLiveClip?.();
+    releaseLiveClip = null;
+  }
   function notesText(sl) {
     const t = notesPlain(instance._sections?.[sl - 1]?.querySelector('aside.notes'));
     return spoken(t.replaceAll(CLICK_MARK, ' '));
@@ -992,14 +1012,13 @@ export function createNarration({
   });
   // resolves { url, blob }: playback needs the object URL, the the synthesized recorder stitcher
   // needs the raw bytes — one cache serves both
-  function synthLive(text, key, label, request) {
+  function synthLive(text, key, label, request, position) {
     // an audio tag is direction for a voice that can act on it; any other is
     // sent the words alone, and a sentence that was ONLY direction is no clip
     // (cached as nothing, so the prefetch window moves past it)
     if (!request.audioTags) text = stripAudioTags(text);
     if (!text || !text.trim()) {
-      if (key && !liveCache.has(key)) liveCache.set(key, Promise.resolve(null));
-      return Promise.resolve(null);
+      return liveCache.load(key, position, () => null);
     }
     // Counted once per clip, for the recording this call belongs to: a hit
     // here never reaches the bridge, so it is reuse; a miss is classified
@@ -1007,21 +1026,19 @@ export function createNarration({
     // The browser's voice has no clip to fetch: the sentence IS the clip, and
     // playLive speaks it. Nothing is billed and nothing can be stitched.
     if (request.engine === BROWSER_ENGINE) {
-      if (!liveCache.has(key)) liveCache.set(key, Promise.resolve({ speech: text }));
-      return liveCache.get(key);
+      return liveCache.load(key, position, () => ({ speech: text }));
     }
     const tally = recTally;
     const counts = tally && !tally.seen.has(key);
     if (counts) tally.seen.add(key);
     if (!liveCache.has(key)) {
       sayToneCut();
-      const p = (async () => {
+      const p = liveCache.load(key, position, async (ctl) => {
         const t0 = Date.now();
         try {
           // A sentence that does not answer in TTS_TIMEOUT_MS has failed
           // (#1253): one stuck connection used to hold a whole take for as
           // long as the browser kept it open — 7.5 minutes, once.
-          const ctl = typeof AbortController === 'function' ? new AbortController() : null;
           const { res, blob } = await withTimeout((async () => {
             let res;
             try {
@@ -1031,7 +1048,7 @@ export function createNarration({
                 body: JSON.stringify({ text, voice: request.voice, style: request.style,
                   ...(request.voiceId ? { voiceId: request.voiceId } : {}),
                   ...(request.engine ? { engine: request.engine } : {}) }),
-                ...(ctl ? { signal: ctl.signal } : {}),
+                signal: ctl.signal,
               });
             } catch (e) {
               // no answer at all: the bridge is not there, or dropped us
@@ -1066,15 +1083,11 @@ export function createNarration({
             + `${e?.status ? ` · ${e.status}` : e?.timedOut ? ' · timed out' : ''} (${String(e.message || e)})`);
           throw e;
         }
-      })();
-      p.catch(() => {
-        if (liveCache.get(key) === p) liveCache.delete(key);
-        if (counts) tally.seen.delete(key);   // it was never voiced: a retry counts it
       });
-      liveCache.set(key, p);
-    } else if (counts) {
-      tally.reused++;
+      p.catch(() => { if (counts) tally.seen.delete(key); }); // a retry counts again
+      return p;
     }
+    if (counts) tally.reused++;
     return liveCache.get(key);
   }
   // The live player's unit is a SENTENCE: each ⟨CLICK⟩ segment splits into
@@ -1138,8 +1151,17 @@ export function createNarration({
     debugLog('narr', msg);
   }
 
+  const voiceKey = (request) => JSON.stringify([request.engine, request.model, request.voiceId ?? request.voice, request.style, request.audioTags]);
   const sentenceKey = (sl, step, i, text, request = liveVoiceRequest()) =>
-    JSON.stringify([request.engine, request.model, liveClipKey(sl, step, i, text, request.voiceId ?? request.voice, request.style)]);
+    JSON.stringify([voiceKey(request), liveClipKey(sl, step, i, text, request.voiceId ?? request.voice, request.style)]);
+  function useLiveVoice() {
+    const voice = voiceKey(liveVoiceRequest());
+    if (cacheVoice !== voice) {
+      cacheVoice = voice;
+      liveCache.protect([]);
+      liveCache.abortPending(voice);
+    }
+  }
   /**
    * The clip for sentence `i` of slide `sl`'s step `step`, synthesized or
    * cached.
@@ -1150,7 +1172,8 @@ export function createNarration({
    */
   function fetchLiveSentence(sl, step, i, text, request = liveVoiceRequest()) {
     const sentence = text ?? stepSentences(sl, step)[i] ?? '';
-    return synthLive(sentence, sentenceKey(sl, step, i, sentence, request), `slide ${sl} seg ${step} #${i + 1}`, request);
+    const position = { slot: [sl, step, i].join(':'), voice: voiceKey(request) };
+    return synthLive(sentence, sentenceKey(sl, step, i, sentence, request), `slide ${sl} seg ${step} #${i + 1}`, request, position);
   }
   // data-narration="hold": an interactive slide (quiz, exercise, live
   // demo) — narration plays whatever notes it has and builds still sync,
@@ -1219,6 +1242,7 @@ export function createNarration({
     const out = [];
     let sl = instance.state.slide;
     let step = instance.state.step;
+    if (!sl) return out;
     while (out.length < count && sl <= instance.state.totalSlides) {
       const max = buildSteps(sl);
       for (; step <= max && out.length < count; step++) {
@@ -1237,28 +1261,27 @@ export function createNarration({
   }
   async function fillLiveBuffer() {
     const gen = ++bufferGen; // newest fill wins; stale workers exit
+    const failures = new Set();
     const worker = async () => {
       while (gen === bufferGen && narrating && narrSet?.live) {
         // find+start is synchronous within a worker's turn, and synthLive
         // registers the promise before awaiting — workers never double-fetch
-        const hole = upcomingSentences(LIVE_LOOKAHEAD)
-          .find(([sl, step, i, text]) => !liveCache.has(sentenceKey(sl, step, i, text)));
+        const window = upcomingSentences(LIVE_LOOKAHEAD).map((parts) => ({ parts, key: sentenceKey(...parts) }));
+        liveCache.protect(window.map(({ key }) => key));
+        const hole = window.find(({ key }) => !failures.has(key) && !liveCache.has(key));
         if (!hole) return; // window full — the next slide/build event re-arms
-        const [sl, step, i, text] = hole;
-        // The clip and the character's copy of it are the same sentence of
-        // the same step, keyed once: the window already segmented the step.
-        const key = sentenceKey(sl, step, i, text);
-        const sentences = { [i]: text };
+        const { parts: [sl, step, i, text], key } = hole;
         try {
-          await fetchLiveSentence(sl, step, i, text);
+          const clip = await fetchLiveSentence(sl, step, i, text);
+          if (gen !== bufferGen) return;
           // the character's lip-sync data prefetches through the SAME
           // window: hand the sentence's audio promise to the controller so
           // visemes/video for the next 10 sentences warm alongside the voice
           if (character.mode !== 'off' && !onBrowser()) {
-            character.prefetchSentence(key, liveCache.get(key), stripAudioTags(sentences[i] ?? ''));
+            character.prefetchSentence(key, Promise.resolve(clip), stripAudioTags(text));
           }
         } catch {
-          return; // bridge unreachable — stop; the next event retries
+          failures.add(key); // keep this window moving; playback can retry the failed sentence
         }
         await new Promise((r) => setTimeout(r, 30)); // yield to foreground
       }
@@ -1393,6 +1416,9 @@ export function createNarration({
   async function playLive() {
     const sl = instance.state.slide, step = instance.state.step;
     const gen = ++segGen;
+    stopLiveClip();
+    useLiveVoice();
+    if (!sl) return;
     // a sentence from the position we just left is still in the speakers:
     // the clip path replaces its src, the browser has to be told
     if (onBrowser()) browserSynth()?.cancel();
@@ -1410,7 +1436,7 @@ export function createNarration({
     }
     warnSegOverflow(sl);
     const { sentences, before, after, bare } = stepAudio(sl, step);
-    const stale = () => gen !== segGen || !narrating || instance.state.slide !== sl || instance.state.step !== step;
+    const stale = () => gen !== segGen || !narrating || !narrSet?.live || instance.state.slide !== sl || instance.state.step !== step;
     if (!sentences.length) {
       // a build beat with no words — reveal the next step after a pause, or
       // after the hold its ⟨PAUSE⟩ markers ask for
@@ -1430,6 +1456,7 @@ export function createNarration({
     chainGen = gen;
     chainActive = true;
     let spoke = 0;
+    let saidTimeout = false;
     try {
       for (let i = 0; i < sentences.length; i++) {
         while (narrPaused) { // P holds the chain between sentences too
@@ -1439,10 +1466,20 @@ export function createNarration({
         if (stale()) return;
         // ⟨PAUSE⟩ at the head of the beat: the build has landed, let it sit
         if (before[i] && !(await holdFor(before[i] * markerPause(sl), stale))) return;
+        const key = sentenceKey(sl, step, i, sentences[i]);
+        const release = liveCache.hold(key, 'playback');
+        releaseLiveClip = release;
         let clip;
         try {
           clip = await fetchLiveSentence(sl, step, i, sentences[i]);
         } catch (err) {
+          release();
+          if (stale()) return;
+          if (err?.timedOut && i < sentences.length - 1) {
+            if (!saidTimeout) toast('The voice did not answer in time. Continuing with the next sentence.');
+            saidTimeout = true;
+            continue;
+          }
           // The VOICE IS THE CLOCK. If it cannot speak, the deck must not keep
           // moving: auto-advancing in silence would walk the talk past slides
           // nobody has heard, and the presenter — watching the slides, not the
@@ -1451,8 +1488,7 @@ export function createNarration({
           stopNarration(liveFailure(err));
           return;
         }
-        if (stale()) return;
-        if (!clip) continue;
+        if (stale() || !clip) { release(); if (stale()) return; continue; }
         const said = stripAudioTags(sentences[i]);
         setCaption(said); // captions follow the voice, not the notes — and a tag is not a word
         let blocked = false;
@@ -1462,6 +1498,7 @@ export function createNarration({
           try {
             await speakSentence(browserSynth(), SpeechSynthesisUtterance, { text: clip.speech, voice: liveCfg.voice, rate: narrRate });
           } catch (err) {
+            if (stale()) { release(); return; }
             if (!String(err?.message ?? err).endsWith('not-allowed')) {
               debugLog('narr', `browser voice failed (slide ${sl} seg ${step} #${i + 1}) — narration stopped`);
               stopNarration(liveFailure(err));
@@ -1478,7 +1515,7 @@ export function createNarration({
           // and the fallback animates until it does.
           if (character.mode !== 'off') {
             character.attachAudio(narrAudio);
-            character.beginSentence(sentenceKey(sl, step, i, sentences[i]), clip, said, { slide: sl, beat: step + 1 });
+            character.beginSentence(key, clip, said, { slide: sl, beat: step + 1 });
           }
           // Both handlers cleared BEFORE the src moves: narrAudio is one shared
           // element across live and recorded playback, and a handler left behind
@@ -1489,13 +1526,19 @@ export function createNarration({
           narrAudio.onended = null;
           narrAudio.onerror = null;
           narrAudio.src = clip.url;
+          liveMediaAttached = true;
           narrAudioAt = positionKey();
           narrAudio.playbackRate = narrRate;
-          await new Promise((done) => {
-            narrAudio.onended = done;
-            narrAudio.play().catch(() => { blocked = true; done(); });
+          const ended = await new Promise((done) => {
+            finishLiveAudio = () => done(false);
+            narrAudio.onended = () => done(true);
+            narrAudio.play().catch(() => { blocked = true; done(true); });
           });
+          if (ended && releaseLiveClip === release) finishLiveAudio = null;
         }
+        release();
+        if (releaseLiveClip === release) releaseLiveClip = null;
+        if (stale()) return;
         if (blocked) {
           // the browser refused to play unprompted — the audio exists, so this
           // is one click away, and the deck waits rather than running on mute
@@ -1531,6 +1574,7 @@ export function createNarration({
   // bridge throws the HTTP status; a dead bridge throws a TypeError from fetch.
   function liveFailure(err) {
     const s = String(err?.message ?? err);
+    if (err?.timedOut) return '🔇 the voice did not answer in time — auto-advance stopped';
     if (s.startsWith('browser:')) {
       return `🔇 the browser's voice failed (${s.slice(9).trim()}) — auto-advance stopped · press the tilde key for messages`;
     }
@@ -1773,8 +1817,16 @@ export function createNarration({
    * to know which shape is selected.
    */
   function playSlideFile() {
+    if (!instance.state.totalSlides) {
+      if (narrating) stopNarration();
+      return;
+    }
     if (!narrSet) return;
     if (narrSet.live) return playLive();
+    bufferGen++;
+    stopLiveClip();
+    liveCache.protect([]);
+    liveCache.abortPending();
     if (drivesBuilds) return playRecorded();
     return playWholeSlide();
   }
@@ -1972,6 +2024,9 @@ export function createNarration({
     previewOf = null;
     segGen++; // cancel any pending silent-beat advance
     bufferGen++;  // stop the lookahead loop
+    stopLiveClip();
+    liveCache.protect([]);
+    liveCache.abortPending();
     narrPaused = false;
     narrAudio?.pause();
     if (onBrowser()) browserSynth()?.cancel();
@@ -2037,6 +2092,7 @@ export function createNarration({
     if (narrSet) toggleNarration();
   }
   async function toggleNarration() {
+    if (!instance.state.totalSlides && !narrating) return;
     // V is the picker now, so a deck with nothing chosen says so rather than
     // silently opening a different overlay than the key advertises.
     if (!narrSet) {
@@ -2080,6 +2136,18 @@ export function createNarration({
     character.placeAt(slide, step + 1);
   }
 
+  instance.on('notes', ({ slide }) => {
+    const voice = voiceKey(liveVoiceRequest());
+    const window = narrating && narrSet?.live ? upcomingSentences(LIVE_LOOKAHEAD).map((parts) => sentenceKey(...parts)) : [];
+    liveCache.protect(window);
+    liveCache.invalidate((slot, key, cachedVoice) => {
+      const [sl, step, i] = slot.split(':').map(Number);
+      if (sl !== slide) return false;
+      const text = stepSentences(sl, step)[i];
+      return cachedVoice !== voice || text === undefined || key !== sentenceKey(sl, step, i, text);
+    });
+    if (narrating && narrSet?.live) fillLiveBuffer();
+  });
   instance.on('slide', () => {
     if (!narrating) return;
     placePausedCharacter();
@@ -2313,6 +2381,7 @@ export function createNarration({
   }
   function applyLive(toneLabel, styleText) {
     liveCfg = { voice: liveDraft ?? liveCfg.voice, tone: toneLabel, style: styleText };
+    useLiveVoice();
     narrSet = LIVE_TRACK;
     syncCamera();
     persistNarr();
@@ -5375,13 +5444,19 @@ export function createNarration({
         if (onlyFile !== null && file !== onlyFile) continue;
         // cache-first; a failure evicts itself from liveCache, so each retry
         // is a real request — one transient error costs seconds, not the slide
-        const clip = await retrying(() => fetchLiveSentence(sl, step, i, sentences[i], request), {
-          cancelled: () => run !== recRun,
-          onRetry: (e, n) => debugLog('tts', `slide ${sl} seg ${step} #${i + 1} · try ${n + 1} after ${String(e?.message || e)}`),
-        });
-        if (run !== recRun) return null;
-        if (!clip) continue;
-        const buf = await clip.blob.arrayBuffer();
+        const release = liveCache.hold(sentenceKey(sl, step, i, sentences[i], request), 'recording');
+        let buf;
+        try {
+          const clip = await retrying(() => fetchLiveSentence(sl, step, i, sentences[i], request), {
+            cancelled: () => run !== recRun,
+            onRetry: (e, n) => debugLog('tts', `slide ${sl} seg ${step} #${i + 1} · try ${n + 1} after ${String(e?.message || e)}`),
+          });
+          if (run !== recRun) return null;
+          if (!clip) continue;
+          buf = await clip.blob.arrayBuffer();
+        } finally {
+          release();
+        }
         rate ||= new DataView(buf).getUint32(24, true) || 24000;
         // a folded segment still gets a SEGMENT-sized breath, not a sentence one
         const breath = sentencePause(sl);
@@ -5956,6 +6031,7 @@ export function createNarration({
   }
   function closeRecordDialog() {
     recRun++; // invalidate any in-flight recording loop
+    liveCache.discardRecordings();
     recTally = null;   // …and its tally: a cancelled take has nothing to report
     recEl?.remove();
     recEl = null;

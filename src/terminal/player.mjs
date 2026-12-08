@@ -296,6 +296,9 @@ async function setupTerminal(el, Decklight) {
 
 /** Accepts a decklight cast (one JSON document) or an asciicast v2 file
  *  (NDJSON: header line + event lines) — detected by shape, not extension. */
+const DEFAULT_IDLE_LIMIT = 2;
+const idleLimit = (value) => Number.isFinite(value) && value >= 0 ? value : null;
+
 function parseCast(text, src) {
   let doc = null;
   try { doc = JSON.parse(text); } catch { /* possibly NDJSON */ }
@@ -341,7 +344,7 @@ function importAsciicast(text, src) {
     decklightCast: 1,
     imported: true,
     hasMarkers: sawMarker,
-    meta: { cols: header.width || 100, rows: header.height || 28, prompt: '' },
+    meta: { cols: header.width || 100, rows: header.height || 28, prompt: '', idle_time_limit: idleLimit(header.idle_time_limit) },
     steps,
   };
 }
@@ -389,6 +392,9 @@ class TerminalController {
     } catch { /* private mode */ }
     this.typeSound = this.soundName === 'off' ? null : this.soundName;
     this.maxStep = (parseFloat(el.dataset.maxStep || '2.5') || 2.5) * 1000;
+    const idle = el.dataset.idleTimeLimit?.trim();
+    this.idleLimit = (idle ? idleLimit(Number(idle)) : null)
+      ?? idleLimit(cast.meta?.idle_time_limit) ?? idleLimit(cast.script?.max_idle) ?? DEFAULT_IDLE_LIMIT;
     this.visibleRows = parseInt(el.dataset.rows || '', 10) || Math.min(cast.meta.rows || DEFAULT_VISIBLE_ROWS, DEFAULT_VISIBLE_ROWS);
     this.epoch = 0;        // bumped to cancel in-flight animations
     this.applied = 0;      // last fully applied step count
@@ -697,10 +703,11 @@ class TerminalController {
     const from = this._playedUpTo || 0;
     for (let s = from; s < this.cast.steps.length; s++) {
       const step = this.cast.steps[s];
+      this._playedUpTo = s;
       if (step.hidden) { this._playedUpTo = s + 1; continue; }
       if (step.sleep != null) {                       // pure pause marker
         await sleep(step.sleep * 1000 / this.speed);
-        if (this.epoch !== epoch) { this._playedUpTo = s; return; }
+        if (this.epoch !== epoch) return;
         this._playedUpTo = s + 1;
         continue;
       }
@@ -710,7 +717,7 @@ class TerminalController {
       // type (imported raw streams carry their own echo)
       const cmd = step.cmd || '';
       if (!step.raw) {
-        if (!(await this._typeCmd(cmd, base, step, epoch, true))) { this._playedUpTo = s; return; }
+        if (!(await this._typeCmd(cmd, base, step, epoch, true)) || this.epoch !== epoch) return;
       }
       // stream at original pacing / speed
       const screen = new AnsiScreen();
@@ -724,20 +731,23 @@ class TerminalController {
       };
       let prevT = 0;
       for (const ev of this._stepEvents(step)) {
-        const gap = (ev.t - prevT) * 1000 / this.speed;
+        const gap = Math.min(ev.t - prevT, this.idleLimit) * 1000 / this.speed;
         prevT = ev.t;
         if (gap > 4) await sleep(gap);
-        if (this.epoch !== epoch) { this._playedUpTo = s; return; }
+        if (this.epoch !== epoch) return;
         if (ev.kind === 'i') {
           for (const ch of ev.d) {
-            if (this.epoch !== epoch) { this._playedUpTo = s; return; }
+            if (this.epoch !== epoch) return;
             const gap = keyGap(ch) / this._typeFactor(step, true);
             if (this.typeSound) keyClick(ch, this.typeSound, gap / 1000);
-            screen.write(ch); paint(); await sleep(gap);
+            screen.write(ch); paint();
+            await sleep(gap);
+            if (this.epoch !== epoch) return;
           }
         } else { screen.write(ev.d); paint(); }
       }
       await sleep(350 / this.speed);
+      if (this.epoch !== epoch) return;
       this._playedUpTo = s + 1;
     }
     this.playing = false;
