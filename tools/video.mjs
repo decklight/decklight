@@ -777,8 +777,8 @@ function wrapCue(text, line = CUE_MAX_CHARS / 2) {
  * The unit is the sentence, split by the very function the live captions use
  * (`splitSentences`, tools/sentences.mjs), so a video's subtitles break
  * where the deck's captions do. Within one beat the audio is ONE file, so
- * where a sentence starts inside it is not known — it is shared out by length,
- * which lands close for speech and is exact at every beat boundary. The breath
+ * where a sentence starts inside it is read off the clip's own pauses
+ * (`alignToPauses`); a clip with none to read is shared out by length. The breath
  * after a slide (`pad`) carries no caption, and a silent frame none at all.
  * Nor does a ⟨PAUSE⟩ (#560): the script beside a clip keeps its markers, and
  * each one is `holdOf(frame)` seconds of the clip's silence — taken out of the
@@ -787,37 +787,151 @@ function wrapCue(text, line = CUE_MAX_CHARS / 2) {
  * @param plan    planTimeline's frames, in order
  * @param textOf  frame → the words its audio speaks, ⟨PAUSE⟩ markers and all
  * @param holdOf  frame → seconds one ⟨PAUSE⟩ holds on its slide
+ * @param opts    starts: where each frame really begins in the video (an encoded
+ *                segment is whole frames and whole audio packets, so it runs
+ *                longer than planned and the plan's own sum drifts, #1312);
+ *                silencesOf: frame → its clip's parseSilences
  * @returns {Array<{start, end, text}>} seconds from the start of the video
  */
-export function subtitleCues(plan, textOf, holdOf = () => 0, { max = CUE_MAX_CHARS } = {}) {
+export function subtitleCues(plan, textOf, holdOf = () => 0, { max = CUE_MAX_CHARS, starts = null, silencesOf = () => [] } = {}) {
   const cues = [];
-  let t = 0;
-  for (const p of plan) {
+  let planned = 0;
+  for (const [i, p] of plan.entries()) {
+    const t = starts?.[i] ?? planned;
+    planned += p.duration;
     const speech = p.audio ? Math.max(0, p.duration - (p.pad ?? 0)) : 0;
     const { lead, runs } = speechRuns(speech ? String(textOf(p) ?? '') : '');
-    const hold = runs.length ? holdOf(p) : 0;
-    const held = hold * (lead + runs.reduce((n, r) => n + r.pause, 0));
-    const spoken = Math.max(0, speech - held);
-    // pieces of { text, weight }, each run's then its hold
-    const cut = runs.map((r) => ({
+    if (!runs.length) continue;
+    const hold = holdOf(p);
+    // `opens`: the first cue of a sentence. `held`: the ⟨PAUSE⟩ seconds after a cue.
+    const pieces = [];
+    let held = lead * hold;
+    for (const r of runs) {
       // an audio tag is direction for the voice, never a subtitle
-      pieces: splitSentences(r.text).map(stripAudioTags).filter(Boolean).flatMap((s) => chunkCue(s, max))
-        .map((text) => ({ text, weight: text.length })),
-      pause: r.pause,
-    }));
-    const total = cut.reduce((n, c) => n + c.pieces.reduce((m, x) => m + x.weight, 0), 0);
-    let at = t + lead * hold;
-    for (const c of cut) {
-      for (const piece of c.pieces) {
-        const len = spoken * (piece.weight / total);
-        cues.push({ start: round(at), end: round(at + len), text: wrapCue(piece.text, max / 2) });
-        at += len;
+      for (const sentence of splitSentences(r.text).map(stripAudioTags).filter(Boolean)) {
+        chunkCue(sentence, max).forEach((text, k) => pieces.push({ text, weight: text.length, opens: k === 0, held: 0 }));
       }
-      at += c.pause * hold;
+      held += r.pause * hold;
+      if (pieces.length) pieces.at(-1).held += r.pause * hold;
     }
-    t += p.duration;
+    const times = alignToPauses(pieces, silencesOf(p) ?? [], speech)
+      ?? shareByLength(pieces, lead * hold, Math.max(0, speech - held));
+    pieces.forEach((piece, k) => cues.push({
+      start: round(t + times[k].start), end: round(t + times[k].end), text: wrapCue(piece.text, max / 2),
+    }));
   }
   return cues;
+}
+
+/** Cue times in a clip nothing is known about but its length. */
+function shareByLength(pieces, from, spoken) {
+  const total = pieces.reduce((n, x) => n + x.weight, 0);
+  let at = from;
+  return pieces.map((x) => {
+    const start = at;
+    const end = start + spoken * (x.weight / total);
+    at = end + x.held;
+    return { start, end };
+  });
+}
+
+/**
+ * Cue times in a clip whose pauses are known, or null when they say nothing.
+ *
+ * Text length predicts how much VOICED time comes before each sentence; the
+ * sentence starts where one of the clip's pauses ends. Which pause is whose is
+ * settled for the whole clip at once, in order: the choice that keeps every
+ * stretch of voice near its predicted length while preferring long pauses (a
+ * comma's is short). A sentence the voice ran into without a pause goes
+ * unmatched, and it and a long sentence's later cues are placed by length
+ * between the matched ones.
+ */
+function alignToPauses(pieces, silences, speech) {
+  const edge = 0.05;
+  const from = silences.find((s) => s.start <= edge)?.end ?? 0;
+  const to = silences.find((s) => s.start > edge && s.end >= speech - edge)?.start ?? speech;
+  const inner = silences.filter((s) => s.start > from && s.end < to);
+  if (!silences.length || to <= from) return null;
+  // written pauses the detector cannot hear (a noisy room): trust the script
+  if (!inner.length && pieces.slice(0, -1).some((x) => x.held)) return null;
+
+  let quiet = 0;
+  const gaps = inner.map((s) => {
+    const gap = { ...s, length: s.end - s.start, voiced: s.start - from - quiet };
+    quiet += gap.length;
+    return gap;
+  });
+  const voiced = to - from - quiet;
+  const total = pieces.reduce((n, x) => n + x.weight, 0);
+  let before = 0;
+  const expected = pieces.map((x) => { const v = voiced * (before / total); before += x.weight; return v; });
+
+  // best[k]: the cheapest matching so far that ends on (cue, gap)
+  const SKIP = 3;
+  const REWARD = 5;
+  const nodes = [{ cue: 0, gap: -1, voiced: 0, cost: 0, prev: null }];
+  const step = (a, voicedAt, expectedAt, skipped) => {
+    const predicted = expectedAt - expected[a.cue];
+    const off = voicedAt - a.voiced - predicted;
+    return a.cost + skipped * SKIP + off * off / (2 * (0.06 * predicted + 0.02));
+  };
+  const openings = pieces.map((x, k) => k).filter((k) => k > 0 && (pieces[k].opens || pieces[k - 1].held));
+  const skippedBetween = (a, b) => openings.filter((k) => k > a && k < b).length;
+  const pick = (candidates) => candidates.reduce((a, b) => (b.cost < a.cost ? b : a));
+  for (const cue of openings) {
+    const held = pieces[cue - 1].held;
+    const found = gaps.map((g, gap) => {
+      const prior = nodes.filter((a) => a.cue < cue && a.gap < gap)
+        .map((a) => ({ cue, gap, voiced: g.voiced, prev: a, cost: step(a, g.voiced, expected[cue], skippedBetween(a.cue, cue)) }));
+      const node = pick(prior);
+      node.cost -= REWARD * Math.min(g.length, Math.max(1, held));
+      return node;
+    });
+    nodes.push(...found);
+  }
+  let last = pick(nodes.map((a) => ({ prev: a, cost: step(a, voiced, voiced, skippedBetween(a.cue, pieces.length)) }))).prev;
+  const matched = new Map();
+  const anchors = [{ cue: pieces.length, voiced }];
+  for (; last; last = last.prev) {
+    anchors.unshift(last);
+    if (last.gap >= 0) matched.set(last.cue, gaps[last.gap]);
+  }
+
+  const clock = (v) => from + v + gaps.reduce((n, g) => n + (g.voiced <= v ? g.length : 0), 0);
+  const starts = [];
+  for (let a = 0; a < anchors.length - 1; a++) {
+    const [x, y] = [anchors[a], anchors[a + 1]];
+    const span = (y.cue < pieces.length ? expected[y.cue] : voiced) - expected[x.cue];
+    for (let k = x.cue; k < y.cue; k++) {
+      starts.push(matched.get(k)?.end ?? clock(x.voiced + (y.voiced - x.voiced) * ((expected[k] - expected[x.cue]) / span)));
+    }
+  }
+  return pieces.map((x, k) => {
+    const start = starts[k];
+    if (k === pieces.length - 1) return { start, end: x.held ? to : speech };
+    // a written ⟨PAUSE⟩ is a gap, any other silence is bridged
+    return { start, end: x.held ? matched.get(k + 1)?.start ?? starts[k + 1] : starts[k + 1] };
+  });
+}
+
+/** ffmpeg argv that reports a clip's silences on stderr, for parseSilences. */
+export function silenceArgs(file) {
+  return ['-hide_banner', '-nostats', '-i', file, '-map', '0:a', '-af', 'silencedetect=n=-40dB:d=0.2', '-f', 'null', '-'];
+}
+
+/** The silences ffmpeg's silencedetect reports on stderr, as clip-relative `{start, end}` seconds. */
+export function parseSilences(log) {
+  const out = [];
+  let start = null;
+  for (const line of String(log ?? '').split('\n')) {
+    const a = /silence_start: (-?[\d.]+)/.exec(line);
+    if (a) start = Math.max(0, Number(a[1]));
+    const b = /silence_end: (-?[\d.]+)/.exec(line);
+    if (b && start != null) { out.push({ start, end: Number(b[1]) }); start = null; }
+  }
+  // an ffmpeg that stops before saying so: silent to the end
+  if (start != null) out.push({ start, end: Infinity });
+  return out;
 }
 
 const stamp = (s, mark) => {
@@ -1755,7 +1869,29 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
           return k >= 0 ? (notesSegments(notes, { marks: true })?.[k] ?? '') : cleanNotes(notes, { marks: true });
         };
         const markHolds = markerPauses(html);
-        const cues = narration ? subtitleCues(basePlan, textOf, (p) => markHolds[p.slide - 1] ?? 0, { max: cueMaxChars(deckLanguage) }) : [];
+        // Where each beat really starts, and where each clip really pauses.
+        // A probe that fails leaves that part on the planned timing.
+        let starts = null;
+        const pauses = new Map();
+        if (narration) {
+          if (render === 'exact') {
+            try {
+              let at = 0;
+              const measured = [];
+              for (const segment of segments) {
+                measured.push(at);
+                at += Number((await exec('ffprobe', ffprobeArgs(segment))).stdout.trim());
+              }
+              if (Number.isFinite(at)) starts = measured;
+            } catch { /* the plan's clock */ }
+          }
+          for (const file of new Set(basePlan.map((p) => p.audio).filter(Boolean))) {
+            try { pauses.set(file, parseSilences((await exec('ffmpeg', silenceArgs(join(narration.dir, file)))).stderr)); } catch { /* by length */ }
+          }
+          stopping.signal.throwIfAborted();
+        }
+        const cues = narration ? subtitleCues(basePlan, textOf, (p) => markHolds[p.slide - 1] ?? 0,
+          { max: cueMaxChars(deckLanguage), starts, silencesOf: (p) => pauses.get(p.audio) }) : [];
         const enc = ENCODINGS[format];
         if (!cues.length) {
           console.warn('  subtitles: nothing is spoken in this render — none written');

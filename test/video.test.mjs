@@ -20,7 +20,7 @@ import {
   TAIL_SECONDS, LAST_STEP, SLIDE_PAUSE_DEFAULT, parseSize, parseSlideRange, extractHolds, extractPauses, planTimeline,
   segmentArgs, concatList, concatArgs, ffprobeArgs, resolveNarration, folderNarration, parseBuildSteps, voiceoverArgs,
   videoOut, videoProgress, voiceoverProgress, ENCODINGS, videoOptions, subtitleCues, toSrt, toVtt, subtitlesOut,
-  pauseMarks, parseMotion, motionFrames, motionPlan, MOTION_WINDOW_S,
+  pauseMarks, parseSilences, parseMotion, motionFrames, motionPlan, MOTION_WINDOW_S,
   extractFaces, exportFaceLayout, characterFrames, parseCharacterConfig, captureMotion, characterPlan, checkVideoTrack,
 } from '../tools/video.mjs';
 import { manifestHash, slideTexts } from '../tools/narration-manifest.mjs';
@@ -343,6 +343,49 @@ test('subtitleCues: a long sentence becomes cues of two short lines, never a wal
   }
   assert.equal(cues.at(-1).end, 4);
   assert.deepEqual(subtitleCues([{ slide: 1, step: 999, audio: null, duration: 4 }], () => 'unheard'), [], 'silence says nothing');
+});
+
+test('subtitleCues: beats start where the segments really landed, so the clock does not drift (#1312)', () => {
+  const plan = [
+    { slide: 1, step: 0, audio: 'a.m4a', duration: 2, pad: 0 },
+    { slide: 1, step: 999, audio: 'b.m4a', duration: 2, pad: 0 },
+  ];
+  const cues = subtitleCues(plan, (p) => (p.audio === 'a.m4a' ? 'One.' : 'Two.'), () => 0, { starts: [0, 2.04] });
+  assert.equal(cues[1].start, 2.04, 'the second beat starts at its measured offset, not the summed plan');
+});
+
+const ONE_CLIP = [{ slide: 1, step: 999, audio: 'a.m4a', duration: 10, pad: 0 }];
+const cuesWith = (text, silences, hold = 0) => subtitleCues(ONE_CLIP, () => text, () => hold, { silencesOf: () => silences });
+
+test('subtitleCues: a sentence starts where the clip\'s pause ends, not where its length predicts (#1312)', () => {
+  const cues = cuesWith('Aaaa aaaa. Bbbb bbbb. Cccc cccc.', [
+    { start: 0, end: 0.8 }, { start: 3.6, end: 4 }, { start: 7, end: 7.5 }, { start: 9.8, end: 10 }]);
+  assert.deepEqual(cues.map((c) => c.start), [0.8, 4, 7.5], 'the first waits out the clip\'s lead-in');
+  assert.deepEqual(cues.map((c) => c.end), [4, 7.5, 10]);
+});
+
+test('subtitleCues: a comma\'s short pause is not taken for the sentence\'s (#1312)', () => {
+  // by length the second sentence starts after 4.3s of voice, right on the comma
+  const cues = cuesWith('Aaaa aaaa aaaa. Bbbb, bbbb bbbb.', [{ start: 4.3, end: 4.52 }, { start: 4.9, end: 5.8 }]);
+  assert.deepEqual(cues.map((c) => c.start), [0, 5.8]);
+});
+
+test('subtitleCues: cues stay in order when a sentence has no pause of its own (#1312)', () => {
+  const cues = cuesWith('Aaaa aaaa. Bbbb bbbb. Cccc cccc. Dddd dddd.', [{ start: 5.5, end: 6 }]);
+  assert.ok(cues.some((c) => c.start === 6));
+  cues.forEach((c, i) => assert.ok(c.end > c.start && (!i || c.start >= cues[i - 1].end), JSON.stringify(cues)));
+});
+
+test('subtitleCues: a ⟨PAUSE⟩ is the clip\'s real silence, or the script\'s when none is heard (#1312)', () => {
+  const text = 'Look at this. ⟨PAUSE⟩ Now see more.';
+  const heard = cuesWith(text, [{ start: 4, end: 5.5 }], 1);
+  assert.deepEqual(heard.map((c) => [c.start, c.end]), [[0, 4], [5.5, 10]]);
+  assert.deepEqual(cuesWith(text, [{ start: 0, end: 0.2 }], 1), cuesWith(text, [], 1));
+});
+
+test('parseSilences reads ffmpeg silencedetect output', () => {
+  const log = '[silencedetect @ 0x1] silence_start: 0\n[silencedetect @ 0x1] silence_end: 0.15 | silence_duration: 0.15\n[silencedetect @ 0x1] silence_start: 3.2\n[silencedetect @ 0x1] silence_end: 3.9 | silence_duration: 0.7\n';
+  assert.deepEqual(parseSilences(log), [{ start: 0, end: 0.15 }, { start: 3.2, end: 3.9 }]);
 });
 
 test('toSrt and toVtt: the two files, and text that would break them made safe', () => {
