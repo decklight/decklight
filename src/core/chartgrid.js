@@ -17,6 +17,7 @@
  * a series, the type) is its own burst.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { isImeKey } from './overlay.js';
 import {
   chartGrid, cellNumber, setCell, setLabel, setSeriesName, addRow, removeRow, moveRow,
@@ -92,7 +93,7 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
   async function load() {
     if (readOnly) { fromLive(); settleGrid(); paint(); return; }
     try {
-      const res = await boundedFetch(`${em.base()}/deck/edit/element/source?slide=${slide}&index=${index}`);
+      const res = await boundedFetch(`${em.base()}${EDIT_ROUTES.getElementSource.path}?slide=${slide}&index=${index}`);
       const j = await res.json().catch(() => ({}));
       if (!res.ok || typeof j.html !== 'string') throw new Error(j.error || String(res.status));
       const c = findChart(j.html, ordinal);
@@ -160,12 +161,12 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
     return commit.track(p);
   }
   async function send(want) {
-    const res = await boundedFetch(`${em.base()}/deck/edit/element/source?slide=${slide}&index=${index}`);
+    const res = await boundedFetch(`${em.base()}${EDIT_ROUTES.getElementSource.path}?slide=${slide}&index=${index}`);
     const j = await res.json().catch(() => ({}));
     if (!res.ok || typeof j.html !== 'string') throw new Error(j.error || String(res.status));
     const html = rewriteChart(j.html, ordinal, want);
     if (html === j.html) return;
-    await commit.send('/deck/edit/element/content', { slide, index, html });
+    await commit.send(EDIT_ROUTES.postElementContent, { slide, index, html });
   }
 
   /** A button's edit: refused with a word, else shown, the grid rebuilt, and written as its own burst. */

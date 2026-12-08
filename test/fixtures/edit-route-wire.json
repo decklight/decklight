@@ -1,0 +1,184 @@
+[
+  {
+    "url": "/deck/ping",
+    "status": 200,
+    "keys": [
+      "agentAsks",
+      "agentBusy",
+      "agents",
+      "candidate",
+      "commit",
+      "container",
+      "deck",
+      "enhanceBusy",
+      "exportBusy",
+      "git",
+      "locked",
+      "name",
+      "noTrust",
+      "ok",
+      "phone",
+      "preferredAgent",
+      "redo",
+      "remote",
+      "review",
+      "reviewBusy",
+      "session",
+      "undo",
+      "wizards"
+    ],
+    "ok": true
+  },
+  {
+    "url": "/deck/edit/config",
+    "status": 200,
+    "keys": [
+      "editable",
+      "ok",
+      "title",
+      "values",
+      "why"
+    ],
+    "ok": true
+  },
+  {
+    "url": "/deck/edit/editor",
+    "status": 200,
+    "keys": [
+      "chosen",
+      "editors",
+      "ok"
+    ],
+    "ok": true
+  },
+  {
+    "url": "/deck/edit/candidate",
+    "status": 404,
+    "keys": [
+      "error",
+      "ok"
+    ],
+    "ok": false
+  },
+  {
+    "url": "/deck/edit/commit",
+    "status": 200,
+    "keys": [
+      "canWrite",
+      "committing",
+      "deck",
+      "describer",
+      "dirty",
+      "files",
+      "lines",
+      "messages",
+      "nag",
+      "ok",
+      "sinceMs",
+      "slides",
+      "subjectsOff",
+      "wip"
+    ],
+    "ok": true
+  },
+  {
+    "url": "/deck/edit/inspect?slide=1",
+    "status": 200,
+    "keys": [
+      "blocks",
+      "file",
+      "findings",
+      "lines",
+      "ok"
+    ],
+    "ok": true
+  },
+  {
+    "url": "/deck/edit/translations",
+    "status": 200,
+    "keys": [
+      "deck",
+      "isTranslation",
+      "lang",
+      "languages",
+      "ok",
+      "running",
+      "source",
+      "sourceLang",
+      "sourceName"
+    ],
+    "ok": true
+  },
+  {
+    "url": "/deck/review/comments",
+    "status": 200,
+    "keys": [
+      "ok",
+      "records",
+      "skipped"
+    ],
+    "ok": true
+  },
+  {
+    "url": "/deck/edit/review",
+    "status": 200,
+    "keys": [
+      "findings",
+      "ok",
+      "reviewed",
+      "running"
+    ],
+    "ok": true
+  },
+  {
+    "url": "/deck/edit/narration/tracks",
+    "status": 200,
+    "keys": [
+      "ok",
+      "root",
+      "tracks",
+      "visemes"
+    ],
+    "ok": true
+  },
+  {
+    "url": "/deck/edit/wizard",
+    "status": 404,
+    "keys": [
+      "error",
+      "ok"
+    ],
+    "ok": false
+  },
+  {
+    "url": "/deck/edit/element/text",
+    "body": {
+      "slide": 1,
+      "index": 0,
+      "was": "Alpha",
+      "text": "Renamed"
+    },
+    "status": 400,
+    "keys": [
+      "error",
+      "ok"
+    ],
+    "ok": false
+  },
+  {
+    "url": "/deck/edit/slide/notes",
+    "body": {
+      "slide": 1,
+      "text": "Speaker notes"
+    },
+    "status": 200,
+    "keys": [
+      "changed",
+      "inPlace",
+      "ok",
+      "redo",
+      "undo"
+    ],
+    "ok": true
+  }
+]

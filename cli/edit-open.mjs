@@ -25,6 +25,7 @@
 // own names a program, so it is set at the terminal (`decklight config
 // editor`) and never by a request.
 
+import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { locateSlide } from '../tools/deck-html.mjs';
 import { locateElement, nodeAt, checkPath } from './edit-address.mjs';
 import { detectEditors, loadEditorChoice, saveEditorChoice, checkChoice, choiceLabel, editorCommand, launchEditor } from './code-editor.mjs';
@@ -140,8 +141,8 @@ export function registerOpenRoutes(routes, {
     return json(200, { ok: true, line: pos.line, column: pos.column, editor: cmd.label });
   }
 
-  routes.set('GET /deck/edit/editor', editorStateRoute);
-  routes.set('POST /deck/edit/editor', editorSaveRoute);
-  routes.set('POST /deck/edit/open', openRoute);
+  routes.set(routeKey(EDIT_ROUTES.getEditor), editorStateRoute);
+  routes.set(routeKey(EDIT_ROUTES.postEditor), editorSaveRoute);
+  routes.set(routeKey(EDIT_ROUTES.postOpen), openRoute);
   return routes;
 }

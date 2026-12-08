@@ -56,6 +56,7 @@
  * step's caption; two versions differ at a step when those differ.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { mountOverlay, isImeKey } from './overlay.js';
 import { wordDiff, diffCounts, refineRuns, diffHunks, punctuationOnly } from './worddiff.js';
 import { notesSegments } from './speaker.js';
@@ -420,7 +421,7 @@ export function createFixReview({
     return e;
   };
   const frames = () => (el ? [...el.querySelectorAll('.fr-pane iframe')] : []);
-  const srcOf = (side, pos) => sessionUrl(`${base()}/deck/edit/candidate/at?id=${encodeURIComponent(cand.id)}&side=${side}&rev=${cand.rev}`
+  const srcOf = (side, pos) => sessionUrl(`${base()}${EDIT_ROUTES.getCandidateAt.path}?id=${encodeURIComponent(cand.id)}&side=${side}&rev=${cand.rev}`
     + `&${previewQuery().replace(/^\?/, '')}${captionsOn() ? '&captions' : ''}`) + `#/${pos?.slide ?? 1}/${pos?.step ?? 0}`;
 
   /** The deck instance inside a pane, once it has booted; null after `ms`. */
@@ -467,7 +468,7 @@ export function createFixReview({
     if (el) teardown();
     let j;
     try {
-      const r = await deckFetch(`${base()}/deck/edit/candidate${id ? `?id=${encodeURIComponent(id)}` : ''}`);
+      const r = await deckFetch(`${base()}${EDIT_ROUTES.getCandidate.path}${id ? `?id=${encodeURIComponent(id)}` : ''}`);
       j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error || r.status);
     } catch (e) { toast(`nothing to review — ${String(e.message || e)}`, 3000); return; }
@@ -979,7 +980,7 @@ export function createFixReview({
     paintDecision();
     paintRail();
     try {
-      const r = await writeFetch(`${base()}/deck/edit/candidate/adjust`, {
+      const r = await writeFetch(`${base()}${EDIT_ROUTES.postCandidateAdjust.path}`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ id: cand.id, key, comment: text }),
       });
@@ -1002,7 +1003,7 @@ export function createFixReview({
     adjusting = null;
     if (!d.ok) { toast(`the agent left ${placeOf(key)} as it was`, 3000); paintDecision(); paintRail(); return; }
     try {
-      const r = await deckFetch(`${base()}/deck/edit/candidate?id=${encodeURIComponent(cand.id)}`);
+      const r = await deckFetch(`${base()}${EDIT_ROUTES.getCandidate.path}?id=${encodeURIComponent(cand.id)}`);
       const j = await r.json();
       if (!j.ok) throw new Error(j.error);
       cand = j;
@@ -1025,7 +1026,7 @@ export function createFixReview({
     busy = true;
     paintDecision();
     try {
-      const r = await writeFetch(`${base()}/deck/edit/candidate/apply`, {
+      const r = await writeFetch(`${base()}${EDIT_ROUTES.postCandidateApply.path}`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ id: cand.id, take, rejected }),
       });
@@ -1051,7 +1052,7 @@ export function createFixReview({
     teardown();
     if (!c) return;
     try {
-      await writeFetch(`${base()}/deck/edit/candidate/discard`, {
+      await writeFetch(`${base()}${EDIT_ROUTES.postCandidateDiscard.path}`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: c.id }),
       });
     } catch { /* the next proposal replaces it anyway */ }

@@ -52,6 +52,7 @@
  *   svg, and it snaps to them within a few units (⌘/Ctrl held: no snap).
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { pathFrom } from './colorpicker.js';
 import { injectedIn, isDrawn, isGroup, nodeForClick } from './pick.js';
 import { createEditCommit } from './edit-commit.js';
@@ -429,7 +430,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const edits = [...found, ...extra];
     if (!edits.length) return true;
     try {
-      await post('/deck/edit/element/geometry', { slide: target.slide, index: target.index, edits });
+      await post(EDIT_ROUTES.postElementGeometry, { slide: target.slide, index: target.index, edits });
       debugLog('edit', `${what}: slide ${target.slide} element #${target.index} · ${edits.length} attribute${edits.length === 1 ? '' : 's'}`);
       return true;
     } catch (e) {
@@ -1197,7 +1198,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     let j;
     try {
       // The connector is appended in the diagram's coordinate space.
-      j = await post('/deck/edit/element/connector', { slide: target.slide, index: target.index, op: 'add', path, tag: 'svg', nodes: ends, route, geometry: geometryFor(wireTag(route), route, a, b) });
+      j = await post(EDIT_ROUTES.postElementConnector, { slide: target.slide, index: target.index, op: 'add', path, tag: 'svg', nodes: ends, route, geometry: geometryFor(wireTag(route), route, a, b) });
     } catch (e) { toast(`not connected: ${commit.why(e)}`, 6000); return null; }
     let wire;
     try {
@@ -1273,7 +1274,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const body = { slide: target.slide, index: target.index, op, wire: { path, tag: tagOf(wire) }, ...extra };
     if (op !== 'arrows' && !extra.geometry) body.geometry = geometryOf(wire);
     let j;
-    try { j = await post('/deck/edit/element/connector', body); } catch (e) { undo(); toast(commit.notSaved('connector', e), 6000); return null; }
+    try { j = await post(EDIT_ROUTES.postElementConnector, body); } catch (e) { undo(); toast(commit.notSaved('connector', e), 6000); return null; }
     let live;
     try {
       putDefs(target.top, svg, j.defs);
@@ -1357,7 +1358,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     // a dot is a round cap on a dash of nothing; leaving the dots takes the cap they had off
     if (line === 'dotted' || was === 'dotted') edits.push({ path, tag: tagOf(n), prop: 'stroke-linecap', value: line === 'dotted' ? 'round' : null });
     let j;
-    try { j = await post('/deck/edit/element/style', { slide: target.slide, index: target.index, edits, echo: true }); }
+    try { j = await post(EDIT_ROUTES.postElementStyle, { slide: target.slide, index: target.index, edits, echo: true }); }
     catch (e) { toast(commit.notSaved('line', e), 6000); return null; }
     const svg = svgOf(n);
     let live = n;
@@ -1476,7 +1477,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const path = pathFrom(target.top, unit);
     let j;
     try {
-      j = await post('/deck/edit/element/order', { slide: target.slide, index: target.index, path, tag: tagOf(unit), to, ...(groups ? { groups } : {}) });
+      j = await post(EDIT_ROUTES.postElementOrder, { slide: target.slide, index: target.index, path, tag: tagOf(unit), to, ...(groups ? { groups } : {}) });
     } catch (e) { toast(commit.notSaved('the order', e), 6000); return null; }
     try {
       stampOrders(flat, j.orders);
@@ -1614,7 +1615,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const units = unitsOf(targets);
     const paths = units.map((u) => ({ path: pathFrom(t0.top, u), tag: tagOf(u) }));
     if (paths.some((p) => !p.path)) { toast('one of them is the engine’s, not the file’s', 2600); return false; }
-    try { await post('/deck/edit/element/remove', { slide: t0.slide, index: t0.index, paths }); }
+    try { await post(EDIT_ROUTES.postElementRemove, { slide: t0.slide, index: t0.index, paths }); }
     catch (e) { toast(commit.notSaved(`${units.length} shapes`, e), 6000); return false; }
     // the page as the file now is: the shapes, and the wires their names held
     const names = new Set(units.flatMap((u) => [u, ...u.querySelectorAll('[data-node]')].map((n) => n.getAttribute('data-node')).filter(Boolean)));
@@ -1640,7 +1641,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const paths = units.map((u) => ({ path: pathFrom(t0.top, u), tag: tagOf(u) }));
     if (paths.some((p) => !p.path)) return false;
     let j;
-    try { j = await post('/deck/edit/element/shape', { slide: t0.slide, index: t0.index, op: 'duplicate', paths }); }
+    try { j = await post(EDIT_ROUTES.postElementShape, { slide: t0.slide, index: t0.index, op: 'duplicate', paths }); }
     catch (e) { toast(`not duplicated: ${commit.why(e)}`, 6000); return false; }
     let copies;
     try {
@@ -1672,7 +1673,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
       }
     }
     try {
-      await post('/deck/edit/element/style', { slide: t0.slide, index: t0.index, edits: shapesOf.flatMap((n) => edits.map((ed) => ({ path: pathFrom(t0.top, n), tag: tagOf(n), prop: ed.prop, value: ed.value }))) });
+      await post(EDIT_ROUTES.postElementStyle, { slide: t0.slide, index: t0.index, edits: shapesOf.flatMap((n) => edits.map((ed) => ({ path: pathFrom(t0.top, n), tag: tagOf(n), prop: ed.prop, value: ed.value }))) });
     } catch (e) {
       for (const [n, v, nest] of was) { if (v === null) n.removeAttribute('style'); else n.setAttribute('style', v); if (nest === undefined) delete n.dataset.nestFill; else n.dataset.nestFill = nest; }
       toast(commit.notSaved('the colour', e), 6000);
@@ -1743,7 +1744,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const path = pathFrom(target.top, w);
     let j;
     try {
-      j = await post('/deck/edit/element/connector', { slide: target.slide, index: target.index, op: 'label', wire: { path, tag: tagOf(w) }, text: 'Label', at: { x: Math.round(mid.x * 10) / 10, y: Math.round(mid.y * 10) / 10 } });
+      j = await post(EDIT_ROUTES.postElementConnector, { slide: target.slide, index: target.index, op: 'label', wire: { path, tag: tagOf(w) }, text: 'Label', at: { x: Math.round(mid.x * 10) / 10, y: Math.round(mid.y * 10) / 10 } });
     } catch (e) { toast(`the label was not added: ${commit.why(e)}`, 6000); return null; }
     let label;
     try {
@@ -1777,7 +1778,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const path = pathFrom(target.top, w);
     let j;
     try {
-      j = await post('/deck/edit/element/connector', { slide: target.slide, index: target.index, op: 'token', wire: { path, tag: tagOf(w) } });
+      j = await post(EDIT_ROUTES.postElementConnector, { slide: target.slide, index: target.index, op: 'token', wire: { path, tag: tagOf(w) } });
     } catch (e) { toast(`the token was not added: ${commit.why(e)}`, 6000); return null; }
     let step;
     try {
@@ -1851,7 +1852,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const play = playOrder(svg);
     if (!play) return null;
     let j;
-    try { j = await post('/deck/edit/element/group', { slide: t0.slide, index: t0.index, op: 'group', paths, ...(play.groups ? { groups: play.groups } : {}) }); }
+    try { j = await post(EDIT_ROUTES.postElementGroup, { slide: t0.slide, index: t0.index, op: 'group', paths, ...(play.groups ? { groups: play.groups } : {}) }); }
     catch (e) { toast(`not grouped: ${commit.why(e)}`, 6000); return null; }
     // what stood between them that is not one of them is behind the group now
     const kids = drawnKids(units[0].parentElement);
@@ -1891,7 +1892,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const play = playOrder(svg);
     if (!play) return null;
     let j;
-    try { j = await post('/deck/edit/element/group', { slide: target.slide, index: target.index, op: 'ungroup', path, tag: 'g', ...(play.groups ? { groups: play.groups } : {}) }); }
+    try { j = await post(EDIT_ROUTES.postElementGroup, { slide: target.slide, index: target.index, op: 'ungroup', path, tag: 'g', ...(play.groups ? { groups: play.groups } : {}) }); }
     catch (e) { toast(`not taken apart: ${commit.why(e)}`, 6000); return null; }
     let fresh;
     try {
@@ -1915,7 +1916,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     if (!editmode.available?.()) { cannotWrite('making a group'); return null; }
     const g = markable(target);
     if (!g) { toast('this is not inside a group of shapes', 2400); return null; }
-    try { await post('/deck/edit/element/group', { slide: target.slide, index: target.index, op: 'mark', path: pathFrom(target.top, g), tag: 'g' }); }
+    try { await post(EDIT_ROUTES.postElementGroup, { slide: target.slide, index: target.index, op: 'mark', path: pathFrom(target.top, g), tag: 'g' }); }
     catch (e) { toast(`not made a group: ${commit.why(e)}`, 6000); return null; }
     g.setAttribute('data-group', '');
     editbar.selectNode(g, { exact: true });
@@ -1982,7 +1983,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     if (!svg || !path) { toast('shapes are added to a diagram you drew: right-click inside one', 2800); return null; }
     let j;
     try {
-      j = await post('/deck/edit/element/shape', { slide: target.slide, index: target.index, path, tag: 'svg', op: 'add', kind, at: svgPoint(svg, point) });
+      j = await post(EDIT_ROUTES.postElementShape, { slide: target.slide, index: target.index, path, tag: 'svg', op: 'add', kind, at: svgPoint(svg, point) });
     } catch (e) { toast(`the ${KIND_SAID[kind] ?? 'shape'} was not added: ${commit.why(e)}`, 6000); return null; }
     let node;
     try {
@@ -2022,7 +2023,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const path = pathFrom(target.top, unit);
     let j;
     try {
-      j = await post('/deck/edit/element/shape', { slide: target.slide, index: target.index, path, tag: tagOf(unit), op: 'duplicate' });
+      j = await post(EDIT_ROUTES.postElementShape, { slide: target.slide, index: target.index, path, tag: tagOf(unit), op: 'duplicate' });
     } catch (e) { toast(`not duplicated: ${commit.why(e)}`, 6000); return null; }
     let copy;
     try {

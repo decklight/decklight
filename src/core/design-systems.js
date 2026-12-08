@@ -13,6 +13,7 @@
 // picker: a marketplace that could not be read is named with the command that
 // fixes it, never silently missing.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { escapeHtml } from '../../shared/escape.mjs';
 import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 import { pageDesignSystems, setupSlideTemplates, isTemplateRef } from './design-system.js';
@@ -126,7 +127,7 @@ export function createDesignSystemsPicker({ root, base, toast, addMarketplace = 
     sel = 0;
     render({ loading: true });
     try {
-      const r = await deckFetch(`${base()}/deck/edit/design-system/browse`);
+      const r = await deckFetch(`${base()}${EDIT_ROUTES.getDesignSystemBrowse.path}`);
       const j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error ?? `the edit server answered ${r.status}`);
       render({ systems: j.systems ?? [], stale: j.stale ?? [], unfetched: j.unfetched ?? [] });
@@ -144,7 +145,7 @@ export function createDesignSystemsPicker({ root, base, toast, addMarketplace = 
     try {
       // its recommended themes and fonts come with it unless ⇧ is held — the
       // UI's --no-recommended (SPEC DESIGN_SYSTEMS)
-      const r = await deckFetch(`${base()}/deck/edit/design-system/mark`, {
+      const r = await deckFetch(`${base()}${EDIT_ROUTES.postDesignSystemMark.path}`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ref: s.qualified, used: !s.used, recommended: !alone }),
       });
@@ -241,7 +242,7 @@ export function createLookOffer({ root, base, toast, preview, restore, keep, deb
     if (!el || busy) return;
     busy = true;
     try {
-      const r = await deckFetch(`${base()}/deck/edit/design-system/apply`, {
+      const r = await deckFetch(`${base()}${EDIT_ROUTES.postDesignSystemApply.path}`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ref: offer.ref }),
       });
@@ -376,7 +377,7 @@ export function createSlideTemplatePicker({ root, base, toast, deck, lookHint = 
     if (busy) return;
     busy = true;
     try {
-      const r = await deckFetch(`${base()}/deck/edit/slide/template`, {
+      const r = await deckFetch(`${base()}${EDIT_ROUTES.postSlideTemplate.path}`, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
       });
       const j = await r.json().catch(() => ({}));

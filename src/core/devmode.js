@@ -13,6 +13,8 @@
 // idiom); the engine passes the real `location`.
 
 import { deckFetch } from './session.js';
+import { FETCH_TIMEOUT_MS, requestWithDeadline } from './request-timeout.js';
+export { FETCH_TIMEOUT_MS, stalledMessage } from './request-timeout.js';
 
 const CMD = 'npx decklight';
 
@@ -210,31 +212,6 @@ export function commitChipTone(state) {
 // out. Bounded, a stalled request fails like any other, with a message that
 // names the one thing the author can do about it.
 
-/** How long an editor read or write may go unanswered before it fails visibly. */
-export const FETCH_TIMEOUT_MS = 8000;
-
-/** What the toast says when the edit server was never even asked — under 60 chars, the toasts' slice. */
-export function stalledMessage(ms = FETCH_TIMEOUT_MS) {
-  return `no answer in ${Math.round(ms / 1000)}s — the edit server may be busy`;
-}
-
-/**
- * `fetch` that rejects after `ms` instead of waiting forever. A timeout rejects
- * with a plain Error carrying `stalledMessage()` (never the browser's own
- * "signal is aborted" wording, which says nothing an author can act on); any
- * other failure, and any answer, passes through untouched. A caller's own
- * `signal` in `init` still wins — it is honored alongside the timer.
- */
 export function boundedFetch(url, init = {}, { ms = FETCH_TIMEOUT_MS, fetchFn = deckFetch, committing = () => false } = {}) {
-  const ctl = new AbortController();
-  let stalled = false;
-  const timer = setTimeout(() => { stalled = true; ctl.abort(); }, ms);
-  const outer = init.signal;
-  if (outer) {
-    if (outer.aborted) ctl.abort(outer.reason);
-    else outer.addEventListener('abort', () => ctl.abort(outer.reason), { once: true });
-  }
-  return fetchFn(url, { ...init, signal: ctl.signal })
-    .catch((e) => { throw stalled ? new Error(committing() ? 'the edit server is busy: git is committing' : stalledMessage(ms)) : e; })
-    .finally(() => clearTimeout(timer));
+  return requestWithDeadline(url, init, { ms, fetchFn, committing });
 }

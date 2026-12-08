@@ -18,6 +18,7 @@
  * saying why, and writes nothing.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { uploadAsset } from './asset-upload.js';
 import { mountOverlay, isImeKey, closeOnBackdrop } from './overlay.js';
 import { createEditCommit } from './edit-commit.js';
@@ -110,7 +111,7 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
     closeOnBackdrop(el, close);
     mountOverlay(root, el);
     try {
-      const res = await deckFetch(base() + '/deck/edit/config');
+      const res = await deckFetch(base() + EDIT_ROUTES.getConfig.path);
       const j = await res.json();
       if (!res.ok || j.ok === false) throw new Error(j.error || String(res.status));
       if (!el) return;
@@ -131,7 +132,7 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
     busy = true;
     paintBusy(true);
     try {
-      await commit.post('/deck/edit/config', { ...(c.set ? { set: c.set } : {}), ...(c.title !== undefined ? { title: c.title } : {}) }, { quiet: false });
+      await commit.post(EDIT_ROUTES.postConfig, { ...(c.set ? { set: c.set } : {}), ...(c.title !== undefined ? { title: c.title } : {}) }, { quiet: false });
       close();
       toast('deck settings saved: the deck reloads to show them', 3200);
     } catch (e) {

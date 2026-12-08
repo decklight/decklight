@@ -19,6 +19,7 @@
  * that changed.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { mountOverlay, isImeKey } from './overlay.js';
 import { authoredTop, authoredIndex } from './design-system.js';
 import { boundedFetch } from './devmode.js';
@@ -182,7 +183,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
   // so the slide is rescanned and laid out again as a reload would have; every
   // other page of the deck is sent the event. A save's flow is tracked whole.
   const commit = createEditCommit(editmode);
-  const post = (path, body) => commit.send(path, body);
+  const post = (route, body) => commit.send(route, body);
   /** The slide refreshed around what was saved (a code block highlighted and lined again). */
   // math: a slide marked for it typesets what was typed (a formula the text gained)
   const announce = (slide, el, code = false) => instance.refreshSlide?.(instance._sections?.[slide - 1], { scan: el, code: code ? [el] : [], math: true });
@@ -293,7 +294,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     const words = cleanTyped(inner, cur.original);
     if (words !== inner) cur.el.innerHTML = words;   // the page shows what the file gets
     try {
-      const src = await boundedFetch(`${base()}/deck/edit/element/source?slide=${cur.slide}&index=${cur.index}`);
+      const src = await boundedFetch(`${base()}${EDIT_ROUTES.getElementSource.path}?slide=${cur.slide}&index=${cur.index}`);
       const j = await src.json().catch(() => ({}));
       if (!src.ok || typeof j.html !== 'string') throw new Error(j.error || 'no source for this element');
       // The SOURCE of the top-level element, parsed inertly, so the file's own
@@ -304,7 +305,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       const node = nodeAtPath(top, cur.path);
       if (!node) throw new Error('the source has no element where the click landed');
       node.innerHTML = words;
-      await post('/deck/edit/element/content', { slide: cur.slide, index: cur.index, html: top.outerHTML });
+      await post(EDIT_ROUTES.postElementContent, { slide: cur.slide, index: cur.index, html: top.outerHTML });
       unstrand(cur.el);
       toast('saved', 1200);
       announce(cur.slide, cur.el);
@@ -783,7 +784,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
   // ── double-click a code block ─────────────────────────────────────────────
   /** The node at `path` inside a top-level element, parsed from the file's source; `what` names it in a refusal. */
   async function elementSource(slide, index, path, what = 'code block') {
-    const src = await boundedFetch(`${base()}/deck/edit/element/source?slide=${slide}&index=${index}`);
+    const src = await boundedFetch(`${base()}${EDIT_ROUTES.getElementSource.path}?slide=${slide}&index=${index}`);
     const j = await src.json().catch(() => ({}));
     if (!src.ok || typeof j.html !== 'string') throw new Error(j.error || `no source for this ${what}`);
     const tpl = document.createElement('template');
@@ -862,7 +863,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       // `<`, `>` and `&` on the way out — the attributes are never touched
       const raw = node.textContent;
       node.textContent = (raw.startsWith('\n') ? '\n' : '') + text + raw.match(/\s*$/)[0];
-      await post('/deck/edit/element/content', { slide: cur.slide, index: cur.index, html: top.outerHTML });
+      await post(EDIT_ROUTES.postElementContent, { slide: cur.slide, index: cur.index, html: top.outerHTML });
       toast('saved', 1200);
       // the block is re-rendered from its new source, highlighted and lined
       // as the first render did it: the plain text the author typed into
@@ -981,7 +982,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       ? { slide: cur.slide, index: cur.index, path: cur.path, tag: cur.tag, was: cur.was, text: lines[0] }
       : { slide: cur.slide, index: cur.index, path: cur.path, tag: 'text', was: cur.was, lines };
     try {
-      await post('/deck/edit/element/text', body);
+      await post(EDIT_ROUTES.postElementText, body);
       unstrand(cur.el);
       toast(fit?.overflow ? 'saved — too long for its shape even wrapped: make the shape bigger or the words fewer' : 'saved', fit?.overflow ? 4200 : 1200);
       announce(cur.slide, cur.el);
@@ -1172,7 +1173,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       const more = n < files.length - 1;
       try {
         const { src } = await uploadAsset(base(), file);
-        const placed = await commit.send('/deck/edit/element/image', { slide: where.slide, index, ...(path?.length ? { path } : {}), src, alt: altFromName(file.name), more }, { quiet: false });
+        const placed = await commit.send(EDIT_ROUTES.postElementImage, { slide: where.slide, index, ...(path?.length ? { path } : {}), src, alt: altFromName(file.name), more }, { quiet: false });
         // a second picture goes after the first, not before it (in the same column, when it went into one)
         if (Number.isInteger(placed.index)) { index = placed.index; path = placed.path?.length ? placed.path : null; }
         toast(`${file.name} added to slide ${where.slide} as ${src}${more ? '' : ' — reloading'}`, 2200);

@@ -11,6 +11,7 @@
  * that is half of a split slide never wider than its half.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { createResizeHandles, SIDES, contentWidth } from './resize-handles.js';
 import { sizedOf } from './pictures.js';
 import { pathFrom } from './colorpicker.js';
@@ -62,7 +63,7 @@ export function createBlockResize({ root, instance, editmode, editbar, toast }) 
     const path = t?.top ? (t.top === el ? [] : pathFrom(t.top, el)) : null;
     if (!t || t.index == null || t.index < 0 || !path) { undo(); toast('that block is the engine’s, not the file’s: nothing to change', 2600); return false; }
     try {
-      await commit.post('/deck/edit/element/style', { slide: t.slide, index: t.index, edits: [{ path, tag: el.tagName.toLowerCase(), prop: 'max-width', value: w === null ? null : `${w}px` }] });
+      await commit.post(EDIT_ROUTES.postElementStyle, { slide: t.slide, index: t.index, edits: [{ path, tag: el.tagName.toLowerCase(), prop: 'max-width', value: w === null ? null : `${w}px` }] });
       relayout(el);
       return true;
     } catch (e) {

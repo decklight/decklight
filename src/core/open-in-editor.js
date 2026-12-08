@@ -16,6 +16,7 @@
 // What goes wrong is said with the action that mends it (another editor),
 // never with a command to copy.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { boundedFetch } from './devmode.js';
 
 export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = null, debugLog = () => {} }) {
@@ -35,7 +36,7 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
   /** What Settings shows: the editor chosen, asked of the server once. */
   async function refresh() {
     if (!usable()) return null;
-    try { await call('/deck/edit/editor'); } catch (e) { debugLog('edit', `editor state: ${why(e)}`); }
+    try { await call(EDIT_ROUTES.getEditor.path); } catch (e) { debugLog('edit', `editor state: ${why(e)}`); }
     return chosen ?? null;
   }
 
@@ -49,7 +50,7 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
     if (!usable()) { toast(editmode.cannot?.('choosing your editor') ?? 'choosing your editor needs write mode', 3200); return null; }
     let list = known?.editors;
     if (!list) {
-      try { list = (await call('/deck/edit/editor')).editors; } catch (e) { toast(`could not list your editors: ${why(e)}`, 5000); return null; }
+      try { list = (await call(EDIT_ROUTES.getEditor.path)).editors; } catch (e) { toast(`could not list your editors: ${why(e)}`, 5000); return null; }
     }
     if (!list?.length) return null;
     return new Promise((resolve) => {
@@ -61,7 +62,7 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
         onCancel: () => resolve(null),
         onPick: async (id) => {
           try {
-            const j = await call('/deck/edit/editor', { editor: id });
+            const j = await call(EDIT_ROUTES.postEditor.path, { editor: id });
             if (!j.ok) { toast(`that editor was not kept: ${j.error || j.status}`, 6000); resolve(null); return; }
             toast(`code editor: ${j.chosen.label}`, 2200);
             resolve(j.chosen);
@@ -84,10 +85,10 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
   async function open(addr, what) {
     if (!usable()) { toast(editmode.cannot?.('opening it in your editor') ?? 'opening the deck in your editor needs write mode', 3200); return false; }
     try {
-      let j = await call('/deck/edit/open', addr);
+      let j = await call(EDIT_ROUTES.postOpen.path, addr);
       if (j.status === 428 && j.choose) {
         if (!await choose(j)) return false;
-        j = await call('/deck/edit/open', addr);
+        j = await call(EDIT_ROUTES.postOpen.path, addr);
       }
       if (j.ok) { toast(`${what} opened in ${j.editor}, line ${j.line}`, 2400); return true; }
       if (j.stale) toast(`${what} is not where the page last saw it in the file — reload and try again`, 5000);

@@ -9,6 +9,7 @@
  * words are typed in place with a double-click, as any text's are.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { pathFrom } from './colorpicker.js';
 import { createEditCommit } from './edit-commit.js';
 import { TURN_KINDS, TURN_ROLES } from '../../shared/conversation.mjs';
@@ -57,7 +58,7 @@ export function createConversationMenu({ editmode, toast }) {
     const path = pathFrom(t.top, turn);
     if (!path?.length) { toast('that turn is the engine’s, not the file’s', 2600); return false; }
     try {
-      await commit.post('/deck/edit/element/turn', { slide: t.slide, index: t.index, path, tag: turn.tagName.toLowerCase(), op, value }, { quiet: false });
+      await commit.post(EDIT_ROUTES.postElementTurn, { slide: t.slide, index: t.index, path, tag: turn.tagName.toLowerCase(), op, value }, { quiet: false });
       toast(op === 'add' ? 'a turn added after it: double-click it to type its words'
         : op === 'remove' ? 'turn removed'
           : op === 'role' ? `now said by ${value}` : `now a ${KIND_LABEL[value].toLowerCase()}`, 2400);

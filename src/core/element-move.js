@@ -22,6 +22,7 @@
 // The notes, sources and rehearsed time stay last: nothing moves onto them or
 // past them, here or on the server.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { isImeKey } from './overlay.js';
 import { createEditCommit } from './edit-commit.js';
 import { fileIndexOf } from './design-system.js';
@@ -123,7 +124,7 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
     const inPlace = followsInPlace(sec, instance);
     const words = dir < 0 ? 'moved up' : 'moved down';
     try {
-      const j = await commit.post('/deck/edit/element/move', { slide, index, tag: node.tagName.toLowerCase(), path, to }, { quiet: inPlace });
+      const j = await commit.post(EDIT_ROUTES.postElementMove, { slide, index, tag: node.tagName.toLowerCase(), path, to }, { quiet: inPlace });
       if (j.inPlace) {
         if (dir > 0) siblings[to].after(node); else siblings[to].before(node);
         relayout(sec);
@@ -172,7 +173,7 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
     if (!inPlace) remember(slide, rawIndexOf(sec, content[to]));
     const words = said ?? (to < from ? 'moved up' : 'moved down');
     try {
-      const j = await commit.post('/deck/edit/element/move', { slide, index, tag: top.tagName.toLowerCase(), to }, { quiet: inPlace });
+      const j = await commit.post(EDIT_ROUTES.postElementMove, { slide, index, tag: top.tagName.toLowerCase(), to }, { quiet: inPlace });
       if (j.inPlace) {
         if (to > from) content[to].after(top); else content[to].before(top);
         relayout(sec);

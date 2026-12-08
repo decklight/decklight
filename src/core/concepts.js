@@ -11,6 +11,7 @@
 // `concepts` event. Digits 1–6 pin the selected concept to a slot, 0 (or ⌫)
 // takes the pin off and the name falls back to its stable hash.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { escapeHtml } from '../../shared/escape.mjs';
 import { isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { conceptFill, conceptSlot } from './svg.js';
@@ -312,7 +313,7 @@ export function createConceptsEditor({
     apply(next);   // at once: the write below is what makes it the deck's
     render();
     try {
-      const res = await deckFetch(`${base()}/deck/edit/concepts`, {
+      const res = await deckFetch(`${base()}${EDIT_ROUTES.postConcepts.path}`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ concepts: next, quiet: true, from: pageId() }),
       });

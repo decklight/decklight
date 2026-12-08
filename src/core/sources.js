@@ -26,6 +26,7 @@
  * writes it back; the inspector's `e` opens the editor.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { isImeKey } from './overlay.js';
 import { createDock } from './dock.js';
 import { UNDO_CHORD } from './undo-chord.js';
@@ -222,7 +223,7 @@ export function createSources({ root, overlays, reflow, sectionAt, slideOf, edit
     busy = true;
     const at = slideOf();
     try {
-      const r = await deckFetch(editmode().base() + '/deck/edit/slide/sources', {
+      const r = await deckFetch(editmode().base() + EDIT_ROUTES.postSlideSources.path, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ slide: at, facts: draft.facts, links: draft.links }),

@@ -19,6 +19,7 @@
  * to an even margin. Each is one write, `POST /deck/edit/element/canvas`.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { sizedOf } from './pictures.js';
 import { pathFrom } from './colorpicker.js';
 import { createEditCommit } from './edit-commit.js';
@@ -195,7 +196,7 @@ export function createCanvas({ root, instance, editmode, editbar, toast, debugLo
     const at = addressOf(s);
     if (!at) { putBack(s, was); toast('that diagram is the engine’s, not the file’s', 2600); return false; }
     try {
-      await commit.post('/deck/edit/element/canvas', { slide: at.slide, index: at.index, path: at.path, tag: 'svg', ...out });
+      await commit.post(EDIT_ROUTES.postElementCanvas, { slide: at.slide, index: at.index, path: at.path, tag: 'svg', ...out });
       debugLog('edit', `canvas: slide ${at.slide} element #${at.index} → ${out.viewBox.x} ${out.viewBox.y} ${out.viewBox.w} ${out.viewBox.h}${out.width ? ` · ${out.width} wide` : ''}`);
       return true;
     } catch (e) {

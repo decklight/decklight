@@ -79,6 +79,8 @@
 // exists — seeded with a starter .gitignore (createRepo, below).
 // `decklight <deck>` asks interactively before passing --git down.
 
+import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
+import { checkEditRouteHandlers, editBodyProblem } from './edit-route-contract.mjs';
 import { createServer, request as httpRequest } from 'node:http';
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, watch, existsSync, rmSync, statSync } from 'node:fs';
 // Every write of the DECK goes through this rather than writeFileSync: the
@@ -1012,7 +1014,7 @@ export function setDiagramOrder(html, slide, index, { path, tag = null, to }) {
 // group's members back where it stood, and "Make it a group" marks a `<g>`
 // the author wrote. The `<g>` carries no paint: its members keep their own.
 
-export const GROUP_OPS = ['group', 'ungroup', 'mark'];
+export const GROUP_OPS = EDIT_ROUTES.postElementGroup.fields.op;
 /** What a group's `<g>` may carry and still come apart with nothing lost: its move, its mark, its name. */
 const GROUP_OWN = new Set(['transform', 'data-group', 'data-node', 'data-build', 'data-build-self', 'data-build-order', 'data-build-stay']);
 /** Does this diagram build: a `data-build` on it or in it, or a stroke drawn in stages? */
@@ -1972,9 +1974,9 @@ export function duplicateSlideElement(html, slide, index, { path = null, tag = n
 
 const WIRE_TAGS = new Set(['line', 'path', 'polyline']);
 const NODE_TAGS = new Set(['g', 'rect', 'circle', 'ellipse', 'polygon', 'path', 'image', 'use', 'text', 'foreignobject']);
-export const CONNECTOR_OPS = ['add', 'reconnect', 'detach', 'route', 'arrows', 'reverse', 'label', 'token'];
-export const CONNECTOR_ROUTES = ['straight', 'elbow', 'curve'];
-export const CONNECTOR_ARROWS = ['none', 'end', 'both'];
+export const CONNECTOR_OPS = EDIT_ROUTES.postElementConnector.fields.op;
+export const CONNECTOR_ROUTES = EDIT_ROUTES.postElementConnector.fields['route?'];
+export const CONNECTOR_ARROWS = EDIT_ROUTES.postElementConnector.fields['arrows?'];
 const LINE_GEOMETRY = ['x1', 'y1', 'x2', 'y2'];
 
 /** The open tags of a source, each `{ head, close }` replaceable by a function of them. */
@@ -6493,7 +6495,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
         if (typeof ref !== 'string' || !ref.trim()) return json(400, { ok: false, error: 'which design system? — name@marketplace' });
         const ask = ownAsk({ kind: 'fix', title: subject, prompt: `decklight design-system add ${ref.trim()} ${deckRel}` });
         let answer = null;
-        await routes.get('POST /deck/edit/design-system/mark')({
+        await routes.get(routeKey(EDIT_ROUTES.postDesignSystemMark))({
           body: JSON.stringify({ ref: ref.trim(), used: true }),
           json: (code, payload) => { answer = { code, payload }; },
         });
@@ -6521,26 +6523,26 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // sequence DOES still matter say so out loud rather than by position
   // (`BEFORE_BODY`, and the prefix list below).
   const routes = new Map(Object.entries({
-    'POST /deck/edit/lock': lockRoute,
+    [routeKey(EDIT_ROUTES.postLock)]: lockRoute,
     // the voice bridge, on this origin (#520): `/deck/tts` speaks, and everything
     // else of the bridge's lives under `/deck/tts/` (the prefix list below)
-    'POST /deck/tts': ttsProxy,
-    'POST /deck/edit/shutdown': shutdownRoute,
-    'POST /deck/edit/undo': undoRedoRoute,
-    'POST /deck/edit/redo': undoRedoRoute,
+    [routeKey(EDIT_ROUTES.postTts)]: ttsProxy,
+    [routeKey(EDIT_ROUTES.postShutdown)]: shutdownRoute,
+    [routeKey(EDIT_ROUTES.postUndo)]: undoRedoRoute,
+    [routeKey(EDIT_ROUTES.postRedo)]: undoRedoRoute,
 
     // the owner's half of a review (REVIEW): registered here alone, beside
     // the routes both servers share
-    'GET /deck/review/incoming': reviewIncomingRoute,
-    'GET /deck/review/at': reviewAtRoute,
+    [routeKey(EDIT_ROUTES.getReviewIncoming)]: reviewIncomingRoute,
+    [routeKey(EDIT_ROUTES.getReviewAt)]: reviewAtRoute,
 
-    'GET /deck/edit/wizard': wizardSchemaRoute,
-    'POST /deck/edit/wizard': wizardConfigureRoute,
-    'POST /deck/edit/wizard/forget': wizardForgetRoute,
+    [routeKey(EDIT_ROUTES.getWizard)]: wizardSchemaRoute,
+    [routeKey(EDIT_ROUTES.postWizard)]: wizardConfigureRoute,
+    [routeKey(EDIT_ROUTES.postWizardForget)]: wizardForgetRoute,
 
 
-    'POST /deck/edit/narration/record': recordRoute,
-    'GET /deck/edit/narration/face-key': async ({ url, json }) => {
+    [routeKey(EDIT_ROUTES.postNarrationRecord)]: recordRoute,
+    [routeKey(EDIT_ROUTES.getNarrationFaceKey)]: async ({ url, json }) => {
       const dir = url.searchParams.get('dir');
       const folder = dir?.trim() && trackDir(dir);
       if (!folder) return json(400, { ok: false, error: 'Choose a track folder beside this deck.' });
@@ -6550,30 +6552,30 @@ export async function editMain(args, { onListen = null, client } = {}) {
       }
       catch (e) { return json(400, { ok: false, error: e.message }); }
     },
-    'POST /deck/edit/narration/face-key': async ({ body, json }) => {
+    [routeKey(EDIT_ROUTES.postNarrationFaceKey)]: async ({ body, json }) => {
       const { dir, key, zoom, crop, spill } = JSON.parse(body || '{}') ?? {};
       const folder = typeof dir === 'string' && dir.trim() && trackDir(dir);
       if (!folder) return json(400, { ok: false, error: 'Choose a track folder beside this deck.' });
       try { return json(200, { ok: true, ...await updateTrackFace(folder, { key, zoom, crop, spill }) }); }
       catch (e) { return json(400, { ok: false, error: e.message }); }
     },
-    'GET /deck/edit/narration/tracks': tracksRoute,
-    'POST /deck/edit/narration/lipsync': lipsyncRoute,
-    'POST /deck/edit/narration/realign': realignRoute,
-    'POST /deck/edit/narration/delete': deleteVoiceRoute,
+    [routeKey(EDIT_ROUTES.getNarrationTracks)]: tracksRoute,
+    [routeKey(EDIT_ROUTES.postNarrationLipsync)]: lipsyncRoute,
+    [routeKey(EDIT_ROUTES.postNarrationRealign)]: realignRoute,
+    [routeKey(EDIT_ROUTES.postNarrationDelete)]: deleteVoiceRoute,
 
-    'POST /deck/edit/agent': agentRoute,
-    'POST /deck/edit/design-system/migrate': designSystemMigrateRoute,
-    'POST /deck/edit/check/fix': checkFixRoute,
-    'POST /deck/edit/agent/stop': agentStopRoute,
-    'POST /deck/edit/agent/prefer': agentPreferRoute,
-    'POST /deck/edit/agent/unrestricted': agentUnrestrictedRoute,
-    'POST /deck/edit/agent/trust-folder': agentTrustFolderRoute,
-    'POST /deck/edit/agent/model': agentModelRoute,
-    'POST /deck/edit/enhance': enhanceRoute,
-    'POST /deck/edit/rewrite': rewriteRoute,
-    'POST /deck/edit/review': reviewRoute,
-    'GET /deck/edit/review': reviewFindingsRoute,
+    [routeKey(EDIT_ROUTES.postAgent)]: agentRoute,
+    [routeKey(EDIT_ROUTES.postDesignSystemMigrate)]: designSystemMigrateRoute,
+    [routeKey(EDIT_ROUTES.postCheckFix)]: checkFixRoute,
+    [routeKey(EDIT_ROUTES.postAgentStop)]: agentStopRoute,
+    [routeKey(EDIT_ROUTES.postAgentPrefer)]: agentPreferRoute,
+    [routeKey(EDIT_ROUTES.postAgentUnrestricted)]: agentUnrestrictedRoute,
+    [routeKey(EDIT_ROUTES.postAgentTrustFolder)]: agentTrustFolderRoute,
+    [routeKey(EDIT_ROUTES.postAgentModel)]: agentModelRoute,
+    [routeKey(EDIT_ROUTES.postEnhance)]: enhanceRoute,
+    [routeKey(EDIT_ROUTES.postRewrite)]: rewriteRoute,
+    [routeKey(EDIT_ROUTES.postReview)]: reviewRoute,
+    [routeKey(EDIT_ROUTES.getReview)]: reviewFindingsRoute,
   }));
 
   // The slide mutations are a file of their own (cli/edit-slides.mjs): thirteen
@@ -6677,9 +6679,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // different payload — an image dropped on the stage, read under its own
   // 25 MB limit, or a video put on a slide, streamed to disk under 200 MB. The other three carry no body, and never had one read for them.
   const BEFORE_BODY = new Set([
-    'POST /deck/tts',
-    'POST /deck/edit/narration/record', 'POST /deck/edit/asset',
-    'POST /deck/edit/shutdown', 'POST /deck/edit/undo', 'POST /deck/edit/redo',
+    routeKey(EDIT_ROUTES.postTts),
+    routeKey(EDIT_ROUTES.postNarrationRecord), routeKey(EDIT_ROUTES.postAsset),
+    routeKey(EDIT_ROUTES.postShutdown), routeKey(EDIT_ROUTES.postUndo), routeKey(EDIT_ROUTES.postRedo),
   ]);
 
   // Prefix routes, tried IN ORDER once the exact table has missed and before
@@ -6687,23 +6689,23 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // `/deck/edit/*` path is exact today, so the list is empty; it is declared so the
   // first route that needs a prefix has somewhere to go other than the bottom
   // of the dispatcher, where the chain used to grow.
-  const PREFIX_ROUTES = [   // { method, prefix, handler }
+  const PREFIX_ROUTES = [   // [route, handler]
     // the voice bridge's own routes, on this origin: /tts/ping, /tts/engines,
     // /tts/voices… — forwarded as they are, since the bridge serves the same
     // paths itself. Nothing of the bridge's sits at the root, where it would
     // shadow a file beside the deck (`voices/` is the narration's folder).
-    { method: 'GET', prefix: '/deck/tts/', handler: ttsProxy, beforeBody: true },
-    { method: 'POST', prefix: '/deck/tts/', handler: ttsProxy, beforeBody: true },
+    [EDIT_ROUTES.getTtsProxy, ttsProxy],
+    [EDIT_ROUTES.postTtsProxy, ttsProxy],
     // the lip-sync bridge, on this origin (#520): `/deck/lipsync/ping`, `/viseme`, `/video`
     // the audio a POST carries is binary and can pass the body cap, so it
     // streams through unread, like /deck/edit/narration/record's
-    { method: 'GET', prefix: '/deck/lipsync/', handler: lipsyncProxy, beforeBody: true },
-    { method: 'POST', prefix: '/deck/lipsync/', handler: lipsyncProxy, beforeBody: true },
-  ];
+    [EDIT_ROUTES.getLipSyncProxy, lipsyncProxy],
+    [EDIT_ROUTES.postLipSyncProxy, lipsyncProxy],
+  ].map(([route, handler]) => ({ route, method: route.method, prefix: route.path, handler, beforeBody: true }));
 
   // the deck's channel and the shared review routes, beside this server's own
   for (const [key, handler] of deck.routes) routes.set(key, handler);
-  for (const key of ['GET /deck/review/comments', 'POST /deck/review/comments', 'POST /deck/review/submit']) {
+  for (const key of [routeKey(EDIT_ROUTES.getReviewComments), routeKey(EDIT_ROUTES.postReviewComments), routeKey(EDIT_ROUTES.postReviewSubmit)]) {
     routes.set(key, ({ req, res, url, body }) => review.handle(req, res, url, body ?? ''));
   }
   // The upstream routes are REGISTERED ONLY when the deck is a tracked file in
@@ -6714,14 +6716,14 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // presenter chrome must not be able to fast-forward the presenter's
   // repository.
   if (upstream) {
-    routes.set('GET /deck/upstream', ({ json }) => json(200, { ok: true, ...upstreamStatus, pull: pullOffer() }));
-    routes.set('POST /deck/upstream/check', ({ req, res, json }) => {
+    routes.set(routeKey(EDIT_ROUTES.getUpstream), ({ json }) => json(200, { ok: true, ...upstreamStatus, pull: pullOffer() }));
+    routes.set(routeKey(EDIT_ROUTES.postUpstreamCheck), ({ req, res, json }) => {
       if (!isOwnOrigin(req, actualPort)) { res.writeHead(403); res.end('forbidden'); return; }
       return refreshUpstream().then(() => json(200, { ok: true, ...upstreamStatus, pull: pullOffer() }));
     });
   }
   if (pullArmed) {
-    routes.set('POST /deck/upstream/pull', ({ req, res, json }) => {
+    routes.set(routeKey(EDIT_ROUTES.postUpstreamPull), ({ req, res, json }) => {
       if (!isOwnOrigin(req, actualPort)) { res.writeHead(403); res.end('forbidden'); return; }
       // The body is never read. No field of the request reaches git or the
       // filesystem; the repository, the branch and `@{upstream}` are all
@@ -6729,6 +6731,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
       return doPull().then((out) => json(out.ok ? 200 : (out.http ?? 409), out));
     });
   }
+
+  const allHandlers = new Map([...routes, ...PREFIX_ROUTES.map(({ route, handler }) => [routeKey(route), handler])]);
+  const routeDefinitions = checkEditRouteHandlers(allHandlers, { upstream: !!upstream, pullArmed });
 
   // What no-trust mode refuses, by name: everything that writes the deck or
   // reaches a bridge, and the review owner's half. A deck opened without trust used to be
@@ -6841,11 +6846,16 @@ export async function editMain(args, { onListen = null, client } = {}) {
       let body = '';
       if (req.method === 'POST') {
         body = (await readBody(req, { max: 1_000_000, destroyOnLimit: false })).toString('utf8');
-        if (handler && body) {
-          let payload;
-          try { payload = JSON.parse(body || '{}'); }
-          catch { throw badRequest('the request body is not JSON'); }
-          if (payload === null) throw badRequest();
+        if (handler) {
+          const fields = routeDefinitions.get(key)?.fields;
+          if (body || fields) {
+            let payload;
+            try { payload = JSON.parse(body || '{}'); }
+            catch { throw badRequest('the request body is not JSON'); }
+            if (payload === null) throw badRequest();
+            const problem = editBodyProblem(fields, payload);
+            if (problem) throw badRequest(problem);
+          }
         }
       }
       if (handler) return await writing.run({ route: url.pathname, body }, () => handler({ req, res, url, body, json, CORS, session: gate.session }));

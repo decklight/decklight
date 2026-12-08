@@ -81,6 +81,7 @@ const RULES = [
   [/^build\.mjs$/, ALL, 'the build that produces what the harnesses load'],
   [/^test\/harness\.mjs$/, ALL, 'the shared dump/assert helper'],
   [/^package\.json$/, ALL, 'scripts, deps and packed files'],
+  [/^(shared\/edit-routes\.mjs|cli\/edit-route-contract\.mjs|src\/core\/(request-timeout|session)\.js)$/, ALL, 'editor request routing and timeouts'],
 
   // ── subsystems, each with a harness that is about it ────────────────────
   [/^src\/core\/narration\.js$/, [...NARRATION, 'record-render', 'character-render'],

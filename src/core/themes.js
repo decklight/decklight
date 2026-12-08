@@ -10,6 +10,7 @@
 // forwarding calls; nothing else in the engine now knows that a theme can be a
 // <style> element, or that packs exist.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { generateTheme, tokensToCss } from './themegen.js';
 import { luminance } from '../../shared/color.mjs';
 import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
@@ -221,7 +222,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
     // a brand theme travels with the design system the deck references
     if (!shipped && !marked.has(name) && !brandOf.has(name)) return;
     try {
-      const r = await deckFetch(editBase() + '/deck/edit/theme', {
+      const r = await deckFetch(editBase() + EDIT_ROUTES.postTheme.path, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ theme: name, quiet: true, from: em.pageId?.() ?? null }),
       });
@@ -649,7 +650,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
     catalogs = { loading: true };
     let next;
     try {
-      const r = await deckFetch(editBase() + '/deck/edit/theme/browse');
+      const r = await deckFetch(editBase() + EDIT_ROUTES.getThemeBrowse.path);
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok) {
         for (const t of j.themes ?? []) {
@@ -710,7 +711,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
     const caption = pickerEl?.querySelector('.tp-caption');
     if (caption) caption.textContent = `${on ? 'marking' : 'unmarking'} ${ref}…`;
     try {
-      const r = await deckFetch(editBase() + '/deck/edit/theme/mark', {
+      const r = await deckFetch(editBase() + EDIT_ROUTES.postThemeMark.path, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ref, marked: on, quiet: true }),
@@ -1028,7 +1029,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
     const em = editmode?.();
     if (!em?.available?.()) return;
     try {
-      const r = await deckFetch(editBase() + '/deck/edit/brand-themes', {
+      const r = await deckFetch(editBase() + EDIT_ROUTES.postBrandThemes.path, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ only, quiet: true, from: em.pageId?.() ?? null }),
       });

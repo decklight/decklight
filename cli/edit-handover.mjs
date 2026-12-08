@@ -21,6 +21,7 @@
 // dynamic import from inside editMain would wait on an evaluation that is
 // waiting on it. Nothing here reads those bindings until a request arrives.
 
+import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { keepAwake } from './keep-awake.mjs';
@@ -643,20 +644,20 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
     return marketplaceThemes().themes.find((t) => t.name === theme)?.qualified ?? null;
   }
 
-  routes.set('POST /deck/edit/export', exportRoute);
-  routes.set('GET /deck/edit/export/status', ({ url, json }) => {
+  routes.set(routeKey(EDIT_ROUTES.postExport), exportRoute);
+  routes.set(routeKey(EDIT_ROUTES.getExportStatus), ({ url, json }) => {
     const id = url.searchParams.get('id');
     return json(200, { ok: true, job: id ? results.get(id) ?? null : latest });
   });
-  routes.set('POST /deck/edit/export/stop', exportStopRoute);
-  routes.set('GET /deck/edit/export/estimate', exportEstimateRoute);
-  routes.set('GET /deck/edit/export/video-name', async ({ json }) => {
+  routes.set(routeKey(EDIT_ROUTES.postExportStop), exportStopRoute);
+  routes.set(routeKey(EDIT_ROUTES.getExportEstimate), exportEstimateRoute);
+  routes.set(routeKey(EDIT_ROUTES.getExportVideoName), async ({ json }) => {
     const { videoNaming } = await import('../tools/video.mjs');
     return json(200, videoNaming(deckPath, readDeck()));
   });
-  routes.set('GET /deck/edit/inspect', inspectRoute);
-  routes.set('GET /deck/edit/check', checkRoute);
-  routes.set('GET /deck/edit/publish/plan', publishPlanRoute);
-  routes.set('POST /deck/edit/publish', publishRoute);
+  routes.set(routeKey(EDIT_ROUTES.getInspect), inspectRoute);
+  routes.set(routeKey(EDIT_ROUTES.getCheck), checkRoute);
+  routes.set(routeKey(EDIT_ROUTES.getPublishPlan), publishPlanRoute);
+  routes.set(routeKey(EDIT_ROUTES.postPublish), publishRoute);
   return routes;
 }

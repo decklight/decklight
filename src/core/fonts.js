@@ -23,6 +23,7 @@
  * package's name, or a stack's label), applied when the viewer has not chosen.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 import { readPref, writePref } from './prefs.js';
 import { pageDesignSystems } from './design-system.js';
@@ -136,7 +137,7 @@ export function createFonts({
     if (!authoring() || offeredState) return;
     offeredState = { loading: true };
     try {
-      const r = await deckFetch(editBase() + '/deck/edit/font/browse');
+      const r = await deckFetch(editBase() + EDIT_ROUTES.getFontBrowse.path);
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || `the edit server said ${r.status}`);
       offered = (j.fonts ?? []).filter((f) => !f.missing && FAMILY_RE.test(f.family ?? '') && STACK_RE.test(f.stack ?? ''))
@@ -257,7 +258,7 @@ export function createFonts({
     const f = rows[sel];
     if (!authoring() || !f || f.kind !== 'offered') return false;
     try {
-      const r = await deckFetch(editBase() + '/deck/edit/font/mark', {
+      const r = await deckFetch(editBase() + EDIT_ROUTES.postFontMark.path, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ref: f.qualified, used: !f.used, quiet: true }),
       });

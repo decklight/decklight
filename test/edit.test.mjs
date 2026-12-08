@@ -65,6 +65,22 @@ const BOOT_DECK = boot;
 const initOf = (html) => html.match(/<script>([^<]*)<\/script>/g).pop().replace(/<\/?script>/g, '').trim();
 const TRACK = { label: 'Mine', dir: 'voiceover', ext: 'wav', segments: true };
 
+// Shapes captured over HTTP from main at 7f0797e, before the route table.
+test('editor route families keep their existing HTTP response shapes', async (t) => {
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), '<!doctype html><div class="decklight"><section><h2>Alpha</h2></section><section><h2>Beta</h2></section></div><script src="decklight.js"></script><script>Decklight.init({});</script>');
+  const { base } = await startEdit(t, dir, { extraArgs: ['--no-git'] });
+  const cases = JSON.parse(readFileSync(path.join(here, 'fixtures/edit-route-wire.json'), 'utf8'));
+  for (const { url, body, status, keys, ok } of cases) {
+    const res = body ? await post(base, url, body) : await fetch(base + url);
+    const result = await res.json();
+    assert.deepEqual({ status: res.status, keys: Object.keys(result).sort(), ok: result.ok }, { status, keys, ok }, url);
+  }
+  const invalid = await post(base, '/deck/edit/element/text', { slide: 'two', index: 0 });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /slide must be integer/);
+});
+
 test('the narration config is written into the deck, whatever shape it was in', () => {
   const set = (init) => initOf(upsertNarrationTrack(boot(init), TRACK));
   const want = "narration: { files: [{ label: 'Mine', dir: 'voiceover', ext: 'wav', segments: true }] }";
@@ -4290,7 +4306,7 @@ test('edit requests distinguish refused input, malformed JSON, and a real disk f
   const ep = '/deck/edit/slide/notes';
   const bad = await post(base, ep, { slide: 1, text: 10 });
   assert.equal(bad.status, 400);
-  assert.deepEqual(await bad.json(), { ok: false, error: 'bad payload' });
+  assert.deepEqual(await bad.json(), { ok: false, error: 'bad payload: text must be string' });
   const invalid = await fetch(base + ep, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{invalid' });
   assert.equal(invalid.status, 400);
   assert.deepEqual(await invalid.json(), { ok: false, error: 'the request body is not JSON' });

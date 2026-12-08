@@ -21,6 +21,7 @@
 // deliberately click-through — it sits beside the slide and must not eat a
 // click meant for the deck — but a card you are typing into is a dialog, and
 // clicking away from one closes it everywhere else in this codebase.
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { createDock } from './dock.js';
 import { holdDraft } from './drafts.js';
@@ -135,7 +136,7 @@ export function createReview({
     await editReady();
     if (editBase() != null) { probed = false; return null; }
     try {
-      const r = await deckFetch('/deck/ping');
+      const r = await deckFetch(EDIT_ROUTES.getPing.path);
       const j = r.ok ? await r.json() : null;
       probed = j?.ok && j.review ? '' : false;
     } catch { probed = false; }
@@ -144,7 +145,7 @@ export function createReview({
 
   async function load({ incoming = true } = {}) {
     const base = await reviewBase();
-    const from = `${base !== null ? base : (editBase() ?? '')}/deck/review/comments`;
+    const from = `${base !== null ? base : (editBase() ?? '')}${EDIT_ROUTES.getReviewComments.path}`;
     if (base === null && editBase() == null) return { records: [], skipped: 0, can: 'none' };
     try {
       const r = await deckFetch(from);
@@ -156,7 +157,7 @@ export function createReview({
       // for a minute. A reviewer's overlay has no edit server and skips it.
       if (state.can === 'resolve' && incoming) {
         try {
-          const ir = await deckFetch(`${editBase() ?? ''}/deck/review/incoming`);
+          const ir = await deckFetch(`${editBase() ?? ''}${EDIT_ROUTES.getReviewIncoming.path}`);
           const ij = await ir.json();
           if (ij?.ok) state.incoming = ij;
         } catch { /* the section simply is not there */ }
@@ -464,7 +465,7 @@ export function createReview({
     const base = editBase();
     if (base == null) { toast('only the edit server can look that far back'); return; }
     try {
-      const res = await deckFetch(`${base}/deck/review/at?id=${encodeURIComponent(r.id)}`);
+      const res = await deckFetch(`${base}${EDIT_ROUTES.getReviewAt.path}?id=${encodeURIComponent(r.id)}`);
       const j = await res.json();
       if (!j?.ok) throw new Error(j?.error || `HTTP ${res.status}`);
       context = { id: r.id, data: j };
@@ -492,7 +493,7 @@ export function createReview({
     const here = instance.state.slide;
     const at = slidesNow()[here - 1];
     try {
-      const res = await deckFetch(`${base}/deck/review/comments`, {
+      const res = await deckFetch(`${base}${EDIT_ROUTES.postReviewComments.path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ op: 'anchor', re: r.id, slide: here, title: at?.title, fp: at?.fp }),
@@ -523,7 +524,7 @@ export function createReview({
     if (armedDelete !== r.id) { armedDelete = r.id; armedAnchor = null; render(await load()); return; }
     armedDelete = null;
     try {
-      const res = await deckFetch(`${base}/deck/review/comments`, {
+      const res = await deckFetch(`${base}${EDIT_ROUTES.postReviewComments.path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ op: 'delete', re: r.id }),
@@ -545,8 +546,8 @@ export function createReview({
     // both never meets two shapes of the same thing).
     const rbase = await reviewBase();
     const where = rbase !== null
-      ? { url: `${rbase}/deck/review/comments`, mine: false }
-      : editBase() != null ? { url: `${editBase()}/deck/review/comments`, mine: true } : null;
+      ? { url: `${rbase}${EDIT_ROUTES.getReviewComments.path}`, mine: false }
+      : editBase() != null ? { url: `${editBase()}${EDIT_ROUTES.getReviewComments.path}`, mine: true } : null;
     if (!where) return false;
     try {
       const r = await deckFetch(where.url, {
@@ -601,7 +602,7 @@ export function createReview({
     // two-step would protect.
     const op = (r.branch ? r.done : r.resolved) ? 'reopen' : 'resolve';
     try {
-      const res = await deckFetch(`${base}/deck/review/comments`, {
+      const res = await deckFetch(`${base}${EDIT_ROUTES.postReviewComments.path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ op, re: r.id }),
@@ -620,7 +621,7 @@ export function createReview({
     if (!armedSubmit) { armedSubmit = true; render(await load()); return; }
     armedSubmit = false;
     try {
-      const r = await deckFetch(`${base}/deck/review/submit`, { method: 'POST' });
+      const r = await deckFetch(`${base}${EDIT_ROUTES.postReviewSubmit.path}`, { method: 'POST' });
       const j = await r.json();
       if (!j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
       toast(`review pushed → ${j.branch}`);

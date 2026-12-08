@@ -29,6 +29,7 @@
 // alone, from a WebAudio analyser; 'hide' shows the idle face.
 // Audio playback NEVER waits on lip-sync.
 
+import { EDIT_RELAY_PATHS } from '../../shared/edit-routes.mjs';
 import { DEFAULT_CHARACTER_SVG, VISEMES } from './character-art.js';
 import { readJson, writeJson } from './prefs.js';
 import { faceLayout, FACE_CORNER } from '../../shared/face-layout.mjs';
@@ -173,7 +174,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // so the character there is the recorded track's. `narration.character.bridgeUrl`
   // overrides both.
   const BRIDGE = cfg.bridgeUrl
-    ?? (/^https?:$/.test(location.protocol) ? `${location.origin}/deck/lipsync` : 'http://127.0.0.1:8789');
+    ?? (/^https?:$/.test(location.protocol) ? `${location.origin}${EDIT_RELAY_PATHS.lipSync}` : 'http://127.0.0.1:8789');
   const FALLBACK = cfg.fallback ?? 'voice';
   const storeKey = 'decklight-character:' + location.pathname;
 

@@ -17,6 +17,7 @@
  * configuration are refused on one, naming the file to make the change in.
  */
 
+import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -218,11 +219,11 @@ export function registerTranslateRoutes(routes, {
     return json(200, { ok: true, slide, marked: n });
   }
 
-  routes.set('GET /deck/edit/translations', listRoute);
-  routes.set('GET /deck/edit/translation/slide', slideRoute);
-  routes.set('POST /deck/edit/translate', runRoute);
-  routes.set('POST /deck/edit/translate/stop', stopRoute);
-  routes.set('POST /deck/edit/translation/reviewed', reviewedRoute);
+  routes.set(routeKey(EDIT_ROUTES.getTranslations), listRoute);
+  routes.set(routeKey(EDIT_ROUTES.getTranslationSlide), slideRoute);
+  routes.set(routeKey(EDIT_ROUTES.postTranslate), runRoute);
+  routes.set(routeKey(EDIT_ROUTES.postTranslateStop), stopRoute);
+  routes.set(routeKey(EDIT_ROUTES.postTranslationReviewed), reviewedRoute);
   return { running: () => running };
 }
 
