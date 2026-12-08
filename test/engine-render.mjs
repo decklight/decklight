@@ -31,7 +31,7 @@ export const MODES = [
   'chromescale',
   'chapterslabel', 'chapterslabel&numbers', 'chapterslabel&capture', 'chapterslabel&capture&label',
   'chapterslabel&capture=print', 'chapterslabel&capture=print&label', 'chapterslabel&print', 'chapterslabel&print&label',
-  'restore', 'historydetails', 'historycaptions', 'historychanges', 'historybuilds', 'escapeall', 'hidden', 'hidden&all', 'videoslide', 'videoslide&print', 'shiftarrows', 'chapters', 'chaptersplaylist',
+  'restore', 'historydetails', 'historycaptions', 'historychanges', 'historybuilds', 'escapeall', 'hidden', 'hidden&all', 'emptydeck', 'emptydeck&print', 'videoslide', 'videoslide&print', 'shiftarrows', 'chapters', 'chaptersplaylist',
   'exportpptx', 'exportreconnect', 'exportfail', 'exportvideo', 'exportmodule', 'publish',
   'inspector', 'inspectortabs', 'slidesettings', 'slidemorph', 'sourcesedit',
   'decktheme', 'palettecategories', 'paletteplain', 'overviewedit', 'overviewplain', 'authoring', 'emphasis', 'pasteclean', 'editbar', 'codeedit', 'mathedit', 'editor', 'notessave', 'notesinplace', 'notesbuilds', 'notesreopen', 'notesreopenstale', 'colors', 'dscolors', 'copystyle', 'brandthemes', 'brandoffconfig', 'brandunlocked', 'designroles', 'inspectpick', 'labeledit', 'typingdock', 'notesauto', 'notesautofail', 'heldreload', 'savefail', 'slideinplace', 'outsideedit', 'esckeeps', 'pinch', 'debugreload', 'lockmode', 'clipbadge', 'notrustmode', 'editingtour', 'editingtourwelcome', 'welcomekeys',

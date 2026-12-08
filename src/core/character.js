@@ -690,6 +690,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // Lookahead: called by the engine's buffer worker for each sentence it has
   // synthesized — warms the matching lip-sync data through the same window.
   function prefetchSentence(key, clipPromise, text) {
+    if (!clipPromise) return;
     if (mode === 'viseme') ensureTimeline(key, clipPromise, text).catch(() => { /* play falls back */ });
     else if (mode === 'video') ensureVideo(key, clipPromise).catch(() => { /* play falls back */ });
   }

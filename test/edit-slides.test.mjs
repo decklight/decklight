@@ -836,6 +836,15 @@ async function upload(routes, { type = 'image/png', name = 'photo.PNG', chunks =
   return { ...sent, pulled };
 }
 
+test('the first slide is inserted through the editor and returned in place', async (t) => {
+  const { routes, readDeck } = harness(t, '<div class="decklight"><!-- <section>Parked</section> --></div>');
+  const response = await call(routes, 'POST /deck/edit/slide', { body: { op: 'new', slide: 0, kind: 'blank', quiet: true } });
+  assert.equal(response.code, 200, JSON.stringify(response.body));
+  assert.deepEqual([response.body.slide, response.body.total, response.body.inPlace], [1, 1, true]);
+  assert.match(response.body.section, /<section\b/);
+  assert.match(readDeck(), /<!-- <section>Parked<\/section> -->/);
+});
+
 test('POST /deck/edit/asset saves a dropped image under assets/, named safely', async (t) => {
   const { routes, dir } = harness(t, THREE);
   const r = await upload(routes, { name: 'My Holiday Photo!.jpeg', type: 'image/png', chunks: ['png-bytes'] });

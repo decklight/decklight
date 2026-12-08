@@ -135,13 +135,18 @@ export function slugUser(identity) {
 /**
  * `review/<user>-<YYYY-MM-DD>`.
  *
- * The date is an ISO 8601 calendar date and NOT a full timestamp, because git
+ * The date is the reviewer's local ISO 8601 calendar date and NOT a full timestamp, because git
  * refuses a `:` in a ref name and an ISO time is full of them. One branch per
  * reviewer per day is also the more useful shape: a second submit the same day
  * lands on the same branch, so a morning's reviewing is one branch and one pull
  * request rather than one per time you pressed the button.
  */
+export function reviewDay(when) {
+  return [String(when.getFullYear()).padStart(4, '0'),
+    String(when.getMonth() + 1).padStart(2, '0'), String(when.getDate()).padStart(2, '0')].join('-');
+}
+
 export function branchName(identity, when = new Date()) {
-  const day = when.toISOString().slice(0, 10);
+  const day = reviewDay(when);
   return `review/${slugUser(identity)}-${day}`;
 }

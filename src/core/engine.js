@@ -749,6 +749,7 @@ export function init(userConfig = {}) {
   // under another window, is exactly when it is pressed again. Speak ⇄
   // rehearse is S (or ⌥⏎) in the speaker window itself.
   function speakerView() {
+    if (!instance.state.totalSlides) return;
     const w = instance.__speakerWin;
     if (w && !w.closed) {
       try { w.focus(); } catch { /* out of reach: the open below replaces it */ return void (instance.__speakerWin = openSpeakerView(instance)); }
@@ -1116,6 +1117,7 @@ export function init(userConfig = {}) {
   }
   function openSlideFinder() {
     if (finderEl) return closeSlideFinder();
+    if (!instance.state.totalSlides) return;
     overlays.opening();
     finderQuery = '';
     finderEl = document.createElement('div');
@@ -1471,7 +1473,8 @@ export function init(userConfig = {}) {
       write({ label: 'Deck settings…', cat: 'Preferences', alias: 'deck title transition slide numbers arrows pin titles logo narration pauses saved in the file',
         run: () => deckSettings.open() }),
     ].filter(Boolean).filter((c) => has(c.run));
-    return all;
+    if (instance.state.totalSlides) return all;
+    return all.filter(({ cat, label }) => ['Running', 'Look', 'Git', 'Help', 'Preferences'].includes(cat) || label === 'New slide…');
   }
   function renderPalette() {
     const card = palEl.querySelector('.pal-list');
@@ -1821,6 +1824,10 @@ export function init(userConfig = {}) {
   }
   stage.style.width = config.width + 'px';
   stage.style.height = config.height + 'px';
+  const emptyStage = Object.assign(document.createElement('p'), {
+    className: 'decklight-empty', textContent: 'This deck has no slides yet',
+  });
+  emptyStage.setAttribute('role', 'status');
 
   // ----- display ratio (Settings) — SPEC PRESENTING --------------------------
   // The deck's own ratio (16:9 by default) letterboxes on any other screen.
@@ -2170,14 +2177,26 @@ export function init(userConfig = {}) {
       if (printMode) markConceptHints(root, stage);   // for decklight check: labels that recur in two colours
       this._records = this._sections.map((s) => scanSlide(s));
       if (printMode) this._sections.forEach((s, i) => markClickMismatch(s, this._records[i]));
+      const oldSlide = this.state.slide;
       this.state.totalSlides = this._sections.length;
-      this.state.slide = Math.min(this.state.slide, this.state.totalSlides || 1);
+      this.state.slide = this.state.totalSlides ? Math.max(1, Math.min(oldSlide, this.state.totalSlides)) : 0;
       const rec = this._records[this.state.slide - 1];
-      if (rec) this.state.step = Math.min(this.state.step, rec.groups.length);
-      // an edit can replace the very elements being watched (dev mode re-renders
-      // a slide in place), so re-aim at whatever is on stage now
-      watchOverflow(printMode ? this._sections : [this._sections[this.state.slide - 1]]);
+      this.state.step = rec ? Math.min(this.state.step, rec.groups.length) : 0;
+      if (this.state.totalSlides) emptyStage.remove();
+      else if (!emptyStage.isConnected) stage.append(emptyStage);
+      // Re-aim at whatever is on stage now, including a replacement slide.
+      const current = this._sections[this.state.slide - 1];
+      watchOverflow(printMode ? this._sections : current ? [current] : []);
       this._afterSync?.();
+      if (printMode || root.__decklight !== this) return;
+      if (!current) {
+        this._requestedStep = null;
+        this._updateChrome();
+        if (oldSlide) this._emit('slide', { slide: 0, total: 0, direction: 'back' });
+        this._notify();
+      } else if (oldSlide !== this.state.slide) {
+        this.goto(this.state.slide, this.state.step, { force: true });
+      }
     },
 
     _rescanFor(el) {
@@ -2231,6 +2250,7 @@ export function init(userConfig = {}) {
       return null;
     },
     next() {
+      if (!this.state.totalSlides) return;
       const rec = this._records[this.state.slide - 1];
       if (rec && this.state.step < rec.groups.length) {
         this.goto(this.state.slide, this.state.step + 1, { direction: 'fwd' });
@@ -2241,6 +2261,7 @@ export function init(userConfig = {}) {
       else gotoModule(1); // playlist chaining; no-op on the last module
     },
     prev() {
+      if (!this.state.totalSlides) return;
       if (this.state.step > 0) {
         this.goto(this.state.slide, this.state.step - 1, { direction: 'back' });
         return;
@@ -2251,17 +2272,20 @@ export function init(userConfig = {}) {
     },
     /** ⇧→ / ⇧←: a whole slide, to the start of the next or previous shown one, whatever builds are left. */
     nextSlide() {
+      if (!this.state.totalSlides) return;
       const to = this._visibleFrom(this.state.slide + 1, +1);
       if (to) this.goto(to, 0, { direction: 'fwd' });
       else gotoModule(1);
     },
     prevSlide() {
+      if (!this.state.totalSlides) return;
       const to = this._visibleFrom(this.state.slide - 1, -1);
       if (to) this.goto(to, 0, { direction: 'back' });
       else gotoModule(-1);
     },
 
     goto(slide, step = 0, opts = {}) {
+      if (!this.state.totalSlides) return;
       slide = Math.max(1, Math.min(slide, this.state.totalSlides));
       // a deep link or a jump onto a hidden slide lands on its nearest shown
       // neighbour in the direction of travel — never on the hidden one
@@ -2310,6 +2334,7 @@ export function init(userConfig = {}) {
       const to = this._sections[slide - 1];
       // hero-logo slides carry their own large mark — hide the corner chrome
       root.classList.toggle('has-hero-logo', to?.hasAttribute('data-logo') ?? false);
+      if (!to) return;
       if (from === to) { to.classList.add('active'); applyNesting(to); placeAllCallouts(to); return; }
       const initial = !from || !from.classList.contains('active');
 
@@ -2377,13 +2402,13 @@ export function init(userConfig = {}) {
       if (progressBar) {
         const rec = this._records[this.state.slide - 1];
         const stepsTotal = rec ? rec.groups.length : 0;
-        const frac = this.state.totalSlides <= 1 ? 1 :
+        const frac = this.state.totalSlides <= 1 ? this.state.totalSlides :
           ((this.state.slide - 1) + (stepsTotal ? this.state.step / (stepsTotal + 1) : 0)) /
           (this.state.totalSlides - 1);
         progressBar.style.width = (Math.min(frac, 1) * 100).toFixed(2) + '%';
       }
       if (slideNumEl) {
-        const num = !this.config.slideNumber ? ''
+        const num = !this.config.slideNumber || !this.state.totalSlides ? ''
           : this.config.slideNumber === 'n/N'
             ? `${this.state.slide} / ${this.state.totalSlides}` : String(this.state.slide);
         slideNumEl.textContent = num;
@@ -2758,6 +2783,7 @@ export function init(userConfig = {}) {
       root.classList.remove('decklight-overview');
       return;
     }
+    if (!instance.state.totalSlides) return;
     overviewEl = document.createElement('div');
     overviewEl.className = 'decklight-overview-grid';
     overviewEl.setAttribute('role', 'listbox');
@@ -3875,7 +3901,8 @@ export function init(userConfig = {}) {
     try { again = sessionStorage.getItem(OVERVIEW_OPEN_KEY) === '1'; sessionStorage.removeItem(OVERVIEW_OPEN_KEY); } catch { /* no storage */ }
     if (again && editmode.available() && !overviewEl) toggleOverview();
   });
-  const { deckHistory, toggleEditor, toggleAgentAsk } = editmode;
+  const { deckHistory, toggleAgentAsk } = editmode;
+  const toggleEditor = () => { if (instance.state.totalSlides) editmode.toggleEditor(); };
 
   // A design-system slide that could not be expanded, or a design system the
   // page could not have (SPEC DESIGN_SYSTEMS): badged on the slide and said
@@ -4442,7 +4469,8 @@ export function init(userConfig = {}) {
   instance._sections.forEach((s, i) => {
     if (i !== target.slide - 1) applyBuildState(instance._records[i], 0);
   });
-  instance.goto(target.slide, target.step, { force: true });
+  if (instance.state.totalSlides) instance.goto(target.slide, target.step, { force: true });
+  else instance._updateChrome();
   if (params.get('capture') === 'print') void printFaces(target.slide);
   if (params.has('face-frame')) {
     // Exact draws the moving camera pixels over the browser-painted frame.
@@ -4468,8 +4496,8 @@ export function init(userConfig = {}) {
   // Last, and after `ready`: the welcome card is the only chrome
   // that reads where the hash SENT the deck, and a load that landed on slide 12
   // is a talk in progress, not a first run.
-  onboarding.start(target);
+  if (instance.state.totalSlides) onboarding.start(target);
   // …and write mode's own, once the edit server has answered (one card a load)
-  editmode.settled?.().then(() => { if (editmode.available()) onboarding.startEditingTour(target); });
+  editmode.settled?.().then(() => { if (editmode.available() && instance.state.totalSlides) onboarding.startEditingTour(target); });
   return instance;
 }

@@ -17,7 +17,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { parseReview, mergeById, reviewPathFor } from './review-store.mjs';
+import { parseReview, mergeById, reviewPathFor, reviewDay } from './review-store.mjs';
 import { putBlob } from './git-tree.mjs';
 import { isIdentityError } from './git.mjs';
 
@@ -32,7 +32,7 @@ export function sidecarInRepo(deckPath, exec = execFileSync) {
 }
 
 /** Today's review branch for `who` (a slug, `slugUser`), as a full ref: one per reviewer per day. */
-export const reviewRef = (who, date = new Date()) => `refs/heads/review/${who}-${date.toISOString().slice(0, 10)}`;
+export const reviewRef = (who, date = new Date()) => `refs/heads/review/${who}-${reviewDay(date)}`;
 
 /**
  * Append one serialized record to the reviewer's review branch, as a commit

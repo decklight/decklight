@@ -17,7 +17,9 @@
 // runtime IS passing that runtime's check — and when the contract grows a
 // token, the report names exactly what an older theme is missing.
 
-import { colorsIn, contrast, parseTheme, nestedTone, toOklab } from './color.mjs';
+import { colorsIn as readColors, compositeColor, contrast, parseTheme, nestedTone, toOklab } from './color.mjs';
+
+const colorsIn = (value) => readColors(value, { alpha: true });
 
 /**
  * Every token a theme must declare (SPEC THEMING). Presence is checked separately
@@ -192,12 +194,12 @@ export function settleMark(tokens) {
   const tone = tintOver(accent, stop, 0.12);
   const inks = ['fg', 'heading-color'].map((k) => colorsIn(tokens[k] ?? '')[0]).filter(Boolean);
   const ink = inks.sort((a, b) => contrast(b, tone) - contrast(a, tone))[0];
-  const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  const hex = (c) => '#' + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
   return ink ? { 'mark-bg': hex(tone), 'mark-fg': hex(ink) } : {};
 }
 
 /** `tint` over `bg`, as the page composites a translucent accent: in sRGB, by alpha. */
-const tintOver = (tint, bg, alpha) => tint.map((c, i) => Math.round(c * alpha + bg[i] * (1 - alpha)));
+const tintOver = ([r, g, b, own = 1], bg, alpha) => compositeColor([r, g, b, own * alpha], bg).map(Math.round);
 
 /**
  * The highlight's gates for a theme's tokens, as failures (none: it passes).
@@ -216,7 +218,7 @@ export function markGates(tokens) {
   // body text as body text; a heading as a heading; a subtitle's muted words as a diagram's sublabels
   const gates = [['fg', 4.5], ['heading-color', 3.0], ['muted', 2.6]];
   for (const stop of stops) {
-    const tone = own ?? tintOver(accent, stop, alpha);
+    const tone = own ? compositeColor(own, stop) : tintOver(accent, stop, alpha);
     for (const [name, min] of gates) {
       const fg = ink(name);
       if (!fg) continue;
@@ -291,21 +293,6 @@ export function stepsGates(tokens) {
 /** A conversation's words on their bubble are body text: WCAG 1.4.3's 4.5:1. */
 export const TURN_MIN = 4.5;
 
-/** A colour literal's alpha (rgba(), hsla(), #rrggbbaa, #rgba), 1 when it has none. */
-function alphaOf(value) {
-  const v = String(value ?? '').trim();
-  const fn = /^(?:rgb|hsl)a?\(([^)]*)\)$/i.exec(v);
-  if (fn) {
-    const parts = fn[1].split(/[\s,/]+/).filter(Boolean);
-    if (parts.length < 4) return 1;
-    const a = parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3]);
-    return Number.isFinite(a) ? Math.min(1, Math.max(0, a)) : 1;
-  }
-  const hex = /^#([0-9a-f]{4}|[0-9a-f]{8})$/i.exec(v);
-  if (hex) return parseInt(hex[1].length === 4 ? hex[1][3].repeat(2) : hex[1].slice(6), 16) / 255;
-  return 1;
-}
-
 /**
  * A conversation's gates (DECK_ANATOMY, #1179) for a theme's tokens, as
  * failures (none: it passes). An agent's, a tool's or a system's bubble is
@@ -323,8 +310,7 @@ export function turnGates(tokens) {
   const ground = colorsIn(tokens[bgName] ?? '')[0];
   const stops = colorsIn(tokens.bg ?? '');
   if (ink && ground && stops.length) {
-    const alpha = alphaOf(tokens[bgName]);
-    const ratio = Math.min(...stops.map((s) => contrast(ink, tintOver(ground, s, alpha))));
+    const ratio = Math.min(...stops.map((s) => contrast(ink, tintOver(ground, s, 1))));
     if (ratio < TURN_MIN) {
       out.push({ fg: inkName, bg: bgName, min: TURN_MIN, ratio,
         message: `--${inkName} on --${bgName}: ${ratio.toFixed(2)} < ${TURN_MIN} — a conversation's turn would not read: set --turn-bg and --turn-ink` });

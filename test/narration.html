@@ -174,6 +174,12 @@
     const authored = (recording || writeFace || trackVoice) && !params.has('nosrv');
     if (writeFace && authored) window.EventSource = class extends EventTarget {};
     const ttsSeen = new Set();   // sentences the mock bridge has synthesized once
+    const residentURLs = new Map();
+    let clipId = 0, revoked = 0, aborted = 0;
+    if (mode === 'livetimeout' && !params.has('stop')) {
+      const schedule = window.setTimeout.bind(window);
+      window.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 60_000 ? 200 : ms, ...args);
+    }
     window.__recorded = [];   // every /deck/edit/narration/record the deck posted
     window.__narrationWritten = [];   // …and every config it wrote back
     window.__downloaded = []; // …and every file it handed the browser instead
@@ -416,6 +422,14 @@
       if (u.endsWith('/tts')) {
         calls++;
         try { bodies.push(JSON.parse(opts?.body ?? '{}')); } catch { /* not json */ }
+        if (mode === 'livetimeout' && /First sentence/.test(bodies.at(-1)?.text ?? '')) {
+          return new Promise((ok, reject) => {
+            opts.signal.addEventListener('abort', () => { aborted++; reject(opts.signal.reason); }, { once: true });
+          });
+        }
+        if (mode === 'livecache') {
+          return new Response(new Blob([new Uint8Array(192 * 1024)], { type: 'audio/wav' }));
+        }
         // A bridge with a disk cache (#565): the first ask for a sentence is
         // synthesized and priced, every later one is served from the cache
         // and free — which is what the recorder's tally must tell apart.
@@ -442,7 +456,13 @@
       }
       return new Response('', { status: 404 });
     };
-    window.URL.createObjectURL = () => 'blob:mock';
+    window.URL.createObjectURL = (blob) => {
+      if (mode !== 'livecache') return 'blob:mock';
+      const url = 'blob:s5-clip-' + ++clipId;
+      residentURLs.set(url, blob.size);
+      return url;
+    };
+    if (mode === 'livecache') window.URL.revokeObjectURL = (url) => { if (residentURLs.delete(url)) revoked++; };
   </script>
 
   <script src="../dist/decklight.js"></script>
@@ -602,6 +622,10 @@
     // `hint&midtalk` is a link into the middle of the talk — the shape of every
     // video frame after the first (#548). Set before init, which reads it.
     if (mode === 'hint' && params.has('midtalk')) history.replaceState(null, '', '#/2/0');
+    if (mode === 'livecache') {
+      document.querySelector('.decklight').innerHTML = Array.from({ length: 60 }, (_, i) =>
+        '<section><h2>Slide ' + (i + 1) + '</h2><aside class="notes">Speak slide ' + (i + 1) + '.</aside></section>').join('');
+    }
     const deck = Decklight.init(cfg);
 
     // The message shortcut has to reach the presenter WHEREVER they are: mid-talk,
@@ -628,6 +652,31 @@
       if (params.has('shot')) return;
       const r = {};
       try {
+        if (mode === 'livecache' || mode === 'livetimeout') {
+          await deck.toggleNarration();
+          if (mode === 'livecache') {
+            r.finished = !!await until(() => deck.state.slide === 60 && !deck.narration.status().narrating, 15000);
+            r.played = window.__plays.length;
+            r.clips = residentURLs.size;
+            r.bytes = [...residentURLs.values()].reduce((sum, size) => sum + size, 0);
+            r.revoked = revoked;
+            r.PASS = r.finished && r.played === 60 && r.clips + r.revoked === 60 && r.bytes <= 8 * 1024 * 1024 && r.revoked > 0;
+          } else if (params.has('stop')) {
+            r.waiting = !!await until(() => bodies.some(({text}) => /First sentence/.test(text)));
+            await deck.toggleNarration();
+            r.abortedOnStop = !!await until(() => aborted === 1);
+            r.neverPlayed = window.__plays.length === 0;
+            r.PASS = r.waiting && r.abortedOnStop && r.neverPlayed;
+          } else {
+            r.timedOut = !!await until(() => aborted === 1);
+            r.prefetched = bodies.some(({text}) => /Second sentence/.test(text));
+            r.played = !!await until(() => window.__plays.length > 0);
+            r.explainedOnce = [...document.querySelectorAll('.decklight-toast')].filter((el) => /voice did not answer in time/i.test(el.textContent)).length === 1;
+            r.PASS = r.timedOut && r.prefetched && r.played && r.explainedOnce;
+          }
+          sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
+          return;
+        }
         if (mode === 'keys') {
           // The shortcut is the key LEFT OF 1 — matched on e.code, because what
           // it prints depends on the layout: ` on US, ² on a French AZERTY. Both

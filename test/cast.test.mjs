@@ -293,6 +293,7 @@ test('max_idle clamps recorded gaps at capture time', () => {
   ].join('\n'));
   run([script, '--quiet']);
   const cast = JSON.parse(fs.readFileSync(path.join(dir, 'idle.cast.json'), 'utf8'));
+  assert.equal(cast.meta.idle_time_limit, 0.3);
   const out = cast.steps[0].output;
   const iFirst = out.findIndex(([, d]) => d.includes('first'));
   const iSecond = out.findIndex(([, d]) => d.includes('second'));

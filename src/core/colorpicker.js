@@ -416,7 +416,12 @@ export function resolveColor(css) {
     probe ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     probe.canvas.width = probe.canvas.height = 1;
     probe.clearRect(0, 0, 1, 1);
-    probe.fillStyle = '#000'; probe.fillStyle = css;
+    probe.fillStyle = '#000';
+    probe.fillStyle = css;
+    const first = probe.fillStyle;
+    probe.fillStyle = '#fff';
+    probe.fillStyle = css;
+    if (probe.fillStyle !== first) return null;
     probe.fillRect(0, 0, 1, 1);
     const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
     return a ? { r, g, b } : null;

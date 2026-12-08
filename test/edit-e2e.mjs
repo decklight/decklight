@@ -780,7 +780,7 @@ if (prompt.startsWith('Edit the Decklight deck file')) {
         payload.items.add(new File([Uint8Array.from(bytes)], name, { type: 'image/png' }));
         slide.dispatchEvent(new DragEvent('drop', { dataTransfer: payload, bubbles: true, cancelable: true }));
       }, { name, bytes: [...PNG] });
-      const placed = await page.waitForFunction(({ active, stem }) => [...document.querySelector(active).querySelectorAll('img')]
+      const placed = await page.waitForFunction(({ active, stem }) => [...(document.querySelector(active)?.querySelectorAll('img') ?? [])]
         .some((img) => img.getAttribute('src')?.startsWith('assets/' + stem)), { active: ACTIVE, stem }, { timeout: 10000 }).then(() => true, () => false);
       check('unicode', name + ' landed as a deck asset and appeared on the slide', placed);
     }
@@ -854,6 +854,13 @@ if (prompt.startsWith('Edit the Decklight deck file')) {
     check('outside', 'a slide put in above reloads', await page.evaluate(() => window.__marker) === undefined);
     check('outside', 'and a locked page lands on the same content', landed === 'Beta' && /^#\/3\//.test(await page.evaluate(() => location.hash)), `${landed} ${await page.evaluate(() => location.hash)}`);
     check('outside', 'the server says a slide was added', /reload × \d+ — slide 2 added/.test(srv.log()), srv.log().slice(-400));
+    const withSlides = srv.read();
+    writeFileSync(path.join(dir, 'outside.html'), withSlides.replace(/<section\b[^>]*>[\s\S]*?<\/section>/g, ''));
+    await page.waitForSelector('.decklight-empty', { timeout: 10000 });
+    check('outside', 'removing every slide reloads into the empty state', await page.locator(ACTIVE).count() === 0);
+    writeFileSync(path.join(dir, 'outside.html'), withSlides);
+    await page.waitForSelector(ACTIVE, { timeout: 10000 });
+    check('outside', 'restoring the slides reloads out of the empty state', await page.locator('.decklight-empty').count() === 0);
     await page.evaluate(() => fetch('/deck/edit/lock', { method: 'POST', headers: { 'content-type': 'application/json', 'x-decklight-token': document.querySelector('meta[name="decklight-token"]').content }, body: JSON.stringify({ locked: false }) }));
     await page.close();
   });
@@ -1057,8 +1064,9 @@ if (prompt.startsWith('Edit the Decklight deck file')) {
     check('forecast', 'the line dashed from a label', json().series[0].dashFrom === 'Wed' && await page.locator(`${ACTIVE} .chart .chart-dashed`).count() > 0);
     await page.locator('.dg-add-band-series').click(); await wait(1500);
     check('forecast', 'a band series added, a copy of the line to widen', JSON.stringify(json().series[1]) === '{"name":"range","type":"band","band":{"low":[3,4,6,7],"high":[3,4,6,7]}}', JSON.stringify(json().series[1]));
-    const label = page.locator('.dg-label').nth(2);
-    await label.fill('Wednesday'); await page.keyboard.press('Enter'); await wait(1500);
+    const label = page.locator('.dg-label[data-row="2"]');
+    await label.fill('Wednesday'); await label.press('Enter');
+    for (let i = 0; i < 50 && json().now.at !== 'Wednesday'; i++) await wait(100);
     check('forecast', 'a row renamed carries the now and the dash', json().now.at === 'Wednesday' && json().series[0].dashFrom === 'Wednesday', JSON.stringify(json()));
     const n = writes() - was;
     check('forecast', 'one write each: now, its words, the y, its words, the dash, the band series, the label', n === 7, n);

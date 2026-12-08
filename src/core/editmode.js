@@ -2099,6 +2099,7 @@ export function createEditMode({
     }
     aside.innerHTML = asideInner;
     notesCaughtUp?.(slide);
+    instance._emit('notes', { slide });
     // the page that saved keeps its box exactly as typed: only the others follow
     if (from !== PAGE_ID) notesRefresh?.(slide);
     instance._notify();
@@ -2910,20 +2911,22 @@ export function createEditMode({
       // opened from the bar's Slide ▾ there is nothing to go back to
       if (!menuTarget.fromBar) rows.push({ label: '← back', back: true, run: () => { menuView = 'main'; renderElementMenu(); } });
       rows.push({ label: 'New slide ▸', run: () => { menuView = 'newslide'; renderElementMenu(); } });
-      rows.push({ label: 'Duplicate this slide', run: () => { closeElementMenu(); slideOp('duplicate'); } });
-      rows.push({ label: 'Move slide up', run: () => { closeElementMenu(); slideOp('up'); } });
-      rows.push({ label: 'Move slide down', run: () => { closeElementMenu(); slideOp('down'); } });
-      rows.push({ label: 'Delete this slide', run: () => { closeElementMenu(); slideOp('delete'); } });
-      // the engine's own rows for the slide: Hide / Unhide (HIDDEN_SLIDES), the palette's row
-      for (const p of slideRowsOf?.(menuTarget.slide) ?? []) rows.push({ label: p.label, run: () => { closeElementMenu(); p.run(); } });
-      for (const p of pictures?.slideRows(menuTarget.slide) ?? []) rows.push({ label: p.label, run: () => { closeElementMenu(); p.run(); } });
+      if (menuTarget.slide > 0) {
+        rows.push({ label: 'Duplicate this slide', run: () => { closeElementMenu(); slideOp('duplicate'); } });
+        rows.push({ label: 'Move slide up', run: () => { closeElementMenu(); slideOp('up'); } });
+        rows.push({ label: 'Move slide down', run: () => { closeElementMenu(); slideOp('down'); } });
+        rows.push({ label: 'Delete this slide', run: () => { closeElementMenu(); slideOp('delete'); } });
+        // the engine's own rows for the slide: Hide / Unhide (HIDDEN_SLIDES), the palette's row
+        for (const p of slideRowsOf?.(menuTarget.slide) ?? []) rows.push({ label: p.label, run: () => { closeElementMenu(); p.run(); } });
+        for (const p of pictures?.slideRows(menuTarget.slide) ?? []) rows.push({ label: p.label, run: () => { closeElementMenu(); p.run(); } });
+      }
     } else if (menuView === 'newslide') {
       // a new slide of a kind (PRESENTING_EDITING): a short choice, its title
       // then typed in place. Every door to a new slide opens this one list
       // (chooseNewSlide): opened straight, there is nothing to go back to.
       const pick = menuTarget.newSlide;
       // opened straight, it says where the slide goes (from the overview, after which cell)
-      rows.push(pick ? { head: `New slide after ${menuTarget.slide}` } : backTo('slide'));
+      rows.push(pick ? { head: menuTarget.slide ? `New slide after ${menuTarget.slide}` : 'First slide' } : backTo('slide'));
       for (const [kind, label] of NEW_SLIDE_KINDS) {
         rows.push({ label, run: () => { closeElementMenu(); if (pick) pick.run(kind); else slideOp('new', { kind }).catch(() => {}); } });
       }
@@ -3186,7 +3189,8 @@ export function createEditMode({
         tpl.innerHTML = j.section ?? '';
         const fresh = tpl.content.querySelector('section');
         if (!fresh) throw new Error('no slide came back');
-        at(slide).after(fresh);
+        if (slide === 0) instance.stage.prepend(fresh);
+        else at(slide).after(fresh);
         break;
       }
       default: throw new Error(`no in-place ${op}`);
@@ -3209,7 +3213,7 @@ export function createEditMode({
       ].filter(Boolean).join('; ') : '';
       const said = {
         paste: `slide pasted after ${slide}: ${pasteSaid}`,
-        new: kind ? `new slide (${NEW_SLIDE_KINDS.find(([k]) => k === kind)?.[1].toLowerCase() ?? kind}) added after ${slide}` : `new slide added after ${slide}`,
+        new: slide === 0 ? 'first slide added' : kind ? `new slide (${NEW_SLIDE_KINDS.find(([k]) => k === kind)?.[1].toLowerCase() ?? kind}) added after ${slide}` : `new slide added after ${slide}`,
         duplicate: `slide ${slide} duplicated`,
         delete: `slide ${slide} deleted`,
         up: `slide ${slide} moved up`,

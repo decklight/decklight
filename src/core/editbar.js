@@ -282,6 +282,10 @@ export function createEditBar({
     if (b) b.textContent = `Layout · ${layoutLabel()}`;
     // a slide that follows a slide template takes its content in its slots
     // (DESIGN_SYSTEMS): Add is off there, and a press says why
+    const empty = !instance.state.totalSlides;
+    for (const button of bar.querySelectorAll('button[data-action]')) {
+      if (!['slide', 'undo', 'redo', 'lock'].includes(button.dataset.action)) button.disabled = empty;
+    }
     const add = bar.querySelector('.eb-add');
     const templated = !!instance._sections[instance.state.slide - 1]?.hasAttribute('data-template');
     if (add) {
@@ -291,6 +295,7 @@ export function createEditBar({
   }
 
   function run(id, btn, e = null) {
+    if (!instance.state.totalSlides && !['slide', 'undo', 'redo', 'lock'].includes(id)) return;
     switch (id) {
       case 'text': {
         const el = selected && textTarget(selected);

@@ -185,7 +185,7 @@ let slowest = 0;
 // assertion used to cost the whole suite — which is how a mode gets added
 // without ever being watched fail.
 const only = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const MODES = ['healthy', 'pause', 'sentpause', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'reccount', 'pausedefaults', 'pausenav', 'flaky', 'dead', 'keys', 'modules', 'recorded', 'roster', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'voicelangs', 'endoftalk', 'filmrow',
+const MODES = ['healthy', 'livecache', 'livetimeout', 'livetimeout&stop', 'pause', 'sentpause', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'reccount', 'pausedefaults', 'pausenav', 'flaky', 'dead', 'keys', 'modules', 'recorded', 'roster', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'voicelangs', 'endoftalk', 'filmrow',
   'writeface', 'writeface&filmed', 'writeface&filmed&workspace', 'writeface&off', 'writeface&nosrv', 'writeface&empty', 'writeface&print', 'writeface&capture',
   'elevenlabsv3', 'engineback', 'enginegone', 'scroll', 'sayshelves', 'filter', 'segoverflow', 'switch', 'hint', 'hint&print', 'hint&capture', 'hint&midtalk', 'captions', 'captions&embedded', 'captions&dead', 'edited', 'manifest', 'expired',
   'segments', 'segfold', 'segmiss', 'segnav', 'beatpause', 'plainrec', 'plainpause', 'segpause', 'segpause&live', 'segmanifest', 'segsigned', 'bundledaudio', 'off',
@@ -348,6 +348,14 @@ for (const mode of (only.length ? MODES.filter((m) => only.includes(m) || only.i
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${mode.padEnd(8)} a <PAUSE> element and an escaped &lt;pause&gt; held ${r.took}ms (≈1200=${r.heldBoth}) · all said=${r.saidAll}`
       + ` · never spoken=${r.neverSpoken} · never captioned=${r.neverCaptioned}`
       + (r.exception ? ` · ${r.exception.split('\n')[0]}` : ''));
+    continue;
+  }
+  if (mode === 'livecache') {
+    console.log((ok ? 'ok   ' : 'FAIL ') + mode + ': played ' + r.played + ', retained ' + r.clips + ' clips / ' + r.bytes + ' bytes, revoked ' + r.revoked);
+    continue;
+  }
+  if (mode.startsWith('livetimeout')) {
+    console.log((ok ? 'ok   ' : 'FAIL ') + mode + ': ' + JSON.stringify(r));
     continue;
   }
   if (mode === 'reccount') {

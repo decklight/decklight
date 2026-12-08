@@ -5708,3 +5708,13 @@ html.dl-placing-stop .decklight-stage, html.dl-placing-stop .decklight-stage * {
 @media (prefers-reduced-motion: reduce), print {
   .decklight :is(.dl-write-letter, .dl-write-out, .dl-write-follows) { animation: none; }
 }
+
+.decklight .decklight-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 32px;
+  color: var(--muted, var(--fg));
+}
