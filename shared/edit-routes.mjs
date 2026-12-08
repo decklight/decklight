@@ -221,9 +221,10 @@ export const EDIT_ROUTES = Object.freeze({
     'dismiss?': 'string', 'remote?': 'string', 'asked?': 'boolean', 'on?': 'boolean',
   }),
 
-  // edit-handover
+  // edit-handover. The handler validates theme and gen together and reports
+  // the accepted forms, including the rule that only one can be supplied.
   postExport: route('POST', 'export', {
-    'kind?': 'string', 'theme?': 'string', 'gen?': 'string', 'module?': 'object', 'format?': 'string',
+    'kind?': 'string', 'module?': 'object', 'format?': 'string',
     'quality?': 'string', 'render?': 'string', 'narration?': 'string', 'slides?': 'string',
     'silent?': 'boolean', 'face?': 'string', 'character?': 'string', 'subtitles?': 'string',
     'synthesize?': 'object', 'allowStale?': 'boolean', 'fix?': 'boolean', 'audio?': 'string',

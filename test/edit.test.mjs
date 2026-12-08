@@ -3166,6 +3166,31 @@ test('/deck/edit/export writes each of the PDFs `decklight pdf` writes, under it
   }
 });
 
+test('/deck/edit/export validates theme options before launching a renderer', async (t) => {
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const { base } = await startEdit(t, dir);
+
+  // A name, and nothing else — it becomes an argument and a query parameter
+  for (const theme of ['../x', 'a b', 42, 'x'.repeat(65)]) {
+    const bad = await post(base, '/deck/edit/export', { kind: 'pptx', theme });
+    assert.equal(bad.status, 400, `took ${JSON.stringify(theme)}`);
+    assert.match((await bad.json()).error, /theme name/);
+  }
+
+  const gen = Buffer.from(JSON.stringify({ name: 'mine', tokens: { '--bg': '#123456' } })).toString('base64url');
+  for (const [body, why] of [
+    [{ kind: 'pptx', gen: 42 }, /base64url/],
+    [{ kind: 'pptx', gen: 'not base64!' }, /base64url/],
+    [{ kind: 'pptx', gen: 'a'.repeat(16385) }, /base64url/],
+    [{ kind: 'pptx', gen, theme: 'eclipse' }, /one theme/],
+  ]) {
+    const bad = await post(base, '/deck/edit/export', body);
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, why);
+  }
+});
+
 test('/deck/edit/export renders in the theme on screen — the browser names it, the render is told (#547)', async (t) => {
   if (noFakeChrome) return t.skip('the stand-in Chrome is a script, and execFile will not spawn a .cmd');
   const dir = tmp(t);
@@ -3186,13 +3211,6 @@ test('/deck/edit/export renders in the theme on screen — the browser names it,
       `${kind} rendered without the theme: ${urls.join(' ')}`);
   }
 
-  // A name, and nothing else — it becomes an argument and a query parameter
-  for (const theme of ['../x', 'a b', 42, 'x'.repeat(65)]) {
-    const bad = await post(base, '/deck/edit/export', { kind: 'pptx', theme });
-    assert.equal(bad.status, 400, `took ${JSON.stringify(theme)}`);
-    assert.match((await bad.json()).error, /theme name/);
-  }
-
   // A theme that lives only in the presenter's browser goes as its tokens —
   // base64url JSON, handed on as --gen and loaded by the render as ?gen=
   const gen = Buffer.from(JSON.stringify({ name: 'mine', tokens: { '--bg': '#123456' } })).toString('base64url');
@@ -3200,15 +3218,6 @@ test('/deck/edit/export renders in the theme on screen — the browser names it,
   const g = await (await post(base, '/deck/edit/export', { kind: 'pptx', gen })).json();
   assert.equal(g.ok, true, `gen refused: ${g.error}`);
   assert.ok(readFileSync(seen, 'utf8').trim().split('\n').every((u) => u.includes(`gen=${gen}`)), 'rendered without the tokens');
-  for (const [body, why] of [
-    [{ kind: 'pptx', gen: 'not base64!' }, /base64url/],
-    [{ kind: 'pptx', gen: 'a'.repeat(16385) }, /base64url/],
-    [{ kind: 'pptx', gen, theme: 'eclipse' }, /one theme/],
-  ]) {
-    const bad = await post(base, '/deck/edit/export', body);
-    assert.equal(bad.status, 400);
-    assert.match((await bad.json()).error, why);
-  }
 });
 
 test('/deck/edit/export refuses a file it does not write, and still answers the old name', async (t) => {
