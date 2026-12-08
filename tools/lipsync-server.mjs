@@ -45,7 +45,7 @@ import { promisify } from 'node:util';
 import { createVeo, DEFAULT_PROMPT, VEO_MODELS } from './veo.mjs';
 import { argReader, isMain, parsePort, badPort } from './args.mjs';
 import { runRhubarb, rhubarbRecognizer, runWav2lip, runSadtalker, muteFaststart, prepareStill, faceBox, headCrop, mouthComposite, isClip, prepareClip, CLIP_MAX_SECONDS } from './lipsync-engines.mjs';
-import { loadLipsyncConfig, saveLipsyncConfig, lipsyncConfigPath, videoSetup, SETUP_HINT, portraitsDir, withPortrait } from './lipsync-config.mjs';
+import { loadLipsyncConfig, saveLipsyncConfig, videoSetup, SETUP_HINT, portraitsDir, withPortrait } from './lipsync-config.mjs';
 import { readBody, gateBridge, refuse, bridgeSession, AUDIO_MAX } from './bridge.mjs';
 import { readyLine } from '../cli/banner.mjs';
 

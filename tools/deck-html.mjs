@@ -673,6 +673,12 @@ function nodeRange(html, slide, index, path = []) {
  * Returns `{ html, path }`: where the new node is below `index`, since the
  * element routes address a node inside one by that path.
  */
+/**
+ * @param {string} html
+ * @param {number} slide
+ * @param {number} index
+ * @param {{path?: number[], markup?: string, after?: number}} [options]
+ */
 export function insertInElement(html, slide, index, { path = [], markup, after = null } = {}) {
   const { parts, idx, seg, tag, start, end } = nodeRange(String(html ?? ''), slide, index, path);
   const kids = elementChildRanges(seg.slice(start, end)).map((k) => ({ start: start + k.start, end: start + k.end }));

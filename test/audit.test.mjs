@@ -9,7 +9,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { rmTemp, cli } from './helpers.mjs';
@@ -24,7 +23,6 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');
-const CLI = path.join(ROOT, 'cli/decklight.mjs');
 
 // Most cases here are about everything AROUND the runtime, so they carry a
 // stand-in for it: a one-line build this file vouches for by injecting it as

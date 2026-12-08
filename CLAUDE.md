@@ -28,6 +28,8 @@ adding it.
 ## Before pushing
 
 ```sh
+npm run lint             # correctness checks for JavaScript
+npm run typecheck        # check the JavaScript modules listed in jsconfig.json
 npm test                 # node --test test/*.test.mjs
 npm run verify           # build + headless render assertions (needs Chrome)
 ```

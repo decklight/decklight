@@ -23,7 +23,7 @@
  * reported rather than shipped.
  */
 
-import { parseXml, find, findAll } from './ooxml.mjs';
+import { parseXml, find } from './ooxml.mjs';
 import { parseColor, contrast } from './color.mjs';
 import { validateTheme, GATES, settleMark } from './theme-check.mjs';
 

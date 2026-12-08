@@ -28,7 +28,7 @@ import { existsSync, readFileSync, realpathSync, mkdirSync, writeFileSync } from
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline/promises';
 import { onPath, detectAgents, AGENTS } from './agents.mjs';
-import { validProjectId } from '../tools/gemini-tts.mjs';
+import '../tools/gemini-tts.mjs';
 import {
   ENGINES as TTS_ENGINES, PIPER_DEFAULT_VOICE, piperModelDir, engineStatus,
   piperDownloadCmd, piperDownloadLine, voiceLang,
@@ -411,7 +411,6 @@ export { inGitRepo } from './git.mjs';
 import { inGitRepo } from './git.mjs';
 
 const COLORS = { deck: '\x1b[36m', voice: '\x1b[35m', lips: '\x1b[33m' };
-const DIM = '\x1b[2m';
 const RESET = '\x1b[0m';
 
 export async function openMain(args) {
@@ -611,7 +610,6 @@ export async function openMain(args) {
 
   const tty = process.stdout.isTTY;
   const paint = (tag) => (tty ? `${COLORS[tag] ?? ''}${tag.padEnd(5)}${RESET}` : `${tag.padEnd(5)}`);
-  const note = (s) => (tty ? `${DIM}${s}${RESET}` : s);
 
   const children = new Map();
   let shuttingDown = false;

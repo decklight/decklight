@@ -105,6 +105,7 @@ function readTag(s, at, isEnd) {
  */
 export function htmlTokens(html) {
   const s = String(html ?? '');
+  /** @type {HtmlToken[]} */
   const out = [];
   let textFrom = 0;
   const flushText = (to) => {
@@ -175,6 +176,16 @@ export function htmlTokens(html) {
   return out;
 }
 
+/**
+ * @typedef {{ start: number, end: number, name?: string, rawName?: string, raw?: string,
+ *   attrs?: ReturnType<typeof readTag>['attrs'], selfClosing?: boolean }} TokenRange
+ * @typedef {TokenRange & (
+ *   { type: 'start', name: string, rawName: string, attrs: ReturnType<typeof readTag>['attrs'], selfClosing: boolean, trail: string } |
+ *   { type: 'end', name: string, rawName: string } |
+ *   { type: 'rawtext', name: string, raw: string } |
+ *   { type: 'text', raw: string } | { type: 'comment' | 'eof' })} HtmlToken
+ */
+
 const CELLS = ['td', 'th'];
 const ROW_GROUPS = ['thead', 'tbody', 'tfoot'];
 const AUTO_CLOSE = {
@@ -195,6 +206,8 @@ const CLOSE_P = new Set([
 ]);
 const P_CLOSE = [['p'], ['button', 'table', 'td', 'th', 'template']];
 
+/** @typedef {{tag: string, attrs: string, start: number, children: HtmlNode[], comments: HtmlToken[], end?: number, outerEnd?: number, openEnd?: number, foreign?: boolean}} HtmlNode */
+
 function closeStack(stack, index, start, end = start) {
   for (let i = index; i < stack.length; i++) {
     stack[i].end = start;
@@ -204,6 +217,11 @@ function closeStack(stack, index, start, end = start) {
   stack.length = index;
 }
 
+/**
+ * @param {HtmlNode[]} stack
+ * @param {string[][]} rules
+ * @param {number} start
+ */
 function closeOptional(stack, [targets, boundaries], start) {
   // Close the outermost target in this scope (e.g. optgroup and its option).
   let target = -1;
@@ -217,6 +235,7 @@ function closeOptional(stack, [targets, boundaries], start) {
 
 /** Source tree with content and outer ranges. Unfinished markup ends at EOF. */
 export function parseHtmlTree(html, { fragment = false, impliedCloses = true } = {}) {
+  /** @type {HtmlNode} */
   const root = { tag: '#root', attrs: '', start: 0, children: [], comments: [] };
   const stack = [root];
   for (const token of htmlTokens(html)) {

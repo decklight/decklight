@@ -39,6 +39,7 @@ import { htmlTokens } from '../tools/html-tokens.mjs';
  * The elements a paste never keeps, each with how the page says it was left
  * out. All but the void ones go with everything inside them.
  */
+/** @type {[string, string][]} */
 export const DROPPED_ELEMENTS = [
   ['script', 'a script'], ['style', 'a style block'], ['iframe', 'a frame'], ['frame', 'a frame'], ['frameset', 'a frame'],
   ['object', 'an embedded object'], ['embed', 'an embedded object'], ['applet', 'an embedded object'], ['param', 'an embedded object'],

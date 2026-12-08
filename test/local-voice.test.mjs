@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 
 import {
   parseSayVoices, parseSapiVoices, sayTier, sayArgs, sapiArgs, TIER_LABEL,
-  parseWinrtVoices, winrtTier, winrtArgs, WINRT_LIST, SAPI_LIST,
+  parseWinrtVoices, winrtTier, winrtArgs, WINRT_LIST,
   detectLocalVoice, onPath, probe,
   withoutSupersededPlain, plainName, baseName, PLAIN_TIER,
 } from '../tools/local-voice.mjs';

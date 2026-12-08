@@ -20,7 +20,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import {
-  reviewsWaiting, myReviews, reviewLine, describeBranch, reviewCheckSuppressed, remoteNameProblem, doneComments, doneKey, usableId,
+  reviewsWaiting, myReviews, reviewLine, describeBranch, reviewCheckSuppressed, remoteNameProblem, doneComments, usableId,
 } from '../cli/review-remote.mjs';
 import { parseReview, mergeById, serializeRecord, reviewPathFor } from '../cli/review-store.mjs';
 import { submitReview } from '../cli/review-submit.mjs';
@@ -161,7 +161,7 @@ test('reviewsWaiting finds every review of THIS deck, newest first, and nothing 
 });
 
 test('the fetch lands where a plain `git fetch` would, and nowhere new', async (t) => {
-  const { dir, author, deck, g } = fixture();
+  const { dir, deck, g } = fixture();
   t.after(() => rmTemp(dir));
   await reviewsWaiting(deck);
 

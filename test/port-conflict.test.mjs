@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import { createServer as createTcpServer } from 'node:net';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { rmTemp, tmp as scratch, stop } from './helpers.mjs';
+import { tmp as scratch, stop } from './helpers.mjs';
 import { fileURLToPath } from 'node:url';
 
 import { isPortOpen, identifyEditServer, nextFreePort, planPortConflict, resolvePortConflict, canBind, describePortOutcome } from '../cli/port-conflict.mjs';

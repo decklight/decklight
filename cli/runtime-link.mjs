@@ -433,6 +433,11 @@ export function setDeckConfig(html, set) {
 }
 
 /** Splice a setting through its parent objects, pruning an emptied parent. */
+/**
+ * @param {string} text
+ * @param {string[]} keys
+ * @param {string | null} valueText
+ */
 function withConfigKey(text, [key, ...path], valueText) {
   if (!path.length) return withObjectKey(text, key, valueText);
   const had = valueTextOf(text, key);
@@ -708,7 +713,7 @@ export function parseLiteral(src) {
     if (c === '"' || c === "'" || c === '`') return string();
     const num = /^[+-]?(?:\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|0x[0-9a-f]+)/i.exec(s.slice(i));
     if (num) { i += num[0].length; return Number(num[0]); }
-    for (const [word, v] of [['true', true], ['false', false], ['null', null]]) {
+    for (const [word, v] of /** @type {const} */ ([['true', true], ['false', false], ['null', null]])) {
       if (s.startsWith(word, i) && !/[\w$]/.test(s[i + word.length] ?? '')) { i += word.length; return v; }
     }
     throw 0;

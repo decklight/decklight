@@ -137,7 +137,7 @@ for (const theme of ['porcelain', 'aurora']) {
   check(`${t} alone, the value is the theme's size, several times the body`, Math.abs(r.alone.size - 4.5 * r.theme.body) < 0.5 && r.alone.inside,
     `${r.alone.size}px on a ${r.theme.body}px body`);
   check(`${t} alone, the slide is neither crowded nor clipped`, !r.aloneSlide.dense && !r.aloneSlide.overflow, JSON.stringify(r.aloneSlide));
-  check(`${t} every value is given its length for the clamp`, r.chars.every((c) => +c >= 1), r.chars.join(' '));
+  check(`${t} every value is given its length for the clamp`, r.chars.every((c) => Number(c) >= 1), r.chars.join(' '));
   check(`${t} a row that builds is one figure a click`, r.rowSteps === 3 && r.row0.join() === 'pending,pending,pending' && r.row1.join() === 'current,pending,pending',
     `${r.rowSteps} steps, ${r.row0} → ${r.row1}`);
   check(`${t} three in a row: one size, each inside its figure`, Math.max(...r.row.map((v) => v.size)) - Math.min(...r.row.map((v) => v.size)) < 0.1 && r.row.every((v) => v.inside),

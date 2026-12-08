@@ -419,7 +419,7 @@ and Dependabot opens one grouped PR a week to move the pins.
 
 1. Fork the repo and create a branch.
 2. Make your change, with tests where it makes sense.
-3. Make sure `npm test` and `npm run build` pass.
+3. Before pushing, run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`.
 4. Sign off every commit (see below) and open a pull request.
 
 ## Developer Certificate of Origin (DCO)

@@ -245,7 +245,7 @@ const LIT = (v) => v === 1;
     `code bottom ${Math.round(r.nark3.codeBottom)} legend ${Math.round(r.nark3.legend.top)}-${Math.round(r.nark3.legend.bottom)} block ${Math.round(r.nark3.preBottom)}`);
   check('callouts: narrow and kept, it pushes nothing as the walk goes', new Set([r.nark0, r.nark1, r.nark2, r.nark3].map((x) => x.height)).size === 1,
     [r.nark0, r.nark1, r.nark2, r.nark3].map((x) => x.height).join(' '));
-  check('callouts: narrow and kept, data-fit shrinks the code to leave the legend room', r.narf3.mode === 'legend' && +r.narf3.scale < 1
+  check('callouts: narrow and kept, data-fit shrinks the code to leave the legend room', r.narf3.mode === 'legend' && Number(r.narf3.scale) < 1
     && r.narf3.preBottom <= r.tightBottom + 1 && r.narf3.codeFits,
     `scale ${r.narf3.scale} block bottom ${Math.round(r.narf3.preBottom)} room ${Math.round(r.tightBottom)} fits ${r.narf3.codeFits}`);
 }

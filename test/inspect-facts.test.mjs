@@ -20,7 +20,7 @@ test('colours parse the way computed styles and authors write them', () => {
 });
 
 test('contrast matches the WCAG reference pairs', () => {
-  const ratio = (a, b) => +contrastRatio(parseColor(a), parseColor(b)).toFixed(2);
+  const ratio = (a, b) => Number(contrastRatio(parseColor(a), parseColor(b)).toFixed(2));
   assert.equal(ratio('#000', '#fff'), 21);
   assert.equal(ratio('#fff', '#fff'), 1);
   assert.equal(ratio('#767676', '#fff'), 4.54, 'the lightest grey that passes AA on white');

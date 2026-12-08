@@ -35,9 +35,9 @@ concurrency:
 #
 #   pull_request   everything except `verify · windows`: Ubuntu build/test/
 #                  render, Windows unit tests, hosted-macOS render and soak,
-#                  Firefox + WebKit
-#   merge_group    the Ubuntu jobs only — `build · test · render` and
-#                  `cross-engine`. The PR already carried the platform jobs on
+#                  Firefox + WebKit, and lint and type checks
+#   merge_group    the Ubuntu jobs only, including lint and type checks.
+#                  The PR already carried the platform jobs on
 #                  this very diff; what the queue re-checks is how it combines
 #                  with what landed ahead of it, and the Ubuntu jobs answer that
 #   push to main   everything, `verify · windows` included — the Windows render
@@ -49,6 +49,19 @@ concurrency:
 # A job skipped by its `if:` still reports — as skipped, which a required
 # check counts as passing — so the gates are on the jobs, not the triggers.
 jobs:
+  lint-types:
+    name: lint · types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --omit=optional --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+
   test:
     name: unit tests · Ubuntu
     runs-on: ubuntu-latest

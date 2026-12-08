@@ -148,7 +148,6 @@ async function remoteReviewBranches(full, cwd, { remote, run }) {
 export async function reviewsWaiting(deckPath, { remote = 'origin', run = runGit } = {}) {
   const full = resolve(deckPath);
   const cwd = dirname(full);
-  const no = (state, reason = null) => ({ state, reviews: [], reason });
   const rb = await remoteReviewBranches(full, cwd, { remote, run });
   if (rb.state !== 'ok') return { state: rb.state, reviews: [], reason: rb.reason };
   const { branches, inRepo } = rb;

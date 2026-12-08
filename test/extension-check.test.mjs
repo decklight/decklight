@@ -14,17 +14,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { writeFileSync, existsSync } from 'node:fs';
 import { rmTemp, tmp, cli } from './helpers.mjs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { extensionLint, checkExtension, runTransformIsolated, makeFixture, TYPES, artifactSha256 } from '../tools/extension-check.mjs';
 import { reportLines } from '../cli/extension.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const CLI = path.resolve(here, '../cli/decklight.mjs');
 
 
 function transform(dir, name, body) {

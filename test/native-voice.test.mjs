@@ -19,7 +19,7 @@ import { mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEngine } from '../tools/tts-engines.mjs';
-import { sayArgs, sapiArgs, winrtArgs } from '../tools/local-voice.mjs';
+import { sayArgs, sapiArgs } from '../tools/local-voice.mjs';
 
 const ROSTER = [
   { name: 'Albert', locale: 'en_US', tier: 4 },
