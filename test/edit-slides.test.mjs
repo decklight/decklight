@@ -25,7 +25,7 @@ import { createHistory, setSlideNotes, setSlideSources, notesTextToAside } from 
 import { sectionBodies, sectionInner, slideHeading } from '../tools/deck-html.mjs';
 import { tmp } from './helpers.mjs';
 // a request under /deck/ carries the session token, as the deck's own page does
-import { sessionFetch as fetch } from './helpers.mjs';
+import './helpers.mjs';
 
 const DECK = `<!doctype html>
 <html><body>

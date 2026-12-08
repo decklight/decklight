@@ -22,7 +22,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { writeFileSync, readFileSync, mkdirSync, cpSync } from 'node:fs';
 import path from 'node:path';
-import { rmTemp, tmp as scratch, stop } from './helpers.mjs';
+import { tmp as scratch, stop } from './helpers.mjs';
 import { fileURLToPath } from 'node:url';
 // a request under /deck/ carries the session token, as the deck's own page does
 import { sessionFetch as fetch } from './helpers.mjs';

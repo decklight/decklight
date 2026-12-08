@@ -42,7 +42,7 @@ export function parseJsonTree(text) {
     if (c === '[') return array();
     if (c === '"') return string();
     if (c === '-' || (c >= '0' && c <= '9')) return number();
-    for (const [word, v] of [['true', true], ['false', false], ['null', null]]) {
+    for (const [word, v] of /** @type {const} */ ([['true', true], ['false', false], ['null', null]])) {
       if (text.startsWith(word, i)) { const start = i; i += word.length; return { kind: word, start, end: i, value: v }; }
     }
     return fail(i >= text.length ? 'unexpected end of JSON' : `unexpected "${c}"`);
@@ -228,16 +228,16 @@ function typeOf(tree, attrs) {
  */
 export function chartGrid(json, attrs = {}) {
   let tree;
-  try { tree = parseJsonTree(String(json ?? '')); } catch (e) { return { ok: false, reason: `its JSON does not parse (${e.message})` }; }
-  if (tree.kind !== 'object') return { ok: false, reason: 'its JSON is not an object' };
+  try { tree = parseJsonTree(String(json ?? '')); } catch (e) { return { ok: /** @type {const} */ (false), reason: `its JSON does not parse (${e.message})` }; }
+  if (tree.kind !== 'object') return { ok: /** @type {const} */ (false), reason: 'its JSON is not an object' };
   const { type, from: typeFrom } = typeOf(tree, attrs);
   if (type === 'scatter') return scatterGrid(json, tree, attrs, typeFrom);
-  if (!GRID_TYPES.includes(type)) return { ok: false, type, reason: type ? `"${type}" is not a kind of chart` : 'it names no kind of chart' };
+  if (!GRID_TYPES.includes(type)) return { ok: /** @type {const} */ (false), type, reason: type ? `"${type}" is not a kind of chart` : 'it names no kind of chart' };
   const labelsNode = member(tree, 'labels')?.value;
   const seriesNode = member(tree, 'series')?.value;
-  if (labelsNode?.kind !== 'array' || !labelsNode.items.length) return { ok: false, type, reason: 'it has no "labels" list' };
-  if (seriesNode?.kind !== 'array' || !seriesNode.items.length) return { ok: false, type, reason: 'it has no "series" list' };
-  if (labelsNode.items.some((n) => n.kind === 'object' || n.kind === 'array')) return { ok: false, type, reason: 'a label is not a word or a number' };
+  if (labelsNode?.kind !== 'array' || !labelsNode.items.length) return { ok: /** @type {const} */ (false), type, reason: 'it has no "labels" list' };
+  if (seriesNode?.kind !== 'array' || !seriesNode.items.length) return { ok: /** @type {const} */ (false), type, reason: 'it has no "series" list' };
+  if (labelsNode.items.some((n) => n.kind === 'object' || n.kind === 'array')) return { ok: /** @type {const} */ (false), type, reason: 'a label is not a word or a number' };
   const labels = labelsNode.items.map((n) => (n.value == null ? '' : String(n.value)));
   // a list of values as cells, or why it is not one
   const cellsOf = (list, what) => {
@@ -258,28 +258,28 @@ export function chartGrid(json, attrs = {}) {
   for (const [si, s] of seriesNode.items.entries()) {
     const kind = s.kind === 'object' && member(s, 'type')?.value?.value === 'band' ? 'band' : 'line';
     const data = member(s, 'data')?.value;
-    if (s.kind !== 'object' || (kind === 'line' && data?.kind !== 'array')) return { ok: false, type, reason: `series ${si + 1} has no "data" list` };
+    if (s.kind !== 'object' || (kind === 'line' && data?.kind !== 'array')) return { ok: /** @type {const} */ (false), type, reason: `series ${si + 1} has no "data" list` };
     let cells = data?.kind === 'array' ? cellsOf(data, `series ${si + 1}`) : labels.map(() => '');
-    if (typeof cells === 'string') return { ok: false, type, reason: cells };
+    if (typeof cells === 'string') return { ok: /** @type {const} */ (false), type, reason: cells };
     if (kind === 'band') cells = labels.map(() => '');
     let band = null;
     const b = member(s, 'band')?.value;
     if (b && b.kind !== 'null') {
       const low = member(b, 'low')?.value, high = member(b, 'high')?.value;
-      if (b.kind !== 'object' || low?.kind !== 'array' || high?.kind !== 'array') return { ok: false, type, reason: `series ${si + 1} has a band that is not a "low" and a "high" list` };
+      if (b.kind !== 'object' || low?.kind !== 'array' || high?.kind !== 'array') return { ok: /** @type {const} */ (false), type, reason: `series ${si + 1} has a band that is not a "low" and a "high" list` };
       band = { low: cellsOf(low, `the band of series ${si + 1}`), high: cellsOf(high, `the band of series ${si + 1}`) };
-      for (const e of [band.low, band.high]) if (typeof e === 'string') return { ok: false, type, reason: e };
-    } else if (kind === 'band') return { ok: false, type, reason: `series ${si + 1} is a band with no "band" lists` };
+      for (const e of [band.low, band.high]) if (typeof e === 'string') return { ok: /** @type {const} */ (false), type, reason: e };
+    } else if (kind === 'band') return { ok: /** @type {const} */ (false), type, reason: `series ${si + 1} is a band with no "band" lists` };
     // the markers, a ticked cell a row: null where there is none, else its words
     let marks = null;
     const ms = member(s, 'markers')?.value;
     if (ms && ms.kind !== 'null') {
-      if (ms.kind !== 'array') return { ok: false, type, reason: `series ${si + 1} has "markers" that are not a list` };
+      if (ms.kind !== 'array') return { ok: /** @type {const} */ (false), type, reason: `series ${si + 1} has "markers" that are not a list` };
       marks = labels.map(() => null);
       for (const m of ms.items) {
         const k = m.kind === 'object' ? resolveAt(labels, member(m, 'at')?.value?.value) : -1;
-        if (k === -1) return { ok: false, type, reason: `series ${si + 1} has a marker at no label of the chart` };
-        if (marks[k] != null) return { ok: false, type, reason: `series ${si + 1} has two markers at "${labels[k]}"` };
+        if (k === -1) return { ok: /** @type {const} */ (false), type, reason: `series ${si + 1} has a marker at no label of the chart` };
+        if (marks[k] != null) return { ok: /** @type {const} */ (false), type, reason: `series ${si + 1} has two markers at "${labels[k]}"` };
         const label = member(m, 'label')?.value?.value;
         marks[k] = label != null ? String(label) : '';
       }
@@ -296,7 +296,7 @@ export function chartGrid(json, attrs = {}) {
   const jsonTitle = member(tree, 'title')?.value;
   const titleFrom = attrs.title != null || !jsonTitle ? 'attr' : 'json';
   const title = titleFrom === 'attr' ? attrs.title ?? '' : String(jsonTitle.value ?? '');
-  return { ok: true, type, typeFrom, title, titleFrom, labels, series, ...(isPie(type) ? {} : rulesOf(json, tree, labels)) };
+  return { ok: /** @type {const} */ (true), type, typeFrom, title, titleFrom, labels, series, ...(isPie(type) ? {} : rulesOf(json, tree, labels)) };
 }
 
 /** A reference to a row as the grid shows it: `{ row, written }`, row -1 when it names no label (nor a position). */
@@ -339,15 +339,15 @@ function rulesOf(json, tree, labels) {
  */
 function scatterGrid(json, tree, attrs, typeFrom) {
   const seriesNode = member(tree, 'series')?.value;
-  if (seriesNode?.kind !== 'array' || !seriesNode.items.length) return { ok: false, type: 'scatter', reason: 'it has no "series" list' };
+  if (seriesNode?.kind !== 'array' || !seriesNode.items.length) return { ok: /** @type {const} */ (false), type: 'scatter', reason: 'it has no "series" list' };
   const series = [];
   for (const [si, s] of seriesNode.items.entries()) {
     const pts = member(s, 'points')?.value;
-    if (s.kind !== 'object' || pts?.kind !== 'array') return { ok: false, type: 'scatter', reason: `series ${si + 1} has no "points" list` };
+    if (s.kind !== 'object' || pts?.kind !== 'array') return { ok: /** @type {const} */ (false), type: 'scatter', reason: `series ${si + 1} has no "points" list` };
     const points = [];
     for (const [pi, pt] of pts.items.entries()) {
       if (pt.kind !== 'array' || pt.items.length !== 2 || pt.items.some((v) => v.kind !== 'number')) {
-        return { ok: false, type: 'scatter', reason: `point ${pi + 1} of series ${si + 1} is not two numbers` };
+        return { ok: /** @type {const} */ (false), type: 'scatter', reason: `point ${pi + 1} of series ${si + 1} is not two numbers` };
       }
       points.push(pt.items.map((v) => json.slice(v.start, v.end)));
     }
@@ -358,7 +358,7 @@ function scatterGrid(json, tree, attrs, typeFrom) {
   const jsonTitle = member(tree, 'title')?.value;
   const titleFrom = attrs.title != null || !jsonTitle ? 'attr' : 'json';
   const title = titleFrom === 'attr' ? attrs.title ?? '' : String(jsonTitle.value ?? '');
-  return { ok: true, type: 'scatter', typeFrom, title, titleFrom, x: text('x'), y: text('y'), series };
+  return { ok: /** @type {const} */ (true), type: 'scatter', typeFrom, title, titleFrom, x: text('x'), y: text('y'), series };
 }
 
 /** The series list alone: what naming and removing a series need, whatever kind of chart it is. */
@@ -1018,6 +1018,7 @@ const escAttr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
  * chart's JSON may say `"<b>"` and it is no tag).
  */
 function tagsOf(html) {
+  /** @type {(Extract<import('../../tools/html-tokens.mjs').HtmlToken, {type: 'start' | 'end'}> & {close: boolean, contentEnd?: number})[]} */
   const tags = [];
   for (const token of htmlTokens(html)) {
     if (token.type === 'rawtext') tags.at(-1).contentEnd = token.end;

@@ -99,7 +99,7 @@ const snapshot = (git) => ({
 });
 
 test('publish bundles to index.html + .nojekyll on an orphan gh-pages, then appends history', async () => {
-  const { dir, work, deck, git, bareGit } = fixture();
+  const { dir, deck, git, bareGit } = fixture();
   const before = snapshot(git);
 
   const { publishMain } = await import('../cli/publish.mjs');
@@ -179,7 +179,7 @@ test('a deck in a SUBDIRECTORY does not wipe the pages already published', async
 });
 
 test('publish honors --branch and --remote', async () => {
-  const { dir, work, deck, git, bareGit } = fixture();
+  const { dir, deck, git, bareGit } = fixture();
   const other = path.join(dir, 'other.git');
   execFileSync('git', ['init', '--quiet', '--bare', other]);
   git('remote', 'add', 'site', other);

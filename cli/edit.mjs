@@ -80,7 +80,7 @@
 // `decklight <deck>` asks interactively before passing --git down.
 
 import { createServer, request as httpRequest } from 'node:http';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, appendFileSync, watch, existsSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, watch, existsSync, rmSync, statSync } from 'node:fs';
 // Every write of the DECK goes through this rather than writeFileSync: the
 // edit server rewrites the whole file on every small edit, and a truncate
 // that is interrupted leaves a prefix of a talk where the talk was.
@@ -178,19 +178,16 @@ import {
 import { createRemoteRelay } from './remote.mjs';
 import { takeSession, withSessionMeta, writeRunFile, removeRunFile, readRunToken, SESSION_HEADER } from './session.mjs';
 import { readBody } from '../tools/bridge.mjs';
-import { reviewPathFor, parseReview, serializeRecord, newId } from './review-store.mjs';
+import { reviewPathFor, parseReview } from './review-store.mjs';
 import { createReviewRoutes } from './review-routes.mjs';
 import { createDeckRoutes } from './deck-routes.mjs';
-// The arbiters of what a comment IS, shared with the no-trust mode so two
-// writers cannot put two shapes into one union-merged file.
-import { commentProblem, reviewRecord } from './review-routes.mjs';
 import { foldReview } from '../tools/review-anchor.mjs';
 import { recordingImpact, impactWarning, slidesFromFiles } from '../tools/recording-impact.mjs';
 import { indexDeckFile, slideTextOf } from './comments.mjs';
 import { isCommitHash } from './restore.mjs';
 import { escapeHtml, staticFiles, listenTakingOverIfNeeded, gateRequest, lanAddress, isOwnOrigin, CSP } from './serve.mjs';
 import { reviewsWaiting, reviewLine, reviewCheckSuppressed } from './review-remote.mjs';
-import { configureEngine, loadCredentials, forgetCredentials, redactAnswers, validateSchema, provenance, BRIDGE_ADDR, CONFIGURED, UNREACHABLE, PREREQUISITE } from './wizard.mjs';
+import { configureEngine, forgetCredentials, validateSchema, provenance, BRIDGE_ADDR, CONFIGURED, UNREACHABLE, PREREQUISITE } from './wizard.mjs';
 import { parseSteps, STEP_NAME_MAX } from '../tools/steps.mjs';
 import { registerTranslateRoutes, structureRefusal, newlyBehind } from './edit-translate.mjs';
 
@@ -2685,8 +2682,8 @@ export function upsertNarrationTrack(html, track) {
   // the sibling ext/segments moved INTO the entry they described, so they must
   // not stay behind saying it about every track
   const rest = [];
-  for (const [k, span] of ['liveUrl', 'character', 'engine', 'voice', 'style']
-    .map((k) => [k, objectKey(nval, k)]).filter(([, v]) => v)) {
+  for (const span of ['liveUrl', 'character', 'engine', 'voice', 'style']
+    .map((key) => objectKey(nval, key)).filter(Boolean)) {
     rest.push(nval.slice(span.from, span.to).trim().replace(/,$/, ''));
   }
   const body = `{ files: [\n    ${list.join(',\n    ')}\n  ]${rest.length ? `, ${rest.join(', ')}` : ''} }`;
@@ -3072,10 +3069,10 @@ const TERMINAL_SHAPES = {
   'data-cast': [(v) => relativeSrc(v) && /\.cast(\.json)?$/i.test(v), 'a recording is a .cast.json (or .cast) beside the deck, given by its relative path'],
   'data-mode': [(v) => v === 'step' || v === 'play', 'a terminal plays step (a command a click) or play (by itself)'],
   'data-title': [(v) => typeof v === 'string' && v.length <= 80 && !/[\u0000-\u001f]/.test(v), 'a title is one line of at most 80 characters'],
-  'data-rows': [(v) => /^\d+$/.test(String(v)) && +v >= 4 && +v <= 60, 'rows is a whole number from 4 to 60'],
-  'data-type-speed': [(v) => /^\d+$/.test(String(v)) && +v >= 1 && +v <= 10, 'typing speed is 1 (slow) to 10 (fast)'],
+  'data-rows': [(v) => /^\d+$/.test(String(v)) && Number(v) >= 4 && Number(v) <= 60, 'rows is a whole number from 4 to 60'],
+  'data-type-speed': [(v) => /^\d+$/.test(String(v)) && Number(v) >= 1 && Number(v) <= 10, 'typing speed is 1 (slow) to 10 (fast)'],
   'data-type-sound': [(v) => ['thocky', 'creamy', 'clacky', 'off'].includes(v), 'a typing sound is thocky, creamy, clacky or off'],
-  'data-poster': [(v) => /^\d+$/.test(String(v)) && +v >= 0 && +v <= 99, 'a poster is how many steps show before it plays, 0 to 99'],
+  'data-poster': [(v) => /^\d+$/.test(String(v)) && Number(v) >= 0 && Number(v) <= 99, 'a poster is how many steps show before it plays, 0 to 99'],
 };
 const BARE_OPTIONS = new Set(['data-lines-numbers', 'data-callouts-keep', 'controls', 'loop', 'muted', 'autoplay', 'data-count']);
 /** Where a figure's count starts: a plain number, as the runtime reads it (figure.js countFrom). */

@@ -4,7 +4,7 @@
 // and a refusal reported as a refusal.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { rmTemp } from './helpers.mjs';
 import { join } from 'node:path';

@@ -106,7 +106,6 @@ export function checkChoice(choice) {
 export function parseTemplate(template) {
   if (typeof template !== 'string' || !template.trim()) throw new Error('the command is empty');
   if (template.length > 500) throw new Error('the command is too long');
-  // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(template)) throw new Error('the command is one line, with no control characters');
   const words = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;

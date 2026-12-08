@@ -149,6 +149,11 @@ const ABSOLUTE_SRC = /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i;
  * packageAsset), and one that is on disk has to be a build decklight knows.
  * Without the deck's path there is no disk to look at, and the install answers.
  */
+/**
+ * @typedef {{kind: 'runtime' | 'runtime-src' | 'unaccounted' | 'external' | 'data' | 'template' | 'boot',
+ *   line: number, bytes: number, start: number, end: number, inner?: string, hash?: string,
+ *   release?: string, claims?: boolean, snippet?: string, src?: string, written?: string, subtype?: string}} ScriptBlock
+ */
 function linkedIsKnown(src, { deckPath, known }) {
   if (!deckPath) return true;
   let rel = src.replace(/[?#].*$/, '');
@@ -176,6 +181,9 @@ function linkedIsKnown(src, { deckPath, known }) {
  * not write it. A `src` is the engine only when it is relative, and, given
  * the deck's path, when the file it reaches on disk (if any) is a known build
  * too; an absolute one is `external` whatever its file name.
+ * @param {string} html
+ * @param {{known?: ReturnType<typeof knownRuntimes>, deckPath?: string}} [options]
+ * @returns {ScriptBlock[]}
  */
 export function classifyScripts(html, { known, deckPath = null } = {}) {
   const all = scripts(html);

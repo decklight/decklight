@@ -47,7 +47,7 @@ import path from 'node:path';
 import { makeFail, scriptSafe, runMain } from './util.mjs';
 import { inlineRuntime, packageAsset, PKG, THEMES_DIR } from './pkg.mjs';
 import { containment, placeOf } from './bundle-contain.mjs';
-import { configBlock, configTheme, firstExecutableScript, hasEmbeddedRuntime, hasRuntime, linkRuntime, withDoctype } from './runtime-link.mjs';
+import { configBlock, configTheme, firstExecutableScript, hasRuntime, linkRuntime, withDoctype } from './runtime-link.mjs';
 import { addedThemeStyle, markedRefs, markedShipped, markedSources, resolveThemeRef, stillValid } from './theme-refs.mjs';
 import { bundleDesignSystem, designSystemRefs, packageVerdict, resolveDesignSystemRef } from './design-system-refs.mjs';
 import { bundleFont, fontRefs, fontVerdict, resolveFontRef } from './font-refs.mjs';

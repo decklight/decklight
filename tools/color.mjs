@@ -105,10 +105,13 @@ export function colorsIn(value, { alpha = false } = {}) {
 
 /** Paint a foreground (optional alpha) over an opaque sRGB background. */
 export function compositeColor([r, g, b, alpha = 1], background) {
-  return [r, g, b].map((v, i) => v * alpha + background[i] * (1 - alpha));
+  return /** @type {[number, number, number]} */ ([r, g, b].map((v, i) => v * alpha + background[i] * (1 - alpha)));
 }
 
-/** WCAG relative luminance of an [r,g,b]. */
+/**
+ * WCAG relative luminance of an [r,g,b].
+ * @param {readonly [number, number, number]} rgb
+ */
 export function luminance([r, g, b]) {
   const lin = [r, g, b].map((v) => {
     v /= 255;
@@ -187,7 +190,10 @@ export function toOklab([r, g, b]) {
   ];
 }
 
-/** OKLab [L, a, b] → sRGB [r, g, b] (0–255), clamped into gamut the simple way. */
+/**
+ * OKLab [L, a, b] to sRGB [r, g, b] (0–255), clamped into gamut.
+ * @param {readonly number[]} lab
+ */
 export function fromOklab([L, a, b]) {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;

@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "maxNodeModuleJsDepth": 0
+  },
+  "include": [
+    "src/core/escape.js",
+    "src/core/charts.js",
+    "src/core/chartdata.js",
+    "src/core/connectors.js",
+    "src/core/pick.js",
+    "src/core/devmode.js",
+    "tools/color.mjs",
+    "tools/escape.mjs",
+    "tools/deck-html.mjs",
+    "tools/zip.mjs",
+    "cli/paste.mjs",
+    "cli/edit-address.mjs"
+  ]
+}

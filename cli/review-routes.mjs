@@ -29,7 +29,7 @@ import { appendFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { commitSubject, oneline, ensureReviewAttribute } from './git.mjs';
-import { reviewPathFor, parseReview, serializeRecord, newId, mergeById, slugUser } from './review-store.mjs';
+import { reviewPathFor, serializeRecord, newId, mergeById, slugUser } from './review-store.mjs';
 import { appendToReviewRef, reviewState, reviewRef } from './review-ref.mjs';
 
 /** The reviewer, as git knows them: "Name <email>", either half, or ''. */

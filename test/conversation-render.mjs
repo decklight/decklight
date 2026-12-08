@@ -206,7 +206,7 @@ for (const theme of ['porcelain', 'aurora']) {
   const r = run(deckFile('aurora'), '?print');
   const by = Object.fromEntries(r.printed.map((p) => [p.id, p]));
   check('print: a short one at its own size', by.short.scale === '1' && by.short.whole, JSON.stringify(by.short));
-  check('print: a long one shrunk to fit, whole', +by.long.scale < 1 && by.long.whole && by.side.whole && +by.side.scale < 1,
+  check('print: a long one shrunk to fit, whole', Number(by.long.scale) < 1 && by.long.whole && by.side.whole && Number(by.side.scale) < 1,
     `long ${by.long.scale}, side ${by.side.scale}`);
   check('print: every turn shown, inside its page, nothing clipped', r.printed.every((p) => p.turnsIn && p.shown && !p.overflow),
     r.printed.map((p) => `${p.id} in=${p.turnsIn} shown=${p.shown} overflow=${p.overflow}`).join(', '));

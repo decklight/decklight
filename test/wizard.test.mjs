@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, readFileSync, chmodSync, existsSync } from 'node:fs';
-import { rmTemp, tmp as scratch, stop } from './helpers.mjs';
+import { tmp as scratch, stop } from './helpers.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -543,7 +543,6 @@ const DECK = '<!doctype html><html><body><div class="decklight"><section><h2>A</
 async function startEditingTour(t, home) {
   const dir = tmp();
   writeFileSync(path.join(dir, 'deck.html'), DECK);
-  const child = execFileSync ? null : null;
   const { spawn } = await import('node:child_process');
   const proc = spawn(process.execPath, [EDIT, 'deck.html', '--port', '0', '--no-git'], {
     cwd: dir, env: { ...process.env, DECKLIGHT_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'],

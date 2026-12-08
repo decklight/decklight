@@ -19,10 +19,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   binOnPath,
-  createEngine, ENGINES, PIPER_DEFAULT_VOICE, piperModelDir,
+  createEngine, PIPER_DEFAULT_VOICE, piperModelDir,
   piperDownloadCmd, piperDownloadLine,
 } from './tts-engines.mjs';
 import { gcloudToken, validProjectId } from './gemini-tts.mjs';

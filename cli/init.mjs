@@ -42,7 +42,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 
 import {
-  PKG, PKG_ROOT, AGENTS_MARKER, agentsSection, claudeSkillMd, referenceDoc,
+  PKG, AGENTS_MARKER, agentsSection, claudeSkillMd, referenceDoc,
 } from './skill-content.mjs';
 import { THEMES_DIR, themeCss, runtimeCss, runtimeJs } from './pkg.mjs';
 import { configBlock, configBlockHtml, configVersion, hasRuntime } from './runtime-link.mjs';

@@ -45,6 +45,7 @@ import { outlineOf, outlineToward, flatten } from '../../tools/diagram-shapes.mj
 
 // ── matrices ─────────────────────────────────────────────────────────────────
 
+/** @type {Readonly<{a: number, b: number, c: number, d: number, e: number, f: number}>} */
 export const IDENTITY = Object.freeze({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
 
 /** `m · n`: `n` applied first, then `m`. */
@@ -395,6 +396,8 @@ export function nodeBox(node, space, svg = svgOf(node)) {
   return boxes.length === 1 ? boxes[0] : union(boxes);
 }
 
+/** @typedef {{x?: number, y?: number, getAttribute?: Element["getAttribute"]}} WireEnd */
+
 /** The route a wire asks for. */
 export const routeOf = (wire) => (ROUTES.includes(wire.getAttribute('data-route')) ? wire.getAttribute('data-route') : 'straight');
 
@@ -405,6 +408,8 @@ export const routeOf = (wire) => (ROUTES.includes(wire.getAttribute('data-route'
  * the point its geometry has there; `from` and `to` stand in for an end (a
  * node element, or a point `{ x, y }` in the wire's space: a drag), `route`
  * for its route and `tag` for the element it is to be.
+ * @param {Element} wire
+ * @param {{from?: WireEnd, to?: WireEnd, route?: string, tag?: string}} [options]
  */
 export function wireGeometry(wire, { from, to, route, tag } = {}) {
   const svg = svgOf(wire);

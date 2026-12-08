@@ -5,7 +5,11 @@ export const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 export const TEXT_ENTITIES = { ...XML_ENTITIES, nbsp: '\u00a0' };
 export const URL_ENTITIES = { ...XML_ENTITIES, colon: ':', semi: ';', tab: '\t', newline: '\n' };
 
-/** Decode once. Invalid Unicode is retained unless a URL inspection drops it. */
+/**
+ * Decode once. Invalid Unicode is retained unless a URL inspection drops it.
+ * @param {unknown} value
+ * @param {{named?: Record<string, string>, optionalNumericSemicolon?: boolean, invalid?: string, caseSensitive?: boolean}} [options]
+ */
 export function decodeHtmlEntities(value, {
   named = XML_ENTITIES, optionalNumericSemicolon = false, invalid, caseSensitive = false,
 } = {}) {

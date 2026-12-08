@@ -20,7 +20,7 @@ import {
   commentsMain, indexDeckFile, ago, groupComments, commitsSince, knowsCommit, slideTextOf,
 } from '../cli/comments.mjs';
 import { parseReview } from '../cli/review-store.mjs';
-import { fingerprint } from '../src/core/review.js';
+import '../src/core/review.js';
 
 const DECK_V1 = `<!doctype html><div class="decklight">
 <section><h1>Intro</h1><p>opening</p></section>
