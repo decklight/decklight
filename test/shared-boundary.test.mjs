@@ -36,7 +36,14 @@ function checkBoundary(dir) {
         const allowed = shared ? relative && folder === 'shared' : folder !== 'cli' && folder !== 'tools';
         if (!allowed) context.report({ node: source, message: dir + ' cannot import ' + specifier });
       };
+      const checkRoute = (node) => {
+        const value = node.value?.cooked ?? node.value;
+        if (typeof value === 'string' && value.includes('/deck/edit/')) {
+          context.report({ node, message: 'Use a named route from shared/edit-routes.mjs.' });
+        }
+      };
       return {
+        ...(!shared && { Literal: checkRoute, TemplateElement: checkRoute }),
         ImportDeclaration: check,
         ImportExpression: check,
         ExportNamedDeclaration: check,
@@ -64,4 +71,4 @@ function checkBoundary(dir) {
 }
 
 test('shared modules only import from shared and use no browser or Node globals', () => checkBoundary('shared'));
-test('browser code never imports the Node CLI or tools', () => checkBoundary('src'));
+test('browser code uses shared routes and never imports the Node CLI or tools', () => checkBoundary('src'));

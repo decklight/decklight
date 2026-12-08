@@ -25,6 +25,7 @@
 // cli/edit-slides.mjs gives (a dynamic one from inside editMain would wait on
 // edit.mjs's top-level `await`).
 
+import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { readFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { basename, dirname } from 'node:path';
@@ -600,24 +601,24 @@ export function registerLookRoutes(routes, {
     return json(200, { ok: true, name, commit: m.commit ?? null, changes: m.changes ?? null, counts, newer, behind, said: out.said });
   }
 
-  routes.set('POST /deck/edit/theme', themeRoute);
-  routes.set('POST /deck/edit/brand-themes', brandThemesRoute);
-  routes.set('GET /deck/edit/config', configGetRoute);
-  routes.set('POST /deck/edit/config', configPostRoute);
-  routes.set('GET /deck/edit/theme/browse', themeBrowseRoute);
-  routes.set('POST /deck/edit/theme/add', themeAddRoute);
-  routes.set('POST /deck/edit/theme/mark', themeMarkRoute);
-  routes.set('GET /deck/edit/design-system/browse', designSystemBrowseRoute);
-  routes.set('POST /deck/edit/design-system/mark', designSystemMarkRoute);
-  routes.set('POST /deck/edit/design-system/apply', designSystemApplyRoute);
-  routes.set('GET /deck/edit/font/browse', fontBrowseRoute);
-  routes.set('POST /deck/edit/font/mark', fontMarkRoute);
-  routes.set('POST /deck/edit/marketplace/add', marketplaceAddRoute);
-  routes.set('GET /deck/edit/marketplaces', marketplacesRoute);
-  routes.set('POST /deck/edit/marketplace/check', marketplaceCheckRoute);
-  routes.set('POST /deck/edit/marketplace/update', marketplaceUpdateRoute);
-  routes.set('GET /deck/edit/marketplace/auto-check', autoCheckGetRoute);
-  routes.set('POST /deck/edit/marketplace/auto-check', autoCheckPostRoute);
+  routes.set(routeKey(EDIT_ROUTES.postTheme), themeRoute);
+  routes.set(routeKey(EDIT_ROUTES.postBrandThemes), brandThemesRoute);
+  routes.set(routeKey(EDIT_ROUTES.getConfig), configGetRoute);
+  routes.set(routeKey(EDIT_ROUTES.postConfig), configPostRoute);
+  routes.set(routeKey(EDIT_ROUTES.getThemeBrowse), themeBrowseRoute);
+  routes.set(routeKey(EDIT_ROUTES.postThemeAdd), themeAddRoute);
+  routes.set(routeKey(EDIT_ROUTES.postThemeMark), themeMarkRoute);
+  routes.set(routeKey(EDIT_ROUTES.getDesignSystemBrowse), designSystemBrowseRoute);
+  routes.set(routeKey(EDIT_ROUTES.postDesignSystemMark), designSystemMarkRoute);
+  routes.set(routeKey(EDIT_ROUTES.postDesignSystemApply), designSystemApplyRoute);
+  routes.set(routeKey(EDIT_ROUTES.getFontBrowse), fontBrowseRoute);
+  routes.set(routeKey(EDIT_ROUTES.postFontMark), fontMarkRoute);
+  routes.set(routeKey(EDIT_ROUTES.postMarketplaceAdd), marketplaceAddRoute);
+  routes.set(routeKey(EDIT_ROUTES.getMarketplaces), marketplacesRoute);
+  routes.set(routeKey(EDIT_ROUTES.postMarketplaceCheck), marketplaceCheckRoute);
+  routes.set(routeKey(EDIT_ROUTES.postMarketplaceUpdate), marketplaceUpdateRoute);
+  routes.set(routeKey(EDIT_ROUTES.getMarketplaceAutoCheck), autoCheckGetRoute);
+  routes.set(routeKey(EDIT_ROUTES.postMarketplaceAutoCheck), autoCheckPostRoute);
   return routes;
 }
 

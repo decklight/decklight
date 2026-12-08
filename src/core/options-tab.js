@@ -19,6 +19,7 @@
  * block can take.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { uploadAsset } from './asset-upload.js';
 import { isImeKey } from './overlay.js';
 import { boundedFetch } from './devmode.js';
@@ -161,7 +162,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
     async function load() {
       try {
         if (!path) throw new Error('the block is not where the file has it');
-        const res = await boundedFetch(`${em().base()}/deck/edit/element/source?slide=${slide}&index=${index}`);
+        const res = await boundedFetch(`${em().base()}${EDIT_ROUTES.getElementSource.path}?slide=${slide}&index=${index}`);
         const j = await res.json().catch(() => ({}));
         if (!res.ok || typeof j.html !== 'string') throw new Error(j.error || String(res.status));
         const tpl = document.createElement('template');
@@ -240,7 +241,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
       status();
       const was = copy(saved);
       const next = copy(state);
-      const p = queue.then(() => commit.send('/deck/edit/element/options', { slide, index, path, tag: 'pre', set }))
+      const p = queue.then(() => commit.send(EDIT_ROUTES.postElementOptions, { slide, index, path, tag: 'pre', set }))
         .then(() => {
           if (Object.hasOwn(set, 'language')) { saved.language = next.language; saved.raw = next.language; }
           if (Object.hasOwn(set, 'data-lines-numbers')) saved.numbers = next.numbers;
@@ -478,7 +479,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
     async function load() {
       try {
         if (!path) throw new Error('the video is not where the file has it');
-        const res = await boundedFetch(`${em().base()}/deck/edit/element/source?slide=${slide}&index=${index}`);
+        const res = await boundedFetch(`${em().base()}${EDIT_ROUTES.getElementSource.path}?slide=${slide}&index=${index}`);
         const j = await res.json().catch(() => ({}));
         if (!res.ok || typeof j.html !== 'string') throw new Error(j.error || String(res.status));
         const tpl = document.createElement('template');
@@ -513,7 +514,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
       saving++;
       const was = { ...saved };
       const next = { ...state };
-      const p = queue.then(() => commit.send('/deck/edit/element/options', { slide, index, path, tag: 'video', set }))
+      const p = queue.then(() => commit.send(EDIT_ROUTES.postElementOptions, { slide, index, path, tag: 'video', set }))
         .then(() => { saved = { ...saved, ...Object.fromEntries(Object.keys(set).map((k) => [k, next[k]])) }; },
           (e) => { state = { ...was }; show(); toast(commit.notSaved('the video’s settings', e), 6000); paint(); })
         .finally(() => { saving--; });
@@ -597,7 +598,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
         const v = input.value.trim();
         if (v === was) return;
         try {
-          await commit.post('/deck/edit/element/options', { slide, index, path, tag: 'iframe', set: { [key]: v } });
+          await commit.post(EDIT_ROUTES.postElementOptions, { slide, index, path, tag: 'iframe', set: { [key]: v } });
           frame.setAttribute(key, v);
           was = v;
         } catch (e) { toast(commit.notSaved(`the web page’s ${label.toLowerCase()}`, e), 6000); input.value = was; }
@@ -646,7 +647,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
     const write = async (set, undo) => {
       try {
         if (!path) throw new Error('the figure is not where the file has it');
-        await commit.post('/deck/edit/element/options', { slide, index, path, tag: 'p', set });
+        await commit.post(EDIT_ROUTES.postElementOptions, { slide, index, path, tag: 'p', set });
         for (const [k, v] of Object.entries(set)) { if (v === null) value.removeAttribute(k); else value.setAttribute(k, v === true ? '' : String(v)); }
         if (value.hasAttribute('data-count')) play();
       } catch (e) { toast(commit.notSaved('the figure’s count', e), 6000); undo(); }
@@ -718,8 +719,8 @@ export function createOptionsTab({ instance, editmode, toast }) {
       try {
         if (!path) throw new Error('the terminal is not where the file has it');
         const [src, list] = await Promise.all([
-          boundedFetch(`${em().base()}/deck/edit/element/source?slide=${slide}&index=${index}`).then((r) => r.json().then((j) => (r.ok ? j : Promise.reject(new Error(j.error || r.status))))),
-          boundedFetch(`${em().base()}/deck/edit/casts`).then((r) => r.json()).catch(() => ({ casts: [] })),
+          boundedFetch(`${em().base()}${EDIT_ROUTES.getElementSource.path}?slide=${slide}&index=${index}`).then((r) => r.json().then((j) => (r.ok ? j : Promise.reject(new Error(j.error || r.status))))),
+          boundedFetch(`${em().base()}${EDIT_ROUTES.getCasts.path}`).then((r) => r.json()).catch(() => ({ casts: [] })),
         ]);
         const tpl = document.createElement('template');
         tpl.innerHTML = src.html;
@@ -740,7 +741,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
       busy = true;
       paint();
       try {
-        await commit.post('/deck/edit/element/options', { slide, index, path, tag: 'div', set });
+        await commit.post(EDIT_ROUTES.postElementOptions, { slide, index, path, tag: 'div', set });
         saved = { ...state };
         letGo();
         commit.reload('the terminal’s settings saved — the deck reloads to set it up again', { slide });

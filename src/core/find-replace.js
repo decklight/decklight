@@ -15,6 +15,7 @@
  * how many the slides show that it cannot reach.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { isImeKey } from './overlay.js';
 import { createDock } from './dock.js';
 import { createEditCommit } from './edit-commit.js';
@@ -73,7 +74,7 @@ export function createFindReplace({ root, overlays, toast, instance, editmode })
     const o = state.opts;
     const q = new URLSearchParams({ q: find, ...(o.notes ? { notes: '1' } : {}), ...(o.code ? { code: '1' } : {}), ...(o.caseSensitive ? { case: '1' } : {}), ...(o.wholeWord ? { word: '1' } : {}) });
     try {
-      const res = await boundedFetch((em()?.base?.() ?? '') + '/deck/edit/find?' + q);
+      const res = await boundedFetch((em()?.base?.() ?? '') + `${EDIT_ROUTES.getFind.path}?` + q);
       const j = await res.json().catch(() => ({}));
       if (n !== asked || !el) return;
       if (!res.ok || j.ok === false) throw new Error(j.error || String(res.status));
@@ -92,7 +93,7 @@ export function createFindReplace({ root, overlays, toast, instance, editmode })
     state.busy = true;
     paint();
     try {
-      const j = await commit.post('/deck/edit/replace', {
+      const j = await commit.post(EDIT_ROUTES.postReplace, {
         find: state.find, replace: state.replace, opts: state.opts, expect: state.count, ...(only ? { only } : {}),
       }, { quiet: false });
       toast(`replaced ${plural(j.count, 'match')}: one undo takes ${j.count === 1 ? 'it' : 'them all'} back`, 3200);

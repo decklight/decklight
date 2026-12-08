@@ -27,6 +27,7 @@
 // The routes take their bindings explicitly, like cli/edit-slides.mjs, so a
 // test drives them with a temp deck and no socket.
 
+import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { fence } from '../shared/agent-fence.mjs';
 import { deckOutline, slideNames } from './commit-message.mjs';
 import { SLIDES_TAIL, slideNamesPhrase } from '../tools/deck-html.mjs';
@@ -352,11 +353,11 @@ export function registerFixReviewRoutes(routes, {
     return json(200, { ok: true, agent: r.agent, adjusting: c.adjusting });
   }
 
-  routes.set('GET /deck/edit/candidate', candidateRoute);
-  routes.set('GET /deck/edit/candidate/at', candidateAtRoute);
-  routes.set('POST /deck/edit/candidate/apply', applyRoute);
-  routes.set('POST /deck/edit/candidate/discard', discardRoute);
-  routes.set('POST /deck/edit/candidate/adjust', adjustRoute);
+  routes.set(routeKey(EDIT_ROUTES.getCandidate), candidateRoute);
+  routes.set(routeKey(EDIT_ROUTES.getCandidateAt), candidateAtRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCandidateApply), applyRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCandidateDiscard), discardRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCandidateAdjust), adjustRoute);
   return { hold, held: () => candidate, adjusted };
 }
 

@@ -36,6 +36,7 @@
  * itself, at once, and every other page of the deck is told and reloads.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { pathFrom } from './colorpicker.js';
 import { imageFiles } from './authoring.js';
 import { createEditCommit } from './edit-commit.js';
@@ -201,7 +202,7 @@ export function createPictures({
     const at = addressOf(pic);
     if (!at) { undo(); toast('that picture is the engine’s, not the file’s: nothing to change', 2600); return null; }
     try {
-      const j = await post('/deck/edit/element/picture', { slide: at.slide, index: at.index, path: at.path, tag: at.tag, ...fields });
+      const j = await post(EDIT_ROUTES.postElementPicture, { slide: at.slide, index: at.index, path: at.path, tag: at.tag, ...fields });
       announce(at.slide, pic);
       inspector()?.refresh?.();
       debugLog('edit', `${said} · slide ${at.slide} #${at.index}${at.path.length ? ` › ${at.path.join('.')}` : ''}`);
@@ -252,7 +253,7 @@ export function createPictures({
     if (!file) return;
     try {
       const src = await upload(file);
-      await post('/deck/edit/slide/background', { slide, src });
+      await post(EDIT_ROUTES.postSlideBackground, { slide, src });
       const sec = sectionAt(slide);
       sec?.setAttribute('data-background-image', src);
       if (sec) refreshBackground(sec);
@@ -264,7 +265,7 @@ export function createPictures({
   async function removeBackground(slide = instance.state.slide) {
     if (!editmode.available?.()) { toast(say('removing a background'), 3200); return; }
     try {
-      await post('/deck/edit/slide/background', { slide, src: null });
+      await post(EDIT_ROUTES.postSlideBackground, { slide, src: null });
       const sec = sectionAt(slide);
       if (!sec) return;
       sec.removeAttribute('data-background-image');
@@ -280,7 +281,7 @@ export function createPictures({
     const at = addressOf(pic);
     if (!at) { toast('that picture is the engine’s, not the file’s', 2600); return; }
     try {
-      const j = await post('/deck/edit/slide/background', { slide: at.slide, take: { index: at.index, path: at.path, tag: at.tag } });
+      const j = await post(EDIT_ROUTES.postSlideBackground, { slide: at.slide, take: { index: at.index, path: at.path, tag: at.tag } });
       editbar.deselect?.();
       // what the file lost, the page loses: the picture, or the figure it emptied
       (Array.isArray(j.removed) && j.removed.length < at.path.length ? pic.parentElement : pic).remove();
@@ -313,7 +314,7 @@ export function createPictures({
     put(props);
     announce(at.slide, pic);
     try {
-      await post('/deck/edit/element/style', { slide: at.slide, index: at.index, edits: Object.entries(props).map(([prop, value]) => ({ path: at.path, tag: 'img', prop, value })) });
+      await post(EDIT_ROUTES.postElementStyle, { slide: at.slide, index: at.index, edits: Object.entries(props).map(([prop, value]) => ({ path: at.path, tag: 'img', prop, value })) });
       toast(`picture ${said}`, 1600);
       inspector()?.refresh?.();
       return true;
@@ -360,7 +361,7 @@ export function createPictures({
         if (!words) { unwrap(); return; }
         el.textContent = words;   // what the file gets: one line of words
         try {
-          await post('/deck/edit/element/picture', { slide: at.slide, index: at.index, path: at.path, tag: at.tag, caption: words });
+          await post(EDIT_ROUTES.postElementPicture, { slide: at.slide, index: at.index, path: at.path, tag: at.tag, caption: words });
           announce(at.slide, fig);
           debugLog('edit', `caption added · slide ${at.slide} #${at.index}`);
         } catch (e) {

@@ -19,6 +19,7 @@
 // in, words being edited (authoring.js cleans that paste itself), a locked
 // deck, an embedded or printed one.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { imageFiles } from './authoring.js';
 import { innerPath } from './editbar.js';
 import { pastedWords } from './list-edit.js';
@@ -163,7 +164,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
       try {
         const parts = await Promise.all(shapes.map(async (x) => {
           const q = new URLSearchParams({ slide: String(x.slide), index: String(x.index), path: (innerPath(x) ?? []).join('.'), tag: x.node.tagName.toLowerCase() });
-          const res = await deckFetch(`${editmode.base?.() ?? ''}/deck/edit/element/source?${q}`);
+          const res = await deckFetch(`${editmode.base?.() ?? ''}${EDIT_ROUTES.getElementSource.path}?${q}`);
           const j = await res.json().catch(() => ({}));
           if (!res.ok || typeof j.html !== 'string') throw new Error('no source');
           return j.html;
@@ -179,7 +180,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
       held = mine;
       try {
         const parts = await Promise.all(many.map(async (x) => {
-          const res = await deckFetch(`${editmode.base?.() ?? ''}/deck/edit/element/source?slide=${x.slide}&index=${x.index}`);
+          const res = await deckFetch(`${editmode.base?.() ?? ''}${EDIT_ROUTES.getElementSource.path}?slide=${x.slide}&index=${x.index}`);
           const j = await res.json().catch(() => ({}));
           if (!res.ok || typeof j.html !== 'string') throw new Error('no source');
           return j.html;
@@ -194,7 +195,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
     held = mine;
     try {
       const q = new URLSearchParams({ slide: String(t.slide), index: String(t.index), ...(path?.length ? { path: path.join('.'), tag } : {}) });
-      const res = await deckFetch(`${editmode.base?.() ?? ''}/deck/edit/element/source?${q}`);
+      const res = await deckFetch(`${editmode.base?.() ?? ''}${EDIT_ROUTES.getElementSource.path}?${q}`);
       const j = await res.json().catch(() => ({}));
       if (held === mine && res.ok && typeof j.html === 'string') mine.html = j.html;
     } catch { /* the copy says it is not ready */ }
@@ -211,7 +212,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
     const mine = { slide: n, html: null };
     slideHeld = mine;
     try {
-      const res = await deckFetch(`${editmode.base?.() ?? ''}/deck/edit/slide/source?slide=${n}`);
+      const res = await deckFetch(`${editmode.base?.() ?? ''}${EDIT_ROUTES.getSlideSource.path}?slide=${n}`);
       const j = await res.json().catch(() => ({}));
       if (slideHeld === mine && res.ok && typeof j.html === 'string') mine.html = j.html;
     } catch { /* the copy says it is not ready */ }

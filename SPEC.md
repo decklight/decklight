@@ -810,6 +810,8 @@ with the same filename, it compares path fingerprints, including the server's
 launch and real paths. A different file is told to start its own server. To
 edit the matching file, open the URL printed by its server.
 
+The browser and server use the named routes in `shared/edit-routes.mjs`. The server checks the request fields before the handler runs. Editor requests have a deadline, with longer limits for uploads and jobs such as export. The event stream stays open for live updates.
+
 Undo records changes made outside the editor by name. Nearby outside changes
 join into one undo step when they do not move recordings. Editor undo and redo
 check that the file is still the expected revision. The history retains up

@@ -18,6 +18,7 @@
 // On a translation it lists the slides nobody has read, shows the slide's
 // source beside its translation, and R marks the slide read.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { escapeHtml } from '../../shared/escape.mjs';
 import { mountOverlay, closeOnBackdrop } from './overlay.js';
 import { deckFetch } from './session.js';
@@ -105,7 +106,7 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
   /** Follow the server's `translate` events: a run's lines, its end, a source edit that put a language behind. */
   function listen() {
     if (es || base() === null) return;
-    try { es = sharedEventSource(`${base()}/deck/events`); } catch { return; }
+    try { es = sharedEventSource(`${base()}${EDIT_ROUTES.getEvents.path}`); } catch { return; }
     es.addEventListener('translate', (ev) => {
       let d; try { d = JSON.parse(ev.data); } catch { return; }
       if (d.state === 'start') { running = { langs: d.langs }; lines = []; }
@@ -135,14 +136,14 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
 
   async function refresh() {
     if (base() === null) return;
-    try { cached = await call('GET', '/deck/edit/translations'); list = cached; listError = null; if (cached.running) running = running ?? cached.running; }
+    try { cached = await call('GET', EDIT_ROUTES.getTranslations.path); list = cached; listError = null; if (cached.running) running = running ?? cached.running; }
     catch (e) { listError = String(e.message ?? e); }
     if (el && list?.isTranslation) loadSlide();
     render();
   }
 
   async function loadSlide() {
-    try { slideUnits = (await call('GET', `/deck/edit/translation/slide?slide=${state().slide}`)).units; }
+    try { slideUnits = (await call('GET', `${EDIT_ROUTES.getTranslationSlide.path}?slide=${state().slide}`)).units; }
     catch { slideUnits = null; }
     markSlide();
     render();
@@ -276,7 +277,7 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
     const c = confirm;
     confirm = null;
     try {
-      await call('POST', '/deck/edit/translate', { to: c.langs, slides: c.slides, agent: c.agent });
+      await call('POST', EDIT_ROUTES.postTranslate.path, { to: c.langs, slides: c.slides, agent: c.agent });
       running = { langs: c.langs }; lines = [];
     } catch (e) { toast(String(e.message ?? e), 6000); }
     render();
@@ -291,7 +292,7 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
 
   async function markRead() {
     if (!list?.isTranslation) return;
-    try { const j = await call('POST', '/deck/edit/translation/reviewed', { slide: state().slide }); toast(j.marked ? `${plural(j.marked, 'piece')} on this slide marked read` : 'this slide was already read', 3000); }
+    try { const j = await call('POST', EDIT_ROUTES.postTranslationReviewed.path, { slide: state().slide }); toast(j.marked ? `${plural(j.marked, 'piece')} on this slide marked read` : 'this slide was already read', 3000); }
     catch (e) { toast(String(e.message ?? e), 5000); }
     refresh();
   }
@@ -328,7 +329,7 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
       return true;
     }
     if (e.key === 'Escape') {
-      if (running) { call('POST', '/deck/edit/translate/stop').then(() => toast('stopping after the slides in flight', 3000)).catch(() => {}); return true; }
+      if (running) { call('POST', EDIT_ROUTES.postTranslateStop.path).then(() => toast('stopping after the slides in flight', 3000)).catch(() => {}); return true; }
       close(); return true;
     }
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;

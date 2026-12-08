@@ -13,6 +13,7 @@
 // (its strokes are prepared, its heads and masks added), so a change that
 // gives or takes one is written the old way, and the page reloads.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { createEditCommit } from './edit-commit.js';
 import { authoredTop, authoredIndex } from './design-system.js';
 import { pathFrom } from './colorpicker.js';
@@ -92,7 +93,7 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
       // the page the write reloads selects it again, which steps the slide to it
       reselectAfterReload({ slide: at.slide, index: at.index, path: at.path });
       try {
-        const j = await commit.post('/deck/edit/element/build', body, { quiet: false });
+        const j = await commit.post(EDIT_ROUTES.postElementBuild, body, { quiet: false });
         if (j.changed === false) forgetReselect();
         toast(`${said} — reloading`, 1600);
         return true;
@@ -113,7 +114,7 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
     };
     paint(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, FIELDS[k].on(v)])), key);
     try {
-      await commit.post('/deck/edit/element/build', body);
+      await commit.post(EDIT_ROUTES.postElementBuild, body);
       toast(said, 1400);
       return true;
     } catch (e) {
@@ -146,7 +147,7 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
       })),
     };
     try {
-      const j = await commit.post('/deck/edit/slide/builds', body);
+      const j = await commit.post(EDIT_ROUTES.postSlideBuilds, body);
       (j.orders ?? []).forEach((o, i) => {
         const node = flat[i]?.node;
         if (!node) return;
@@ -209,7 +210,7 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
     const at = addressOf(inst(), node);
     if (!at || !at.path.length) { toast('that node is the engine’s, not the file’s', 2600); return false; }
     try {
-      const j = await commit.post('/deck/edit/element/remove', { slide: at.slide, index: at.index, path: at.path, tag: at.tag });
+      const j = await commit.post(EDIT_ROUTES.postElementRemove, { slide: at.slide, index: at.index, path: at.path, tag: at.tag });
       if (j.changed === false) { toast('nothing to remove', 1600); return false; }
     } catch (e) { toast(commit.notSaved('the step', e), 6000); return false; }
     dropToken(node);

@@ -20,6 +20,7 @@
  * is also how Esc can give back the very nodes that were there.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { isImeKey } from './overlay.js';
 import {
   listDoc, listShape, listHtml, itemFacts, splitItem, mergeItem, removeItem, indentItem, outdentItem, moveItem,
@@ -141,7 +142,7 @@ export function createListSessions(ctx) {
   // table is found in it by path (list-edit.js) and only it is rewritten, so
   // every byte around it, a bare `data-build` included, stays as written.
   async function source(slide, index, path, tag) {
-    const res = await ctx.fetch(`${ctx.base()}/deck/edit/element/source?slide=${slide}&index=${index}`);
+    const res = await ctx.fetch(`${ctx.base()}${EDIT_ROUTES.getElementSource.path}?slide=${slide}&index=${index}`);
     const j = await res.json().catch(() => ({}));
     if (!res.ok || typeof j.html !== 'string') throw new Error(j.error || 'no source for this element');
     const at = elementAt(j.html, path, tag);
@@ -413,7 +414,7 @@ export function createListSessions(ctx) {
     try {
       const at = await source(cur.slide, cur.index, s.listPath, s.root.tagName.toLowerCase());
       if (at.html !== s.src) throw new Error('the list changed in the file while it was edited here (Esc puts it back, then edit it again)');
-      await ctx.post('/deck/edit/element/content', { slide: cur.slide, index: cur.index, html: at.replace(listHtml(s.doc)) });
+      await ctx.post(EDIT_ROUTES.postElementContent, { slide: cur.slide, index: cur.index, html: at.replace(listHtml(s.doc)) });
       ctx.unstrand(s.root);
       ctx.announce(cur.slide, s.root);
       afterWrite(cur.slide, cur.el, s.before, 'saved');
@@ -502,7 +503,7 @@ export function createListSessions(ctx) {
       const shape = rows.filter((r) => !s.added.includes(r)).map((r) => liveCellsOf(r).length);
       if (JSON.stringify(tableShape(at.html)) !== JSON.stringify(shape)) throw new Error('the table in the file is not the one on the slide: reload, then edit it again');
       const html = tableEdit(at.html, { append: s.added.length, cells });
-      await ctx.post('/deck/edit/element/content', { slide: cur.slide, index: cur.index, html: at.replace(html) });
+      await ctx.post(EDIT_ROUTES.postElementContent, { slide: cur.slide, index: cur.index, html: at.replace(html) });
       ctx.unstrand(s.table);
       // a row Tab added is shown as the file now has it, its cells' tags and attributes and all
       const at0 = [rows.indexOf(cur.el.parentElement), liveCellsOf(cur.el.parentElement).indexOf(cur.el)];
@@ -544,7 +545,7 @@ export function createListSessions(ctx) {
           throw new Error('the table in the file is not the one on the slide: reload, then try again');
         }
         const html = tableOp(at.html, op, row, col, opts);
-        await ctx.post('/deck/edit/element/content', { slide: where.slide, index, html: at.replace(html) });
+        await ctx.post(EDIT_ROUTES.postElementContent, { slide: where.slide, index, html: at.replace(html) });
         showTable(table, html);
         ctx.announce(where.slide, table);
         // a new row in a table that builds is shown, not left waiting for its click

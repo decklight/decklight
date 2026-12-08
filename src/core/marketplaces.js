@@ -24,6 +24,7 @@
 // list marketplace units are told to ask again (`onChanged`), so a new
 // catalog's design systems, themes and fonts are there without a reload.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { escapeHtml } from '../../shared/escape.mjs';
 import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { deckFetch } from './session.js';
@@ -204,7 +205,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
     const behind = list.filter((m) => isBehind(m, checks.get(m.name))).length;
     // asked once per machine, while it is off: the server remembers it was
     const ask = autoCheck.ask && !autoCheck.on;
-    if (ask && !asked) { asked = true; call('POST', '/deck/edit/marketplace/auto-check', { asked: true }).catch(() => {}); }
+    if (ask && !asked) { asked = true; call('POST', EDIT_ROUTES.postMarketplaceAutoCheck.path, { asked: true }).catch(() => {}); }
     html += '<div class="mk-foot">'
       + `<div class="rec-line mk-summary${checkedAt && behind ? ' mk-summary-behind' : ''}">${busy?.check ? 'asking each source where it is now…'
         : checkedAt ? `checked ${ago(checkedAt)}: ${behind ? `${behind} of ${list.length} out of date` : 'all up to date'}`
@@ -313,7 +314,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
 
   async function load() {
     try {
-      const j = await call('GET', '/deck/edit/marketplaces');
+      const j = await call('GET', EDIT_ROUTES.getMarketplaces.path);
       list = j.marketplaces ?? [];
       listError = null;
       autoCheck = j.autoCheck ?? autoCheck;
@@ -336,7 +337,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
     busy = { check: true };
     render();
     try {
-      const j = await call('POST', '/deck/edit/marketplace/check', {});
+      const j = await call('POST', EDIT_ROUTES.postMarketplaceCheck.path, {});
       for (const r of j.marketplaces ?? []) checks.set(r.name, r);
       checkedAt = new Date().toISOString();
       const behind = (j.marketplaces ?? []).filter((r) => r.state === 'behind' || r.state === 'unfetched').map((r) => r.name);
@@ -353,7 +354,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
     busy = { ...busy, name: m.name };
     render();
     try {
-      const j = await call('POST', '/deck/edit/marketplace/update', { name: m.name });
+      const j = await call('POST', EDIT_ROUTES.postMarketplaceUpdate.path, { name: m.name });
       debugLog('marketplace', `updated ${m.name}${j.commit ? ` to ${j.commit.slice(0, 7)}` : ''}`);
       checks.set(m.name, { name: m.name, state: 'current', commit: j.commit, local: m.local });
       behindAfter.set(m.name, j.behind ?? []);
@@ -394,7 +395,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
   async function toggleAutoCheck() {
     if (busy || !list) return;
     try {
-      const j = await call('POST', '/deck/edit/marketplace/auto-check', { on: !autoCheck.on });
+      const j = await call('POST', EDIT_ROUTES.postMarketplaceAutoCheck.path, { on: !autoCheck.on });
       autoCheck = { on: j.on, ask: false };
       debugLog('marketplace', `auto-check ${j.on ? 'on' : 'off'}`);
       toast(j.on ? 'checks the marketplaces for updates when decklight starts — at most twice a day, and only offers'
@@ -435,7 +436,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
     if (asked.ref === '') { addError = '--branch takes a branch or tag name'; return render(); }
     busy = { add: true };
     try {
-      plan = (await call('POST', '/deck/edit/marketplace/add', asked)).plan;
+      plan = (await call('POST', EDIT_ROUTES.postMarketplaceAdd.path, asked)).plan;
       addError = null;
       step = 'confirm';
     } catch (e) {
@@ -451,7 +452,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
     step = 'working';
     render();
     try {
-      const j = await call('POST', '/deck/edit/marketplace/add', { spec: plan.spec, ref: plan.ref ?? null, confirm: true });
+      const j = await call('POST', EDIT_ROUTES.postMarketplaceAdd.path, { spec: plan.spec, ref: plan.ref ?? null, confirm: true });
       debugLog('marketplace', `${j.refreshed ? 'refreshed' : 'registered'} ${j.name} from ${j.spec}`);
       const offers = offeredPhrase(j.counts);
       toast(`${j.refreshed ? 'refreshed' : 'registered'} ${j.name ?? j.spec}${offers ? ` — ${offers}` : ' — it offers no design system, theme or font'}`, 6000);

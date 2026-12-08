@@ -4,6 +4,7 @@
 // Engine — init, navigation, transitions, overview/blackout/help, hash,
 // scaling, print. SPEC BUILD_SEMANTICS, SLIDE_TRANSITIONS, PRESENTING, JS_API.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { scanSlide, applyBuildState, stepLabels, registerProvider, refitStroke } from './builds.js';
 import { configureTravel, finishTravel, tick as travelTick, travelling, tokenOf } from './travel.js';
 import { routeWire, routeConnectors } from './connectors.js';
@@ -1189,7 +1190,7 @@ export function init(userConfig = {}) {
     const sec = instance._sections?.[slide - 1];
     if (!sec) return;
     try {
-      const r = await deckFetch(editmode.base() + '/deck/edit/slide/hidden', {
+      const r = await deckFetch(editmode.base() + EDIT_ROUTES.postSlideHidden.path, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slide, hidden }),
       });
       if (!r.ok) throw new Error(String(r.status));
@@ -2036,7 +2037,7 @@ export function init(userConfig = {}) {
     relayout: relayoutSlide,
     // in place: this page already shows the pick, and the write is quiet —
     // every other page is sent the pick instead of a reload
-    post: (body) => deckFetch(editmode.base() + '/deck/edit/slide/layout', {
+    post: (body) => deckFetch(editmode.base() + EDIT_ROUTES.postSlideLayout.path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ ...body, quiet: true, from: editmode.pageId() }),
@@ -3957,14 +3958,14 @@ export function init(userConfig = {}) {
     if (!editmode.available() || printMode || params.has('embedded') || params.has('capture')) return;
     let offers = [];
     try {
-      const j = await (await deckFetch(`${editmode.base()}/deck/edit/marketplace/auto-check`)).json();
+      const j = await (await deckFetch(`${editmode.base()}${EDIT_ROUTES.getMarketplaceAutoCheck.path}`)).json();
       offers = j?.ok ? j.offers ?? [] : [];
     } catch { return; }
     const key = `decklight-marketplace-offer:${offers.map((o) => `${o.name}@${o.remote}`).join(',')}`;
     try { if (!offers.length || sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { if (!offers.length) return; }
     for (const o of offers) debugLog('marketplace', `offered: ${o.text}`);
     offerToast?.close();
-    const dismiss = () => Promise.all(offers.map((o) => deckFetch(`${editmode.base()}/deck/edit/marketplace/auto-check`, {
+    const dismiss = () => Promise.all(offers.map((o) => deckFetch(`${editmode.base()}${EDIT_ROUTES.postMarketplaceAutoCheck.path}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dismiss: o.name, remote: o.remote }),
     }).catch(() => {})));
     offerToast = actionToast(autoCheckToastText(offers), [
@@ -4000,7 +4001,7 @@ export function init(userConfig = {}) {
   async function openVideoExport(was = {}) {
     const [who, naming] = await Promise.all([
       narration.exportNarrator(),
-      deckFetch(editmode.base() + '/deck/edit/export/video-name')
+      deckFetch(editmode.base() + EDIT_ROUTES.getExportVideoName.path)
         .then((r) => r.ok ? r.json() : null).catch(() => null),
     ]);
     const prefs = { ...videoPrefs(), ...(was.values ?? {}) };
@@ -4153,7 +4154,7 @@ export function init(userConfig = {}) {
       },
       plan: async (idx, ref) => {
         const q = new URLSearchParams({ slide: String(idx), template: ref });
-        const r = await boundedFetch(`${editmode.base()}/deck/edit/slide/template/preview?${q}`);
+        const r = await boundedFetch(`${editmode.base()}${EDIT_ROUTES.getSlideTemplatePreview.path}?${q}`);
         const j = await r.json().catch(() => ({}));
         if (!r.ok || !j.ok) throw new Error(j.error || `the edit server answered ${r.status}`);
         return j;
@@ -4163,7 +4164,7 @@ export function init(userConfig = {}) {
       show: showVariant,
       pick: (name, idx) => { layout.pick(name, idx); editbar.refresh(); },
       // a template is laid out at load, so this write reloads every page (not quiet)
-      sendTemplate: (body) => layoutCommit.post('/deck/edit/slide/template', body, { quiet: false }),
+      sendTemplate: (body) => layoutCommit.post(EDIT_ROUTES.postSlideTemplate, body, { quiet: false }),
       slideSize: () => ({ width: config.width, height: config.height }),
     },
   });

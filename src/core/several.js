@@ -11,6 +11,7 @@
 // or one with something live on it (a video, a terminal), cannot follow in
 // place: its write reloads the page, as a one-element move does there.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { createEditCommit } from './edit-commit.js';
 import { authoredIndex } from './design-system.js';
 import { contentOf } from './element-move.js';
@@ -53,7 +54,7 @@ export function createSeveral({ instance, editmode, editbar, toast, styleClip = 
     if (!canWrite()) return false;
     const inPlace = followsInPlace(b.sec);
     try {
-      await commit.post('/deck/edit/element/remove', { slide: b.slide, items: b.items }, { quiet: inPlace });
+      await commit.post(EDIT_ROUTES.postElementRemove, { slide: b.slide, items: b.items }, { quiet: inPlace });
     } catch (e) { toast(commit.notSaved(`${b.els.length} elements`, e), 6000); return false; }
     if (!inPlace) { commit.reload(`${b.els.length} elements removed`, { slide: b.slide }); return true; }
     for (const el of b.els) el.remove();
@@ -71,7 +72,7 @@ export function createSeveral({ instance, editmode, editbar, toast, styleClip = 
     const inPlace = followsInPlace(b.sec);
     let j;
     try {
-      j = await commit.post('/deck/edit/element/duplicate', { slide: b.slide, items: b.items }, { quiet: inPlace });
+      j = await commit.post(EDIT_ROUTES.postElementDuplicate, { slide: b.slide, items: b.items }, { quiet: inPlace });
     } catch (e) { toast(commit.notSaved('the copies', e), 6000); return false; }
     if (!inPlace || !Array.isArray(j.copies) || j.copies.length !== b.els.length) { commit.reload(`${b.els.length} elements duplicated`, { slide: b.slide }); return true; }
     const copies = b.els.map((el, k) => {
@@ -94,7 +95,7 @@ export function createSeveral({ instance, editmode, editbar, toast, styleClip = 
     if (!canWrite()) return false;
     const inPlace = followsInPlace(b.sec);
     try {
-      await commit.post('/deck/edit/element/move', { slide: b.slide, items: b.items, dir }, { quiet: inPlace });
+      await commit.post(EDIT_ROUTES.postElementMove, { slide: b.slide, items: b.items, dir }, { quiet: inPlace });
     } catch (e) { toast(`could not move them: ${commit.why(e)}`, 4000); return false; }
     if (!inPlace) { commit.reload(`${b.els.length} elements moved`, { slide: b.slide }); return true; }
     // the same steps on the page: each past its neighbour, nearest the end it goes to first
@@ -126,7 +127,7 @@ export function createSeveral({ instance, editmode, editbar, toast, styleClip = 
     const before = each.map(({ el, edits: eds }) => eds.map((ed) => [el, ed.prop, el.style.getPropertyValue(ed.prop), el.style.getPropertyPriority(ed.prop)]));
     for (const { el, edits: eds } of each) for (const ed of eds) { if (ed.value === null) el.style.removeProperty(ed.prop); else el.style.setProperty(ed.prop, ed.value); }
     try {
-      await commit.post('/deck/edit/element/style', {
+      await commit.post(EDIT_ROUTES.postElementStyle, {
         slide: b.slide,
         items: each.map(({ el, edits: eds }) => ({ index: authoredIndex(b.sec, el), edits: eds.map((ed) => ({ path: [], tag: el.tagName.toLowerCase(), prop: ed.prop, value: ed.value })) })),
       });

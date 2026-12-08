@@ -147,7 +147,7 @@ test('a resolve is taken back by a reopen — a line of its own, and the file st
   assert.equal(reply.status, 400, 'a reply is refused, not stored');
   const other = await post(base, { op: 'nudge', re: id });
   assert.equal(other.status, 400);
-  assert.match((await other.json()).error, /a comment, a resolve, a reopen, a delete or a move/);
+  assert.match((await other.json()).error, /op must be anchor, resolve, reopen, delete/);
   assert.equal(lines().length, 4, 'a refused op writes nothing');
 });
 

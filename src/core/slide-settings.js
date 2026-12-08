@@ -19,6 +19,7 @@
  * `cli/`.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { isImeKey } from './overlay.js';
 import { createEditCommit } from './edit-commit.js';
 
@@ -274,7 +275,7 @@ export function createSlideSettings({ instance, editmode, toast, setHidden, pict
     const sec = sectionAt(slide);
     try {
       // a chapter: the file gets it, and the reload every page then makes shows it
-      await commit.post('/deck/edit/slide/attr', { slide, set }, { quiet: !reload });
+      await commit.post(EDIT_ROUTES.postSlideAttr, { slide, set }, { quiet: !reload });
       return true;
     } catch (e) {
       if (sec && !reload) show(sec, before);
@@ -291,7 +292,7 @@ export function createSlideSettings({ instance, editmode, toast, setHidden, pict
     const before = edits.map((e) => ({ slide: e.slide, set: beforeOf(sectionAt(e.slide), e.set) }));
     for (const e of edits) show(sectionAt(e.slide), e.set);
     try {
-      await commit.post('/deck/edit/slide/attr', { edits });
+      await commit.post(EDIT_ROUTES.postSlideAttr, { edits });
       if (breaks.length) toast(`slide ${breaks[0]} no longer morphs from slide ${slide}: they shared its morph`, 4200);
       return true;
     } catch (e) {

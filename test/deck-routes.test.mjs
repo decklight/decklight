@@ -5,6 +5,7 @@
 // SPEC PRESENTING): the probe's shape is this module's, and a mode adds its
 // extras rather than its own copy of the whole.
 
+import { EDIT_ROUTES } from '../shared/edit-routes.mjs';
 import { createHash } from 'node:crypto';
 import { normalizeDeckPath } from '../shared/deck-identity.mjs';
 import { test } from 'node:test';
@@ -77,7 +78,10 @@ test('every route either server registers is under /deck/ — nothing decklight 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const files = ['edit.mjs', 'edit-slides.mjs', 'edit-look.mjs', 'edit-handover.mjs', 'edit-git.mjs', 'review-routes.mjs', 'remote.mjs', 'deck-routes.mjs'];
   const strays = [];
-  let seen = 0;
+  const paths = Object.values(EDIT_ROUTES).map((route) => route.path);
+  assert.ok(paths.length > 100, 'the shared table covers the editor routes');
+  for (const route of paths) if (!route.startsWith('/deck/')) strays.push('shared: ' + route);
+  let seen = paths.length;
   for (const f of files) {
     // line-based: a `/*` inside a glob or a regex is not a comment, and a
     // block stripper that thought so once swallowed the whole route table

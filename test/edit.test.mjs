@@ -65,6 +65,22 @@ const BOOT_DECK = boot;
 const initOf = (html) => html.match(/<script>([^<]*)<\/script>/g).pop().replace(/<\/?script>/g, '').trim();
 const TRACK = { label: 'Mine', dir: 'voiceover', ext: 'wav', segments: true };
 
+// Shapes captured over HTTP from main at 7f0797e, before the route table.
+test('editor route families keep their existing HTTP response shapes', async (t) => {
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), '<!doctype html><div class="decklight"><section><h2>Alpha</h2></section><section><h2>Beta</h2></section></div><script src="decklight.js"></script><script>Decklight.init({});</script>');
+  const { base } = await startEdit(t, dir, { extraArgs: ['--no-git'] });
+  const cases = JSON.parse(readFileSync(path.join(here, 'fixtures/edit-route-wire.json'), 'utf8'));
+  for (const { url, body, status, keys, ok } of cases) {
+    const res = body ? await post(base, url, body) : await fetch(base + url);
+    const result = await res.json();
+    assert.deepEqual({ status: res.status, keys: Object.keys(result).sort(), ok: result.ok }, { status, keys, ok }, url);
+  }
+  const invalid = await post(base, '/deck/edit/element/text', { slide: 'two', index: 0 });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /slide must be integer/);
+});
+
 test('the narration config is written into the deck, whatever shape it was in', () => {
   const set = (init) => initOf(upsertNarrationTrack(boot(init), TRACK));
   const want = "narration: { files: [{ label: 'Mine', dir: 'voiceover', ext: 'wav', segments: true }] }";
@@ -3150,6 +3166,31 @@ test('/deck/edit/export writes each of the PDFs `decklight pdf` writes, under it
   }
 });
 
+test('/deck/edit/export validates theme options before launching a renderer', async (t) => {
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const { base } = await startEdit(t, dir);
+
+  // A name, and nothing else — it becomes an argument and a query parameter
+  for (const theme of ['../x', 'a b', 42, 'x'.repeat(65)]) {
+    const bad = await post(base, '/deck/edit/export', { kind: 'pptx', theme });
+    assert.equal(bad.status, 400, `took ${JSON.stringify(theme)}`);
+    assert.match((await bad.json()).error, /theme name/);
+  }
+
+  const gen = Buffer.from(JSON.stringify({ name: 'mine', tokens: { '--bg': '#123456' } })).toString('base64url');
+  for (const [body, why] of [
+    [{ kind: 'pptx', gen: 42 }, /base64url/],
+    [{ kind: 'pptx', gen: 'not base64!' }, /base64url/],
+    [{ kind: 'pptx', gen: 'a'.repeat(16385) }, /base64url/],
+    [{ kind: 'pptx', gen, theme: 'eclipse' }, /one theme/],
+  ]) {
+    const bad = await post(base, '/deck/edit/export', body);
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, why);
+  }
+});
+
 test('/deck/edit/export renders in the theme on screen — the browser names it, the render is told (#547)', async (t) => {
   if (noFakeChrome) return t.skip('the stand-in Chrome is a script, and execFile will not spawn a .cmd');
   const dir = tmp(t);
@@ -3170,13 +3211,6 @@ test('/deck/edit/export renders in the theme on screen — the browser names it,
       `${kind} rendered without the theme: ${urls.join(' ')}`);
   }
 
-  // A name, and nothing else — it becomes an argument and a query parameter
-  for (const theme of ['../x', 'a b', 42, 'x'.repeat(65)]) {
-    const bad = await post(base, '/deck/edit/export', { kind: 'pptx', theme });
-    assert.equal(bad.status, 400, `took ${JSON.stringify(theme)}`);
-    assert.match((await bad.json()).error, /theme name/);
-  }
-
   // A theme that lives only in the presenter's browser goes as its tokens —
   // base64url JSON, handed on as --gen and loaded by the render as ?gen=
   const gen = Buffer.from(JSON.stringify({ name: 'mine', tokens: { '--bg': '#123456' } })).toString('base64url');
@@ -3184,15 +3218,6 @@ test('/deck/edit/export renders in the theme on screen — the browser names it,
   const g = await (await post(base, '/deck/edit/export', { kind: 'pptx', gen })).json();
   assert.equal(g.ok, true, `gen refused: ${g.error}`);
   assert.ok(readFileSync(seen, 'utf8').trim().split('\n').every((u) => u.includes(`gen=${gen}`)), 'rendered without the tokens');
-  for (const [body, why] of [
-    [{ kind: 'pptx', gen: 'not base64!' }, /base64url/],
-    [{ kind: 'pptx', gen: 'a'.repeat(16385) }, /base64url/],
-    [{ kind: 'pptx', gen, theme: 'eclipse' }, /one theme/],
-  ]) {
-    const bad = await post(base, '/deck/edit/export', body);
-    assert.equal(bad.status, 400);
-    assert.match((await bad.json()).error, why);
-  }
 });
 
 test('/deck/edit/export refuses a file it does not write, and still answers the old name', async (t) => {
@@ -4290,7 +4315,7 @@ test('edit requests distinguish refused input, malformed JSON, and a real disk f
   const ep = '/deck/edit/slide/notes';
   const bad = await post(base, ep, { slide: 1, text: 10 });
   assert.equal(bad.status, 400);
-  assert.deepEqual(await bad.json(), { ok: false, error: 'bad payload' });
+  assert.deepEqual(await bad.json(), { ok: false, error: 'bad payload: text must be string' });
   const invalid = await fetch(base + ep, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{invalid' });
   assert.equal(invalid.status, 400);
   assert.deepEqual(await invalid.json(), { ok: false, error: 'the request body is not JSON' });

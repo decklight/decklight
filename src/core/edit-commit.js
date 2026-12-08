@@ -12,7 +12,7 @@
 // file in place, it reloads, the drafts-safe way (drafts.js), onto the slide.
 // What is shown, and what is put back on a refusal, stays each gesture's own.
 
-import { boundedFetch } from './devmode.js';
+import { fetchEditRoute } from './session.js';
 
 export function createEditCommit(editmode) {
   /** The fields that make a write quiet: this page shows it itself. */
@@ -21,15 +21,15 @@ export function createEditCommit(editmode) {
   const why = (e) => (editmode.offline?.() ? 'the edit server is not answering' : String(e?.message || e));
 
   /**
-   * One POST, bounded (boundedFetch: a request queued behind a saturated
+   * One POST, bounded (a request queued behind a saturated
    * socket pool would otherwise never fail), quiet unless `quiet: false`; its
    * undo counts noted for the bar, a refusal thrown in the server's words.
    * Not tracked: `post` is, and a flow that reads before it writes tracks
    * itself whole.
    */
-  async function send(path, body, { quiet = true } = {}) {
-    const res = await boundedFetch((editmode.base?.() ?? '') + path, {
-      method: 'POST', headers: { 'content-type': 'application/json' },
+  async function send(route, body, { quiet = true } = {}) {
+    const res = await fetchEditRoute(route, editmode.base?.() ?? '', {
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify(quiet ? { ...body, ...inPlace() } : body),
     }, { committing: () => editmode.gitCommitting?.() });
     const j = await res.json().catch(() => ({}));
@@ -42,7 +42,7 @@ export function createEditCommit(editmode) {
 
   return {
     inPlace, why, send, track,
-    post: (path, body, opts) => track(send(path, body, opts)),
+    post: (route, body, opts) => track(send(route, body, opts)),
     /** `what` not saved, and why. */
     notSaved: (what, e) => `${what} not saved: ${why(e)}`,
     /** The file has the edit and this page cannot show it: the reload that waits for drafts, onto `slide`. */

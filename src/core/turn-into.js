@@ -12,6 +12,7 @@
  * slide changed on disk. A build that can no longer mean what it did is said.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { retagBlock, kindOf, kindsFor, KINDS, joinBlocks, JOIN_KINDS } from './block-kind.js';
 import { elementAt } from './list-edit.js';
 import { pathFrom } from './colorpicker.js';
@@ -57,13 +58,13 @@ export function createTurnInto({ instance, editmode, toast }) {
     if (!path) { toast('that block is the engine’s, not the file’s', 2600); return false; }
     const tag = b.tagName.toLowerCase();
     try {
-      const res = await deckFetch(`${em()?.base?.() ?? ''}/deck/edit/element/source?slide=${t.slide}&index=${t.index}`);
+      const res = await deckFetch(`${em()?.base?.() ?? ''}${EDIT_ROUTES.getElementSource.path}?slide=${t.slide}&index=${t.index}`);
       const j = await res.json().catch(() => ({}));
       if (!res.ok || typeof j.html !== 'string') throw new Error(j.error || 'no source for this element');
       const at = elementAt(j.html, path, tag);
       if (!at) throw new Error(`the file has no <${tag}> where this block is: the deck has changed`);
       const out = retagBlock(at.html, kind);
-      await commit.post('/deck/edit/element/content', { slide: t.slide, index: t.index, html: at.replace(out.html) }, { quiet: false });
+      await commit.post(EDIT_ROUTES.postElementContent, { slide: t.slide, index: t.index, html: at.replace(out.html) }, { quiet: false });
       const said = out.build === 'one' ? ': its build is now one step, the quote arriving whole'
         : out.build === 'each' ? ': its build is now one step a point' : '';
       const label = KINDS.find(([k]) => k === kind)?.[1].toLowerCase() ?? kind;
@@ -98,7 +99,7 @@ export function createTurnInto({ instance, editmode, toast }) {
     const sorted = [...many].sort((a, b) => a.index - b.index);
     try {
       const sources = await Promise.all(sorted.map(async (t) => {
-        const res = await deckFetch(`${em()?.base?.() ?? ''}/deck/edit/element/source?slide=${slide}&index=${t.index}`);
+        const res = await deckFetch(`${em()?.base?.() ?? ''}${EDIT_ROUTES.getElementSource.path}?slide=${slide}&index=${t.index}`);
         const j = await res.json().catch(() => ({}));
         if (!res.ok || typeof j.html !== 'string') throw new Error(j.error || 'no source for this element');
         const at = elementAt(j.html, [], t.top.tagName.toLowerCase());
@@ -106,7 +107,7 @@ export function createTurnInto({ instance, editmode, toast }) {
         return at.html;
       }));
       const out = joinBlocks(sources, kind);
-      await commit.post('/deck/edit/element/join', {
+      await commit.post(EDIT_ROUTES.postElementJoin, {
         slide, items: sorted.map((t) => ({ index: t.index, tag: t.top.tagName.toLowerCase() })), html: out.html,
       }, { quiet: false });
       const said = out.build === 'some' ? ': only some of them built, so the joined one does not; Build ▸ gives it one'

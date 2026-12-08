@@ -79,6 +79,7 @@
  * probe reads the same list.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { selectInList } from './overlay.js';
 import { createDock } from './dock.js';
 import { slideDensity } from './density.js';
@@ -221,7 +222,7 @@ export function createDeckCheck({
     const em = editmode();
     if (!em?.available?.() || em.base?.() == null) { file = null; served = false; return Promise.resolve(); }
     const at = ++fetching;
-    return deckFetch(`${em.base()}/deck/edit/check`).then((r) => r.json()).then((j) => {
+    return deckFetch(`${em.base()}${EDIT_ROUTES.getCheck.path}`).then((r) => r.json()).then((j) => {
       if (at !== fetching) return;
       served = true;
       file = j?.ok ? { findings: Array.isArray(j.findings) ? j.findings : [], slides: j.slides, deck: j.file } : null;

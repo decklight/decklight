@@ -23,6 +23,7 @@
 // wait on an evaluation that is waiting on it. Nothing here reads that binding
 // until a request arrives.
 
+import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { basename } from 'node:path';
 
 import { previewError } from './edit.mjs';
@@ -387,17 +388,17 @@ export function registerGitRoutes(routes, {
     }
   }
 
-  routes.set('GET /deck/edit/commit', commitStatusRoute);
-  routes.set('POST /deck/edit/commit', commitRoute);
-  routes.set('POST /deck/edit/commit/subject', commitSubjectRoute);
-  routes.set('POST /deck/edit/commit/dismiss', commitDismissRoute);
-  routes.set('POST /deck/edit/commit/plan', commitPlanRoute);
-  routes.set('POST /deck/edit/commit/split', commitSplitRoute);
-  routes.set('POST /deck/edit/commit/tag', commitTagRoute);
-  routes.set('POST /deck/edit/commit/push', commitPushRoute);
-  routes.set('GET /deck/edit/history', historyRoute);
-  routes.set('GET /deck/edit/history/at', deckAtRoute);
-  routes.set('GET /deck/edit/history/changes', historyChangesRoute);
-  routes.set('POST /deck/edit/restore', restoreRoute);
+  routes.set(routeKey(EDIT_ROUTES.getCommit), commitStatusRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCommit), commitRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCommitSubject), commitSubjectRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCommitDismiss), commitDismissRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCommitPlan), commitPlanRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCommitSplit), commitSplitRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCommitTag), commitTagRoute);
+  routes.set(routeKey(EDIT_ROUTES.postCommitPush), commitPushRoute);
+  routes.set(routeKey(EDIT_ROUTES.getHistory), historyRoute);
+  routes.set(routeKey(EDIT_ROUTES.getHistoryAt), deckAtRoute);
+  routes.set(routeKey(EDIT_ROUTES.getHistoryChanges), historyChangesRoute);
+  routes.set(routeKey(EDIT_ROUTES.postRestore), restoreRoute);
   return routes;
 }

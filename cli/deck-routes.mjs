@@ -30,6 +30,7 @@
 // Nothing here writes. The lock, the upstream, the review's owner routes and
 // everything under /deck/edit/ are the modes' own and registered beside these.
 
+import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { normalizeDeckPath } from '../shared/deck-identity.mjs';
@@ -65,8 +66,8 @@ export function createDeckRoutes(deckPath, { noTrust, locked = null, review, ext
   const routes = new Map([
     // CORS is the gate's to grant (serve.mjs): only a deck opened from disk
     // gets any, and only here, for an answer that says nothing of the deck
-    ['GET /deck/ping', async ({ req, json, CORS, session }) => json(200, session ? { ...(await ping()), session: true } : { ok: true, name, session: false, ...(req?.headers?.origin === 'null' ? { fileIds } : {}) }, CORS)],
-    ['GET /deck/events', ({ req, res, CORS }) => { channel.add(req, res, CORS); }],
+    [routeKey(EDIT_ROUTES.getPing), async ({ req, json, CORS, session }) => json(200, session ? { ...(await ping()), session: true } : { ok: true, name, session: false, ...(req?.headers?.origin === 'null' ? { fileIds } : {}) }, CORS)],
+    [routeKey(EDIT_ROUTES.getEvents), ({ req, res, CORS }) => { channel.add(req, res, CORS); }],
   ]);
 
   return {

@@ -302,7 +302,7 @@ test('the refusals that are not about the theme itself', async (t) => {
     ['nord-deep@nowhere', 404, /"nowhere" is not registered/],
     ['marp@nord-pack', 400, /is a importer, not a theme/],
     ['../../etc/passwd@nord-pack', 400, /which theme/],
-    [undefined, 400, /which theme/],
+    [undefined, 400, /ref is required/],
   ];
   for (const [ref, status, re] of cases) {
     const r = await mark(base, ref);
@@ -409,23 +409,12 @@ test('the player reaches the edit server for this and nowhere else', () => {
   const urls = code.match(/https?:\/\/[^'"`\s]+/g) ?? [];
   assert.deepEqual(urls, [], 'the picker addresses the edit server by path, never by origin');
 
-  // Every request it makes is built the same way: the edit server's own
-  // origin plus a literal path. Nothing a catalog supplied can become a URL
-  // here, which is what keeps a manifest's `source` the server's to resolve.
-  // (`deckFetch`, session.js: `fetch` with the session token, sent to the
-  // deck's own server and to no other address)
-  assert.doesNotMatch(code, /(?<![.\w])fetch\(/, 'no bare fetch: every request carries the session');
+  // The picker combines its edit server origin with only named editor paths.
+  assert.doesNotMatch(code, /(?<![.\w])fetch\(/, 'every request carries the session');
   const fetches = [...code.matchAll(/deckFetch\(([^\n]*)/g)].map((m) => m[1].trim());
-  // listing, marking, the deck's own theme (PRESENTING) and its brand lock
-  // (BRAND_PALETTE): four requests, all to the edit server by path
-  assert.equal(fetches.length, 4, 'listing, marking, the deck\'s theme and its brand lock, and no fifth request');
-  for (const arg of fetches) {
-    assert.match(arg, /^editBase\(\) \+ '\/deck\/edit\//, `built from a literal path: ${arg}`);
-  }
-
-  const routes = [...code.matchAll(/'(\/deck\/edit\/[^']+)'/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(routes)].sort(), ['/deck/edit/brand-themes', '/deck/edit/theme', '/deck/edit/theme/browse', '/deck/edit/theme/mark'],
-    'and it uses exactly the routes the listing, the deck\'s theme and its brand lock are made of');
+  assert.equal(fetches.length, 4, 'listing, marking, the deck’s theme and its brand lock');
+  const routes = fetches.map((arg) => /^editBase\(\) \+ EDIT_ROUTES\.(\w+)\.path/.exec(arg)?.[1]);
+  assert.deepEqual(routes.sort(), ['getThemeBrowse', 'postBrandThemes', 'postTheme', 'postThemeMark']);
 
   // A theme it looks at is linked by a RELATIVE path built from two names —
   // the same one the server writes for a marked theme — and both names are

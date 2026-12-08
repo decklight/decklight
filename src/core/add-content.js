@@ -17,6 +17,7 @@
 // Where the page cannot follow the file in place, it reloads onto the slide,
 // and the element is selected (and its words opened) on the page that comes.
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { uploadAsset } from './asset-upload.js';
 import { isImeKey } from './overlay.js';
 import { authoredIndex } from './design-system.js';
@@ -115,7 +116,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     const path = index !== null ? innerPath(sel) : null;
     const job = (async () => {
       let j;
-      try { j = await commit.send('/deck/edit/element/insert', { slide, index, kind, ...(path?.length ? { path } : {}), ...(pasted ? { words } : {}) }); } catch (e) {
+      try { j = await commit.send(EDIT_ROUTES.postElementInsert, { slide, index, kind, ...(path?.length ? { path } : {}), ...(pasted ? { words } : {}) }); } catch (e) {
         toast(`could not ${pasted ? 'paste' : 'add'} ${SAID[kind] ?? kind}: ${commit.why(e)}`, 6000);
         return;
       }
@@ -185,7 +186,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
         } catch (e) { toast(`could not add ${file.name}: ${commit.why(e)}`, 6000); continue; }
         let j;
         try {
-          j = await commit.send('/deck/edit/element/insert', { slide, index, kind: 'video', with: { src: up.src }, ...(path?.length ? { path } : {}) });
+          j = await commit.send(EDIT_ROUTES.postElementInsert, { slide, index, kind: 'video', with: { src: up.src }, ...(path?.length ? { path } : {}) });
         } catch (e) { toast(`${file.name} is in ${up.src}, but could not go on the slide: ${commit.why(e)}`, 7000); continue; }
         let els;
         try { els = place(sec, j); } catch (e) {
@@ -223,7 +224,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     const path = index !== null ? innerPath(sel) : null;
     let casts;
     try {
-      const res = await boundedFetch(`${editmode.base?.() ?? ''}/deck/edit/casts`);
+      const res = await boundedFetch(`${editmode.base?.() ?? ''}${EDIT_ROUTES.getCasts.path}`);
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !Array.isArray(j.casts)) throw new Error(j.error || `the edit server answered ${res.status}`);
       casts = j.casts;
@@ -238,7 +239,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     const job = (async () => {
       let j;
       try {
-        j = await commit.send('/deck/edit/element/insert', { slide, index, kind: 'terminal', with: { cast }, ...(path?.length ? { path } : {}) });
+        j = await commit.send(EDIT_ROUTES.postElementInsert, { slide, index, kind: 'terminal', with: { cast }, ...(path?.length ? { path } : {}) });
       } catch (e) { toast(`could not add ${cast}: ${commit.why(e)}`, 6000); return; }
       handOff({ slide, index: j.index, path: j.path ?? [], kind: 'terminal' });
       commit.reload(`${cast} added — the deck reloads to set the terminal up`, { slide });
@@ -289,7 +290,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
   async function placeWebPage(url, { slide, sec, index, path }) {
     const job = (async () => {
       let j;
-      try { j = await commit.send('/deck/edit/element/insert', { slide, index, kind: 'webpage', with: { url }, ...(path?.length ? { path } : {}) }); }
+      try { j = await commit.send(EDIT_ROUTES.postElementInsert, { slide, index, kind: 'webpage', with: { url }, ...(path?.length ? { path } : {}) }); }
       catch (e) { toast(`could not add the web page: ${commit.why(e)}`, 6000); return; }
       let els;
       try { els = place(sec, j); } catch (e) {
@@ -322,7 +323,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     let ok = false;
     const job = (async () => {
       let j;
-      try { j = await commit.send('/deck/edit/element/paste', { slide, index, html: markup, ...(path?.length ? { path } : {}) }); } catch (e) {
+      try { j = await commit.send(EDIT_ROUTES.postElementPaste, { slide, index, html: markup, ...(path?.length ? { path } : {}) }); } catch (e) {
         toast(`not pasted: ${commit.why(e)}`, 6000);
         return;
       }
@@ -366,7 +367,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     const job = (async () => {
       let j;
       try {
-        j = await commit.send('/deck/edit/element/duplicate', { slide, index: target.index, tag: (node ?? top).tagName.toLowerCase(), ...(path ? { path } : {}) });
+        j = await commit.send(EDIT_ROUTES.postElementDuplicate, { slide, index: target.index, tag: (node ?? top).tagName.toLowerCase(), ...(path ? { path } : {}) });
       } catch (e) {
         toast(`not duplicated: ${commit.why(e)}`, 6000);
         return;

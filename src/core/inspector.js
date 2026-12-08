@@ -31,6 +31,7 @@
  * the selection, and arrow keys keep driving the deck.
  */
 
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { isImeKey } from './overlay.js';
 import { pathFrom } from './colorpicker.js';
 import { createDock } from './dock.js';
@@ -883,7 +884,7 @@ export function createInspector({
     const em = editmode();
     if (fileFacts.slide !== n && em?.available?.()) {
       fileFacts = { slide: n, data: null };
-      deckFetch(`${em.base()}/deck/edit/inspect?slide=${n}`)
+      deckFetch(`${em.base()}${EDIT_ROUTES.getInspect.path}?slide=${n}`)
         .then((r) => r.json())
         .then((j) => {
           if (fileFacts.slide !== n || !j?.ok) return;
