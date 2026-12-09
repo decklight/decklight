@@ -164,3 +164,17 @@ test('a sentence takes its closing guillemet, and ends at full-width punctuation
   assert.deepEqual(splitSentences('One. Two (three.) "Four!" five'), ['One.', 'Two (three.)', '"Four!"', 'five']);
   assert.deepEqual(splitSentences('He said "no." Then left… Really?'), ['He said "no."', 'Then left…', 'Really?']);
 });
+
+test('a sentence ends at the danda and at other scripts\' own full stops (#1318)', () => {
+  assert.deepEqual(splitSentences('मैं Batchy हूँ। ठीक है। बिलकुल नहीं!'), ['मैं Batchy हूँ।', 'ठीक है।', 'बिलकुल नहीं!']);
+  // closing quotes and brackets stay on the sentence; the double danda ends one too
+  assert.deepEqual(splitSentences('उसने कहा “नहीं।” फिर (चला गया।) ठीक॥ अंत'),
+    ['उसने कहा “नहीं।”', 'फिर (चला गया।)', 'ठीक॥', 'अंत']);
+  // mixed with Latin punctuation, as a translation with an English name in it is
+  assert.deepEqual(splitSentences('Version 2 तैयार है। Ready? हाँ।'), ['Version 2 तैयार है।', 'Ready?', 'हाँ।']);
+  assert.deepEqual(splitSentences('هل أنت بخير؟ نعم.'), ['هل أنت بخير؟', 'نعم.']);          // Arabic
+  assert.deepEqual(splitSentences('یہ ایک ہے۔ یہ دو ہے۔'), ['یہ ایک ہے۔', 'یہ دو ہے۔']);      // Urdu
+  assert.deepEqual(splitSentences('Բարև։ Ինչպե՞ս ես։'), ['Բարև։', 'Ինչպե՞ս ես։']);          // Armenian
+  assert.deepEqual(splitSentences('ሰላም። እንዴት ነህ?'), ['ሰላም።', 'እንዴት ነህ?']);              // Ethiopic
+  assert.deepEqual(splitSentences('မင်္ဂလာပါ။ နေကောင်းလား။'), ['မင်္ဂလာပါ။', 'နေကောင်းလား။']); // Myanmar
+});
