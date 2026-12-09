@@ -15,11 +15,15 @@
  * clip that is only a laugh, or, on an engine that cannot act on tags, a clip
  * of nothing.
  */
-// A sentence ends at `.`, `!`, `?` or `…`, or at their full-width forms
-// (`。！？`, which Chinese and Japanese write with no space after), and takes
-// with it whatever closes around it: an English quote or bracket, a French
-// guillemet (`« Non. »`, the space before it included), a CJK bracket.
-const SENTENCE = /[^.!?…。！？]+[.!?…。！？]+(?:[”’"')\]」』）]|[   ]?»)*|[^.!?…。！？]+$/g;
+// A sentence ends at `.`, `!`, `?` or `…`, at their full-width forms
+// (`。！？`, which Chinese and Japanese write with no space after), or at
+// another script's own full stop or question mark: the danda `।` and double
+// danda `॥` (Hindi, Marathi, Nepali, Sanskrit, Bengali), Arabic `؟`, Urdu
+// `۔`, Armenian `։`, Ethiopic `።` and Myanmar `။`. It takes with it whatever
+// closes around it: an English quote or bracket, a French guillemet
+// (`« Non. »`, the space before it included), a CJK bracket.
+const END = '.!?…。！？।॥؟۔։።။';
+const SENTENCE = new RegExp(`[^${END}]+[${END}]+(?:[”’"')\\]」』）]|[   ]?»)*|[^${END}]+$`, 'g');
 
 export function splitSentences(text) {
   const out = [];
