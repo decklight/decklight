@@ -21,6 +21,7 @@ import { allowRemote } from '../cli/serve.mjs';
 import { createRemoteRelay } from '../cli/remote.mjs';
 // a request under /deck/ carries the session token, as the deck's own page does
 import { sessionFetch as fetch, sessionOf } from './helpers.mjs';
+import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
 /**
  * Windows has no POSIX signals: `child.kill('SIGINT')` there is
@@ -415,7 +416,7 @@ test('--help prints the policy it will enforce, and exits 0', async () => {
 async function freePort() {
   const { createServer } = await import('node:net');
   const s = createServer();
-  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  await listenLoadablePort(s);
   const { port } = s.address();
   await new Promise((r) => s.close(r));
   return port;

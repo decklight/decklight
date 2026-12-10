@@ -41,7 +41,7 @@
 
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline/promises';
-import { canBind, resolvePortConflict, describePortOutcome } from '../cli/port-conflict.mjs';
+import { canBind, resolvePortConflict, describePortOutcome, listenLoadable } from '../cli/port-conflict.mjs';
 import { execFile } from 'node:child_process';
 import { cacheHome, clipKey, createTtsCache, extFor } from './tts-cache.mjs';
 import { checkedSynth, takeLine } from './take-check.mjs';
@@ -589,7 +589,7 @@ export async function ttsMain(args) {
   // without it" and the deck degrades where you can see it, instead of a
   // bridge running somewhere nothing will ever knock.
   if (asked === null) process.exit(0);
-  server.listen(asked, '127.0.0.1', () => {
+  listenLoadable(server, asked, '127.0.0.1', () => {
     // The BOUND port, not the requested one: `--port 0` legitimately means
     // "pick a free one", and printing the 0 back made the one line telling a
     // presenter where their bridge is into an unusable URL.

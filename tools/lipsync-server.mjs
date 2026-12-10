@@ -35,7 +35,7 @@
 
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline/promises';
-import { canBind, resolvePortConflict, describePortOutcome } from '../cli/port-conflict.mjs';
+import { canBind, resolvePortConflict, describePortOutcome, listenLoadable } from '../cli/port-conflict.mjs';
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdirSync, existsSync, readFileSync, writeFileSync, rmSync, statSync, copyFileSync, renameSync } from 'node:fs';
@@ -559,7 +559,7 @@ photo puts the face lower in Veo's 9:16 frame — chin off the bottom. Nudge
   // without it" and the deck degrades where you can see it, instead of a
   // bridge running somewhere nothing will ever knock.
   if (asked === null) process.exit(0);
-  server.listen(asked, '127.0.0.1', () => {
+  listenLoadable(server, asked, '127.0.0.1', () => {
     record(server.address()?.port ?? asked);
     const what = [visemeOk && 'visemes (rhubarb)', ...videoEngines.map((e) => `video (${e})`)].filter(Boolean).join(' · ')
       || 'no portrait yet — make one from the deck (V → Make my portrait…)';

@@ -19,6 +19,7 @@ import path from 'node:path';
 import { rmTemp, tmp } from './helpers.mjs';
 
 import { staticFiles } from '../cli/serve.mjs';
+import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
 /** A tiny served root with one "wav" of known bytes. */
 async function fixture(t) {
@@ -32,7 +33,7 @@ async function fixture(t) {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (!files(req, res, url)) { res.writeHead(405); res.end(); }
   });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await listenLoadablePort(server);
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
   return { base, bytes };
@@ -102,7 +103,7 @@ test('the deck itself still serves whole, ranges and all', async (t) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (!files(req, res, url)) { res.writeHead(405); res.end(); }
   });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await listenLoadablePort(server);
   t.after(() => server.close());
   const r = await fetch(`http://127.0.0.1:${server.address().port}/deck.html`);
   const body = await r.text();
@@ -125,7 +126,7 @@ async function serveDir(t, dir) {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (!files(req, res, url)) { res.writeHead(405); res.end(); }
   });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await listenLoadablePort(server);
   t.after(() => server.close());
   return `http://127.0.0.1:${server.address().port}`;
 }

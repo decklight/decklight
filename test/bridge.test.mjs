@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { createServer, request as httpRequest } from 'node:http';
 import { readBody, gateBridge, refuse } from '../tools/bridge.mjs';
 import { takeSession } from '../cli/session.mjs';
+import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
 /** A server whose one route reads the body with `opts` and reports what happened. */
 async function serve(t, opts) {
@@ -24,7 +25,7 @@ async function serve(t, opts) {
       // the socket is already destroyed on E2BIG — nothing to write
     }
   });
-  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  await listenLoadablePort(srv);
   t.after(() => srv.close());
   return { url: `http://127.0.0.1:${srv.address().port}/`, seen };
 }

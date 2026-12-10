@@ -20,6 +20,7 @@ import path from 'node:path';
 import { rmTemp } from './helpers.mjs';
 
 import { staticFiles } from '../cli/serve.mjs';
+import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
 /** A fresh temp dir, removed after the test. */
 function tempDir(t, prefix) {
@@ -35,7 +36,7 @@ async function serve(t, root, opts) {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (!files(req, res, url)) { res.writeHead(405); res.end(); }
   });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await listenLoadablePort(server);
   t.after(() => server.close());
   return `http://127.0.0.1:${server.address().port}`;
 }

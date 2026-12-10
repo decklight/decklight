@@ -25,6 +25,7 @@ import { setMarked } from '../cli/theme-refs.mjs';
 import { staticFiles } from '../cli/serve.mjs';
 // a request under /deck/ carries the session token, as the deck's own page does
 import { sessionFetch as fetch } from './helpers.mjs';
+import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');
@@ -217,7 +218,7 @@ test('served: the namespace is terminal — every refusal is the same 404 a miss
   writeFileSync(path.join(site, 'deck.html'), deck({ decklight: '0.9.0', designSystems: ['acme@acme-mkt'] }));
   const handler = staticFiles(site, { index: '/deck.html' });
   const server = createServer((req, res) => handler(req, res, new URL(req.url, 'http://x')) || (res.writeHead(404), res.end()));
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await listenLoadablePort(server);
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
   const page = await (await fetch(`${base}/`)).text();

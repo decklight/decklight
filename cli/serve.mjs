@@ -20,7 +20,7 @@ import { SESSION_HEADER, tokenMatches } from './session.mjs';
 import { SVG_PICTURE_HEADERS } from './svg-picture.mjs';
 import { networkInterfaces } from 'node:os';
 import { createInterface } from 'node:readline/promises';
-import { resolvePortConflict } from './port-conflict.mjs';
+import { resolvePortConflict, unusableEphemeralPort } from './port-conflict.mjs';
 import { packageAsset } from './pkg.mjs';
 import { linkRuntime } from './runtime-link.mjs';
 import { linkReferences, namespacedKind, fallbackReferenceAsset } from './deck-refs.mjs';
@@ -485,14 +485,6 @@ export function sseChannel() {
   };
 }
 
-// Fetch's bad-port list above the privileged port range. Some Windows hosts
-// allocate ephemeral ports as low as 1024, so a successful bind on :0 can
-// otherwise hand the browser a URL it will refuse before making a request.
-const blockedEphemeralPorts = new Set([
-  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566,
-  6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
-]);
-
 /**
  * Bind `server` to `port` on `host`. On EADDRINUSE, work out who's there
  * (resolvePortConflict) — on a TTY that's an interactive choice, otherwise
@@ -517,7 +509,7 @@ export async function listenTakingOverIfNeeded(server, port, host = '127.0.0.1')
           server.once('listening', onListening);
           server.listen(port, host);
         });
-        if (port === 0 && (bound < 1024 || blockedEphemeralPorts.has(bound))) {
+        if (port === 0 && unusableEphemeralPort(bound)) {
           await new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
           continue;
         }
