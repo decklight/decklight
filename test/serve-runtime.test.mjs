@@ -16,6 +16,7 @@ import path from 'node:path';
 import { rmTemp } from './helpers.mjs';
 import { staticFiles } from '../cli/serve.mjs';
 import { PKG_ROOT, packageAsset } from '../cli/pkg.mjs';
+import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
 const DECK = '<!doctype html><link rel="stylesheet" href="decklight.css"><link rel="stylesheet" href="themes/midnight.css">'
   + '<div class="decklight"><section><h1>linked</h1></section></div><script src="decklight.js"></script><script>Decklight.init({})</script>\n';
@@ -30,7 +31,7 @@ async function served(t, { knownTypesOnly = false, sibling = null } = {}) {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (!files(req, res, url)) { res.writeHead(405); res.end(); }
   });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await listenLoadablePort(server);
   // close every connection, not only the idle ones: a test that reads a
   // response's status and not its body (the runtime is a megabyte) leaves its
   // connection mid-write, and close() alone waited on it for ever
@@ -108,7 +109,7 @@ test('a deck that carries no runtime is served with the engine, its stylesheet a
     const url = new URL(req.url, 'http://127.0.0.1');
     if (!files(req, res, url)) { res.writeHead(405); res.end(); }
   });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await listenLoadablePort(server);
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
   const page = await (await fetch(`${base}/`)).text();
@@ -185,7 +186,7 @@ test('a deck with no doctype gets one in front, served and bundled, and one that
     const url = new URL(req.url, 'http://127.0.0.1');
     if (!files(req, res, url)) { res.writeHead(405); res.end(); }
   });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await listenLoadablePort(server);
   t.after(() => server.close());
   const page = await (await fetch(`http://127.0.0.1:${server.address().port}/`)).text();
   assert.ok(page.startsWith('<!doctype html>\n'), 'served with a doctype');

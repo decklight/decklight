@@ -26,6 +26,7 @@ import { tmp as scratch, stop } from './helpers.mjs';
 import { fileURLToPath } from 'node:url';
 // a request under /deck/ carries the session token, as the deck's own page does
 import { sessionFetch as fetch } from './helpers.mjs';
+import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..');
@@ -346,7 +347,7 @@ test('a remote theme advertised over HTTP is listed but cannot be downloaded', a
   let hits = 0;
   const css = readFileSync(path.join(ROOT, 'themes/fjord.css'), 'utf8');
   const origin = createServer((req, res) => { hits++; res.writeHead(200, { 'content-type': 'text/css' }); res.end(css); });
-  await new Promise((r) => origin.listen(0, '127.0.0.1', r));
+  await listenLoadablePort(origin);
   t.after(() => origin.close());
   const url = `http://127.0.0.1:${origin.address().port}/gist/remote.css`;
   const { base } = await startEditingTour(t, home(marketplace({ extra: [{ name: 'remote', type: 'theme', source: url }] })));

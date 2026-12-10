@@ -15,6 +15,7 @@ import path from 'node:path';
 import { rmTemp } from './helpers.mjs';
 import { staticFiles } from '../cli/serve.mjs';
 import { SVG_PICTURE_HEADERS, svgNotAPicture } from '../cli/svg-picture.mjs';
+import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'";
 
@@ -30,7 +31,7 @@ async function served(t, opts = {}) {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (!files(req, res, url)) { res.writeHead(405); res.end(); }
   });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  await listenLoadablePort(server);
   t.after(() => { server.closeAllConnections(); server.close(); });
   return `http://127.0.0.1:${server.address().port}`;
 }

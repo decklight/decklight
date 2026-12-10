@@ -347,3 +347,39 @@ export async function resolvePortConflict(port, {
   log(`  → using port ${next}`);
   return next;
 }
+
+// Fetch's bad-port list above the privileged range (WHATWG Fetch, "port
+// blocking"). A browser refuses these before it sends a request, and so does
+// Node's fetch ("bad port"). Some Windows hosts hand out ephemeral ports from
+// 1024 (the default starts at 49152), so `listen(0)` can settle on one: a
+// bridge or deck URL nothing can load, and a test that fails about one run in
+// several hundred.
+const REFUSED_BY_FETCH = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566,
+  6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+]);
+
+/** A port `listen(0)` must not settle on: privileged, or one a browser refuses. */
+export const unusableEphemeralPort = (port) => port < 1024 || REFUSED_BY_FETCH.has(port);
+
+/**
+ * `server.listen(port, host)`, then `onListening()` once it is bound. Asked
+ * for port 0, it binds again until the OS picks a port a browser will load.
+ * Any other port is taken as asked: that number was chosen by someone.
+ */
+export function listenLoadable(server, port, host, onListening) {
+  const listening = () => {
+    if (port === 0 && unusableEphemeralPort(server.address().port)) {
+      server.close(() => server.listen(0, host));
+      return;
+    }
+    server.off('listening', listening);
+    onListening?.();
+  };
+  server.on('listening', listening);
+  server.listen(port, host);
+}
+
+/** The same, as a promise of the bound port: for a server nothing else will ask about. */
+export const listenLoadablePort = (server, host = '127.0.0.1') =>
+  new Promise((done) => listenLoadable(server, 0, host, () => done(server.address().port)));

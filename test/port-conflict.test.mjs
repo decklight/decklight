@@ -17,7 +17,7 @@ import path from 'node:path';
 import { tmp as scratch, stop } from './helpers.mjs';
 import { fileURLToPath } from 'node:url';
 
-import { isPortOpen, identifyEditServer, nextFreePort, planPortConflict, resolvePortConflict, canBind, describePortOutcome } from '../cli/port-conflict.mjs';
+import { isPortOpen, identifyEditServer, nextFreePort, planPortConflict, resolvePortConflict, canBind, describePortOutcome, listenLoadable, listenLoadablePort, unusableEphemeralPort } from '../cli/port-conflict.mjs';
 import { DECK_URL_RE } from '../cli/banner.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +38,38 @@ test('an automatic port is rebound when the browser would refuse it', async () =
   server.close = (done) => { ports.shift(); done(); };
   assert.equal(await listenTakingOverIfNeeded(server, 0), 18001);
   assert.equal(server.listenerCount('error'), 1);
+});
+
+// The bridges and the test servers bind through listenLoadable. On a host whose
+// ephemeral range starts at 1024, :0 can be 6000, which a browser and Node's
+// fetch both refuse ("bad port").
+function fakeServer(ports) {
+  const server = new EventEmitter();
+  const asked = [];
+  server.listen = (port) => { asked.push(port); queueMicrotask(() => server.emit('listening')); };
+  server.address = () => ({ port: ports[0] });
+  server.close = (done) => { ports.shift(); done(); };
+  return { server, asked };
+}
+
+test('port 0 binds again until it is a port a browser will load', async () => {
+  const { server, asked } = fakeServer([6000, 10080, 18001]);
+  assert.equal(await listenLoadablePort(server), 18001);
+  assert.deepEqual(asked, [0, 0, 0]);
+  assert.equal(server.listenerCount('listening'), 0, 'its listener is gone once it is bound');
+});
+
+test('a port somebody asked for is taken as asked, refused or not', async () => {
+  const { server, asked } = fakeServer([6000]);
+  let calls = 0;
+  await new Promise((done) => listenLoadable(server, 6000, '127.0.0.1', () => { calls++; done(); }));
+  assert.deepEqual(asked, [6000]);
+  assert.equal(calls, 1);
+});
+
+test('only privileged ports and the ones fetch refuses are unusable', () => {
+  for (const port of [80, 1023, 1719, 6000, 6669, 10080]) assert.ok(unusableEphemeralPort(port), port);
+  for (const port of [1024, 8788, 18001, 49152, 65535]) assert.ok(!unusableEphemeralPort(port), port);
 });
 
 function waitFor(getText, pattern, timeoutMs = 10000) {

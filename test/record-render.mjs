@@ -37,6 +37,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromeBin, chromeArgs } from '../tools/chrome.mjs';
 import { sessionFetch } from './helpers.mjs';
+import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -531,7 +532,7 @@ const results = http.createServer((req, res) => {
     res.end('ok');
   });
 });
-await new Promise((r) => results.listen(0, '127.0.0.1', r));
+await listenLoadablePort(results);
 const resultsUrl = `http://127.0.0.1:${results.address().port}/`;
 
 let runs = 0;
