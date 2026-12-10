@@ -66,6 +66,12 @@ function refused(r, ref, where = null) {
 
 // ── the reference forms ─────────────────────────────────────────────────────
 
+test('a srcset picture or an SVG <image> one folder up is refused like an <img> (#1095)', (t) => {
+  const { deck } = layout(t);
+  refused(bundle(deck, doc(slides('<img srcset="assets/ok.png 1x, ../x.png 2x" alt="">'))), '../x.png');
+  refused(bundle(deck, doc(slides('<svg><image href="../x.png"/></svg>'))), '../x.png');
+});
+
 test('an <img> one folder up is refused, naming the reference and the slide', (t) => {
   const { deck } = layout(t);
   const r = bundle(deck, doc(slides('<h2>One</h2>', '<img src="../x.png" alt="">')));
