@@ -792,7 +792,9 @@ html = html.replace(
     // configuration block has no init call for the audit and upgrade to
     // locate the engine by, so the mark is how they find it
     const marked = /\bdata-decklight-runtime\s*=\s*["']js["']/i.test(pre + post) ? ' data-decklight-runtime="js"' : '';
-    return `<script${marked}>\n${inlineRuntime(read(src, 'the script'))}\n</script>`;
+    const script = read(src, 'the script');
+    if (script.startsWith('/*! Decklight editor v')) return '';
+    return `<script${marked}>\n${inlineRuntime(script)}\n</script>`;
   });
 
 // ------------------------------------------------------------------- casts
@@ -989,6 +991,8 @@ if (!jobs) {
 // would be without its audio, and what each way of carrying the audio adds.
 // its languages: the ones that travel with it, or none (TRANSLATION_SWITCH)
 html = finalize ? finalize(html) : await oneLanguage(html);
+const bundleMarkerAt = firstExecutableScript(html) ?? 0;
+html = html.slice(0, bundleMarkerAt) + '<meta name="decklight-bundled" content="">\n' + html.slice(bundleMarkerAt);
 if (estimate) return { base: Buffer.byteLength(html, 'utf8'), audio: audioEstimate };
 
 let bundleSig = null;

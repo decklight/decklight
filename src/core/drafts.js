@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { runtimeState } from './runtime-state.js';
+
 /**
  * Work typed into the page that the deck file does not have yet
  * (PRESENTING_EDITING).
@@ -17,7 +19,7 @@
  * drafts all the same.
  */
 
-const holders = new Set();
+const holders = runtimeState('drafts', () => new Set());
 
 /**
  * `what` answers, whenever asked, what this place holds that the file does

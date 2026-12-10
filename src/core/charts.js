@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { runtimeState } from './runtime-state.js';
+
 // Charts — SPEC CHARTS. Theme-aware SVG charts generated from inline JSON:
 // a chart IS a theme-aware diagram (SVG_DIAGRAMS), so every color is a diagram token
 // (series i → --d-fill-i, axes --d-stroke, labels --d-text, grid --d-muted)
@@ -528,7 +530,7 @@ export function initCharts(root) {
 // the data-build each wrapper authored, kept when it moves onto the <svg>, so
 // a chart drawn again (renderChart) moves it again, and a build its JSON
 // carried (the fence form's) is never mistaken for one the wrapper had
-const authoredBuild = new WeakMap();
+const authoredBuild = runtimeState('chart-builds', () => new WeakMap());
 
 /**
  * Draw ONE chart again from what its element says now: its JSON, its

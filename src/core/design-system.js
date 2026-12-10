@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { runtimeState } from './runtime-state.js';
+
 // Referenced templates (SPEC DESIGN_SYSTEMS): a slide names a design system's
 // template and supplies only content, one element per named slot —
 //
@@ -94,9 +96,9 @@ export function pageDesignSystems(doc = document) {
 }
 
 /** What a slide wrote, by element: its index in the FILE, before expansion reordered the DOM (#624 edits by it). */
-const fileIndex = new WeakMap();
+const fileIndex = runtimeState('template-file-index', () => new WeakMap());
 /** What a section was expanded from: the key, and the authored elements it moved. */
-const expanded = new WeakMap();
+const expanded = runtimeState('template-expansions', () => new WeakMap());
 
 /** The element's index among its section's children in the file — what `/deck/edit/element/*` addresses. */
 export const fileIndexOf = (el) => fileIndex.get(el);

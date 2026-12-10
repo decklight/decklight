@@ -226,16 +226,9 @@ export function stepChoices(steps, slide) {
 }
 
 /** Put `set` (`{ name: value }`, as the server wrote it) on a slide's `<section>`: a string its value, true bare, null off. */
-export function applySlideAttrs(sec, set) {
-  if (!sec || !set || typeof set !== 'object') return;
-  for (const [name, value] of Object.entries(set)) {
-    if (!/^data-[a-z-]+$/.test(name)) continue;
-    if (value === null) sec.removeAttribute(name);
-    else sec.setAttribute(name, value === true ? '' : String(value));
-  }
-}
+import { applySlideAttrs } from './slide-attrs.js';
+export { applySlideAttrs } from './slide-attrs.js';
 
-/** How long a slider rests before what it says is written: the chart grid's QUIET_MS. */
 export const QUIET_MS = 700;
 
 /**

@@ -118,7 +118,7 @@ const startup = (key, text, human, mark) => {
 import { argReader, firstPositional, isMain, parsePort, badPort } from '../tools/args.mjs';
 import { runMain, afterOutput } from './util.mjs';
 import { PKG, AGENTS_MARKER, skillVersionOf } from './skill-content.mjs';
-import { selfCommand } from './pkg.mjs';
+import { PKG_ROOT, selfCommand } from './pkg.mjs';
 import { slideRenumber } from './commit-split.mjs';
 import { outsideEdit } from './outside-edit.mjs';
 import { semverCompare } from '../shared/semver.mjs';
@@ -4515,10 +4515,15 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // not live.
   // The quick fix held for review (#907, cli/fix-review.mjs): set with the route table below.
   let fixReview = null;
+  const editorFile = resolve(PKG_ROOT, 'dist/decklight-edit.js');
+  let editorVersion = null;
+  try { editorVersion = / · ([^\s]+) \*\//.exec(readFileSync(editorFile, 'utf8').split('\n', 1)[0])?.[1] ?? null; }
+  catch { /* a source checkout can run the CLI before the runtime is built */ }
   const deck = createDeckRoutes(deckPath, {
     noTrust,
     locked: () => noTrust || locked,
     review,
+    editorVersion,
     extras: async () => {
       refreshDirty();
       return noTrust ? {
@@ -6785,6 +6790,17 @@ export async function editMain(args, { onListen = null, client } = {}) {
     }
     const { url } = gate;
     const CORS = gate.cors;
+    if (req.method === 'GET' && ['/decklight-edit.js', '/decklight-edit.js.map'].includes(url.pathname)) {
+      if (noTrust || !editorVersion || (url.searchParams.has('v') && url.searchParams.get('v') !== editorVersion)) {
+        res.writeHead(404); res.end('not found'); return;
+      }
+      const map = url.pathname.endsWith(".map");
+      let bytes;
+      try { bytes = readFileSync(editorFile + (map ? '.map' : '')); }
+      catch { res.writeHead(404); res.end('not found'); return; }
+      res.writeHead(200, { 'content-type': map ? 'application/json' : 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' });
+      res.end(bytes); return;
+    }
     // The phone remote: a body past 4 KB is a probe, not a request — the
     // socket is destroyed and the E2BIG never becomes a response.
     if (url.pathname === '/deck/remote' || url.pathname.startsWith('/deck/remote/')) {

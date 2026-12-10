@@ -16,8 +16,9 @@
 // probe — wireRemote, below — because it belongs to a server with no
 // edit surface at all, and a clicker should never have cost you one.
 
-import { EDIT_ROUTES, EDIT_RELAY_PATHS } from '../../shared/edit-routes.mjs';
-import { normalizeDeckPath } from '../../shared/deck-identity.mjs';
+import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
+import { probeDeckServer, markSessionEnded } from './editor-connection.js';
+import { wireClicker } from './phone-clicker.js';
 import { activeOption, mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { reloadLine } from './debuglog.js';
 import { holdDraft, unsavedDrafts, draftList, heldReloadText } from './drafts.js';
@@ -48,7 +49,7 @@ import { aiIcon } from './aiicon.js';
 import { createEditCommit } from './edit-commit.js';
 import { landing } from './outside-edit.js';
 import { clipReport, clipSentence } from './overflow.js';
-import { deckFetch, fetchEditRoute, sessionToken, sessionUrl } from './session.js';
+import { deckFetch, fetchEditRoute, sessionUrl } from './session.js';
 import { sharedEventSource } from './shared-events.js';
 
 /** Wire the dev-server features to a deck. */
@@ -59,7 +60,7 @@ export function createEditMode({
   captionsOn = () => false, toggleCaptions = null,
   choiceCard = null,
   speak = null,
-  openTrackVoice = null,
+  openTrackVoice = null, connection = null, present = null, upstream = null,
 }) {
   // An error, said in full (PRESENTING_EDITING): every failure message here
   // used to be cut at sixty or eighty characters, mid-sentence, which is
@@ -738,54 +739,19 @@ export function createEditMode({
   let probed = false;   // the probe has answered, either way
   const settled = new Promise((r) => { probeSettled = () => { probed = true; r(); }; });
   if (!printMode && !params.has('embedded')) {
-    const bases = config.edit?.url ? [config.edit.url]
-      : /^https?:$/.test(location.protocol) ? [''] : ['http://127.0.0.1:8788'];
     (async () => {
-      for (const base of bases) {
+      // Even with a ping in hand, let the engine wire its tools first.
+      const answer = await (connection ?? probeDeckServer({ config, toast, actionToast, debugLog }));
+      if (answer?.ping.noTrust) {
+        served = true;
+        noTrust = true;
+        present?.(answer.base, answer.ping);
+        probeSettled();
+        return;
+      }
+      if (answer) {
+        const { base, ping: j } = answer;
         try {
-          const r = await deckFetch(base + EDIT_ROUTES.getPing.path);
-          if (!r.ok) continue;
-          const j = await r.json();
-          if (!j?.ok) continue;
-          const here = decodeURIComponent(location.pathname.split('/').pop() || '');
-          if (here && j.name && here !== j.name) {
-            debugLog('edit', `server edits ${j.name}, this deck is ${here} — not wiring up`);
-            continue;
-          }
-          if (location.protocol === 'file:' && !config.edit?.url && here && j.name === here) {
-            const host = location.hostname ? '//' + location.hostname : '';
-            const path = normalizeDeckPath(host + decodeURIComponent(location.pathname));
-            const bytes = globalThis.crypto?.subtle
-              ? await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(path))
-              : null;
-            const id = bytes && Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
-            if (!id || !Array.isArray(j.fileIds) || !j.fileIds.includes(id)) {
-              toast('an edit server is running for another ' + here + ': open this one with decklight ' + here, 6000);
-              continue;
-            }
-          }
-          // A server is running and this page is not the one it served: a
-          // deck opened from disk, or one another server handed out. It has
-          // no session token (session.js), so the server tells it that it is
-          // there and nothing else, and every route would refuse it. Say
-          // where the deck that can be edited is (SPEC PRESENTING_EDITING).
-          if (j.session === false) {
-            const at = base || 'the address decklight printed';
-            debugLog('edit', `a deck server is running at ${at}, and this page was not served by it — not wiring up`);
-            if (!/^https?:$/.test(location.protocol)) toast(`this deck is open from disk: to edit it, open ${at}`, 6000);
-            continue;
-          }
-          // The one server in no-trust mode: nothing here edits, and the
-          // page wires up what a deck opened without trust gets (the clicker, the
-          // upstream readout) and nothing else. Every affordance gated on
-          // `available()` keeps saying it needs write mode, because it does.
-          if (j.noTrust) {
-            served = true;
-            noTrust = true;
-            probeSettled();
-            await wireRemote(base, j);
-            return;
-          }
           served = true;
           editBase = base;
           noteHistory(j);
@@ -838,7 +804,7 @@ export function createEditMode({
           // the server gone (stopped, crashed, the laptop asleep): said at once,
           // because every save from here fails until it is back
           es.onerror = () => {
-            if (sessionEnded(es)) return;
+            if (markSessionEnded(es)) { reloadWhenSafe('the deck server was started again'); return; }
             if (!offline && !offlineTimer) offlineTimer = setTimeout(() => { offlineTimer = 0; setOffline(true); }, OFFLINE_GRACE_MS);
           };
           es.onopen = () => {
@@ -853,7 +819,7 @@ export function createEditMode({
           });
           // The phone remote is the server's in either mode (NO_TRUST#REMOTE):
           // with --remote, write mode gets the clicker and the QR too.
-          wireClicker(base, es, j);
+          wireClicker(instance, base, es, j);
           // A notes save is not a reload: every open view of the deck gets
           // the slide's new notes and puts them in place (narration, the
           // speaker view, a notes card left open in another tab)
@@ -1090,141 +1056,6 @@ export function createEditMode({
     }
   }
 
-  /**
-   * The presenting control channel: `remote` events in, position echoes out.
-   *
-   * Deliberately a separate, smaller function rather than a flag threaded
-   * through the edit path above. The two servers differ in what they are
-   * ALLOWED to do, and a shared code path with a boolean in it is how a
-   * presenting server quietly acquires an editing capability later.
-   */
-  // ── the deck update overlay (H, no-trust mode) — SPEC NO_TRUST#UPSTREAM ─────
-  //
-  // The author's H is the deck's own history. A PRESENTED deck has no history
-  // to show — there is no edit server and no /deck/edit/history/at to preview a commit with
-  // — so the same key answers the question that IS live there: has the person
-  // who wrote this pushed anything since I cloned it?
-  //
-  // It never draws on the slides. no-trust mode is right that the audience cannot
-  // act on any of this, and this is an overlay somebody opened, not a banner.
-  // `''` is a REAL value here — it is the base for a deck served over http,
-  // where every fetch is same-origin — so a separate flag says whether we are
-  // presenting. `!deckBase` would read the empty string as "not wired" and
-  // send H down the author path on exactly the decks this exists for.
-  let deckBase = null;
-  let presenting = false;
-  let upEl = null;
-
-  function closeUpstream() { upEl?.remove(); upEl = null; }
-
-  function upstreamRow(text, cls) {
-    const d = document.createElement('div');
-    d.className = cls;
-    d.textContent = text;   // a commit subject is somebody else's text
-    return d;
-  }
-
-  async function renderUpstream(status) {
-    const list = upEl?.querySelector('.tp-list');
-    if (!list) return;
-    list.textContent = '';
-    list.appendChild(upstreamRow(status.message ?? status.state, 'hs-remote'));
-    for (const c of status.commits ?? []) {
-      list.appendChild(upstreamRow(`${c.hash}  ${c.subject}`, 'tp-row'));
-    }
-    const actions = upEl.querySelector('.up-actions');
-    actions.textContent = '';
-    const button = (label, run) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'narr-prev-btn';
-      b.textContent = label;
-      b.addEventListener('click', run);
-      actions.appendChild(b);
-      return b;
-    };
-    button('check now', async () => {
-      actions.textContent = 'checking…';
-      await renderUpstream(await postUpstream(EDIT_ROUTES.postUpstreamCheck.path));
-    });
-    if (status.state === 'behind' && status.pull?.offered) {
-      button('update the deck', async () => {
-        actions.textContent = 'pulling…';
-        const out = await postUpstream(EDIT_ROUTES.postUpstreamPull.path);
-        if (out.reload) { debugReload('git pull'); return location.reload(); }
-        // A pull that DEGRADED the label does not reload itself: swapping the
-        // bytes executes nothing, so the choice to show them can wait for a
-        // second, informed click.
-        await renderUpstream({ ...out, commits: [], message: out.message });
-        if (out.state === 'pulled') button('show it anyway', () => { debugReload('git pull — shown anyway'); location.reload(); });
-      });
-    } else if (status.pull && !status.pull.offered && status.state === 'behind') {
-      actions.appendChild(upstreamRow(`update control off — ${status.pull.reason}`, 'hs-remote'));
-    }
-  }
-
-  async function postUpstream(path) {
-    try {
-      const r = await deckFetch(deckBase + path, { method: 'POST' });
-      return await r.json();
-    } catch { return { state: 'error', message: 'the presenting server did not answer' }; }
-  }
-
-  async function openUpstream() {
-    if (upEl) return closeUpstream();
-    let status;
-    try {
-      const r = await deckFetch(deckBase + EDIT_ROUTES.getUpstream.path);
-      if (!r.ok) return toast('this deck is not a tracked file in a git clone — nothing to update from', 3400);
-      status = await r.json();
-    } catch { return toast('deck update: the presenting server did not answer', 3000); }
-    overlays.opening();
-    upEl = document.createElement('div');
-    upEl.className = 'decklight-theme-picker decklight-finder decklight-restore decklight-history';
-    upEl.innerHTML =
-      '<div class="tp-panel"><div class="tp-side">'
-      + '<div class="tp-filter">Deck update — Esc closes</div>'
-      + '<div class="tp-list" role="listbox" aria-label="Upstream commits"></div>'
-      + '<div class="up-actions tr-actions"></div></div></div>';
-    closeOnBackdrop(upEl, closeUpstream);
-    mountOverlay(root, upEl, { label: 'Deck update', dialog: () => upEl?.querySelector('.tp-panel') });
-    await renderUpstream(status);
-  }
-
-  overlays.register({
-    isOpen: () => !!upEl,
-    close: closeUpstream,
-    transient: true,
-    keydown: (e) => e.key === 'Escape' && (closeUpstream(), true),
-  });
-
-  /** The clicker: the phone's taps arrive on the deck's stream, the position goes back. Either mode. */
-  function wireClicker(base, es, j) {
-    instance.__remoteQr = j.phone ? sessionUrl(`${base || location.origin}${EDIT_RELAY_PATHS.phoneQr}`) : null;
-    es.addEventListener('remote', (ev) => {
-      try {
-        const { key } = JSON.parse(ev.data);
-        // the voice recorder takes the tap while a beat is being captured (#848)
-        if (instance.__recorder?.remote(key)) return;
-        if (key === 'next') instance.next();
-        else if (key === 'prev') instance.prev();
-      } catch { /* malformed event */ }
-    });
-    const postPos = () => {
-      deckFetch(base + EDIT_RELAY_PATHS.phonePosition, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        // `rec`: the beat the voice recorder is capturing, or null — the phone
-        // shows it, so recording needs no glance at the laptop (#848)
-        body: JSON.stringify({ i: instance.state.slide, n: instance.state.totalSlides, rec: instance.__recorder?.state ?? null }),
-      }).catch(() => {});
-    };
-    if (instance.__recorder) instance.__recorder.onChange = postPos;
-    instance.on('slide', postPos);
-    instance.on('build', postPos);
-    postPos();
-  }
-
   // ── a reload that waits for what is typed (drafts.js) ────────────────────
   // The file changed, so the page reloads; but not over a sentence half typed
   // into the notes, the HTML editor, a comment or the agent prompt. While
@@ -1398,43 +1229,6 @@ export function createEditMode({
       debugLog('edit', 'reconnected to the edit server');
       toast('reconnected: edits save again', 2400);
     }
-  }
-
-  /**
-   * The stream was REFUSED, not dropped: the server answered, and not with a
-   * stream, so the browser has stopped retrying. That is a server started
-   * again while this page stayed open: it minted a new session and this page
-   * holds the old one, which no route accepts. The page it serves now carries
-   * the new one, so reload onto it (waiting for drafts, as any reload here
-   * does), once per token: a reload that changes nothing is not tried twice.
-   */
-  function sessionEnded(es) {
-    if (es.readyState !== 2) return false;
-    const token = sessionToken();
-    if (!token) return false;
-    try {
-      if (sessionStorage.getItem('decklight-session-reload') === token) return false;
-      sessionStorage.setItem('decklight-session-reload', token);
-    } catch { return false; }
-    reloadWhenSafe('the deck server was started again');
-    return true;
-  }
-
-  async function wireRemote(base, j) {
-    try {
-      // H in no-trust mode. The routes only exist when the deck is a tracked
-      // file in a clone with an upstream, so this base is enough to tell: a
-      // deck that is not one gets a 404/405 and H says so, rather than the
-      // overlay existing and being permanently empty.
-      deckBase = base;
-      presenting = true;
-      const es = sharedEventSource(base + EDIT_ROUTES.getEvents.path);
-      es.onerror = () => { sessionEnded(es); };
-      // No `onmessage` handler: the unnamed `reload` message is write mode's,
-      // and no-trust mode never sends one — it serves the audited bytes.
-      wireClicker(base, es, j);
-      debugLog('remote', `remote connected${base ? ` (${base})` : ''} — no edit surface`);
-    } catch { /* not served */ }
   }
 
   // ── edits in flight ──────────────────────────────────────────────────────
@@ -5178,8 +4972,8 @@ export function createEditMode({
     // — where there is no edit server and no /deck/edit/history/at to preview a commit with —
     // it is "has the author pushed anything since I cloned this".
     history: {
-      open: () => (!editAvailable && presenting ? openUpstream() : openHistory()),
-      close: () => { closeRestore(); closeUpstream(); },
+      open: () => noTrust ? upstream?.open() : openHistory(),
+      close: () => { closeRestore(); upstream?.close(); },
       list: () => restoreRows.slice(),
     },
     restore: { open: openHistory, close: closeRestore, list: () => restoreRows.slice() },

@@ -465,6 +465,7 @@
     if (mode === 'livecache') window.URL.revokeObjectURL = (url) => { if (residentURLs.delete(url)) revoked++; };
   </script>
 
+  <script id="decklight-editor-fixture" src="../dist/decklight-edit.js"></script>
   <script src="../dist/decklight.js"></script>
   <script>
     const sink = document.getElementById('test-sink');

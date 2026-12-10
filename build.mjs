@@ -119,16 +119,12 @@ try {
 // panel and `decklight --version` can never spell one build two ways.
 const versionStamp = versionLine(runtimeVersion, buildInfo).replace(/^decklight /, '');
 
-
-const result = await build({
-  entryPoints: [resolve(here, 'src/index.js')],
+const browserBuild = {
   bundle: true,
   minify: true,
   sourcemap: true,
   format: 'iife',
-  globalName: 'Decklight',
-  outfile: resolve(here, 'dist/decklight.js'),
-  banner: { js: `/*! Decklight v${runtimeVersion} — Copyright 2026 Gilles Philippart — SPDX-License-Identifier: Apache-2.0 */` },
+  banner: { js: `/*! Decklight v${runtimeVersion} — Copyright 2026 Gilles Philippart — SPDX-License-Identifier: Apache-2.0 · ${versionStamp} */` },
   plugins: [virtualTerminal, temmlPrebuilt],
   define: {
     __DECKLIGHT_THEMES__: JSON.stringify(shippedThemes),
@@ -140,11 +136,56 @@ const result = await build({
     __DECKLIGHT_VERSION__: JSON.stringify(versionStamp),
   },
   logLevel: 'info',
-});
-if (result.warnings.length) {
-  console.error(`\nbuild: ${result.warnings.length} warning(s) above — esbuild found something real, or the`
+};
+const presenter = resolve(here, 'dist/decklight.js');
+const editor = resolve(here, 'dist/decklight-edit.js');
+const results = await Promise.all([
+  build({ ...browserBuild, entryPoints: [resolve(here, 'src/index.js')], globalName: 'Decklight', outfile: presenter }),
+  build({
+    ...browserBuild,
+    entryPoints: [resolve(here, 'src/core/editor-entry.js')],
+    outfile: editor,
+    banner: { js: browserBuild.banner.js.replace('/*! Decklight v', '/*! Decklight editor v') },
+  }),
+]);
+const buildStamp = (file) => / · ([^\s]+) \*\//.exec(readFileSync(file, 'utf8').split('\n', 1)[0])?.[1];
+if (buildStamp(presenter) !== versionStamp || buildStamp(editor) !== versionStamp) {
+  throw new Error('the presenter and the editor must carry the same build stamp');
+}
+const warnings = results.flatMap((result) => result.warnings);
+if (warnings.length) {
+  console.error(`\nbuild: ${warnings.length} warning(s) above — esbuild found something real, or the`
     + ' rule needs an exception it does not have yet. Either way this is not a green build.');
   process.exit(1);
+}
+
+// Check what esbuild actually emitted, including transitive dependencies.
+const editorOnly = new Set([
+  'add-content', 'authoring', 'block-resize', 'build-edit', 'builds-panel',
+  'canvas', 'chartgrid', 'clipboard', 'colorpicker', 'concepts', 'concept-tools',
+  'conversation-menu', 'deck-settings', 'design-systems', 'editbar', 'editmode',
+  'editor-entry', 'editor-tools', 'element-move', 'find-replace', 'fixreview',
+  'inspector', 'install-editor', 'layout-picker', 'list-edit', 'list-session', 'marketplaces',
+  'open-in-editor', 'options-tab', 'pictures', 'several', 'shapes',
+  'slide-settings', 'style-clip', 'turn-into', 'writing',
+]);
+const presenterSources = JSON.parse(readFileSync(presenter + '.map', 'utf8')).sources;
+const leaked = presenterSources.map((file) => /\/src\/core\/([^/]+)\.js$/.exec(file)?.[1])
+  .filter((name) => editorOnly.has(name));
+if (leaked.length) throw new Error('editor modules in presenter: ' + leaked.join(', '));
+
+// …and a ceiling on what every viewer downloads. The deny-list above catches a
+// module by name; this catches the editor growing back into the presenter
+// through a dependency nobody listed. The split landed it at about 920 KB
+// (Temml and narration are about 174 KB each and stay: math and the voice work
+// offline). Raising this is allowed, but it is a decision a PR states, not
+// something a build drifts into.
+const PRESENTER_MAX_BYTES = 950_000;
+const presenterBytes = statSync(presenter).size;
+if (presenterBytes > PRESENTER_MAX_BYTES) {
+  throw new Error(`dist/decklight.js is ${presenterBytes} bytes, over its ${PRESENTER_MAX_BYTES}-byte ceiling:`
+    + ' every viewer downloads it. Read its source map for what grew, move write-mode code to the editor,'
+    + ' or raise PRESENTER_MAX_BYTES in build.mjs and say why in the pull request.');
 }
 
 // dist CSS = core structure + the terminal player's stylesheet (chrome,
@@ -168,4 +209,5 @@ if (buildInfo) writeFileSync(resolve(here, 'dist/build-info.json'), JSON.stringi
 
 const kb = (f) => (statSync(resolve(here, f)).size / 1024).toFixed(1) + ' KB';
 console.log(`decklight.js ${kb('dist/decklight.js')} · decklight.css ${kb('dist/decklight.css')}` +
+  ` · decklight-edit.js ${kb('dist/decklight-edit.js')}` +
   (hasTerminal ? ' · terminal: bundled' : ' · terminal: stub (src/terminal/player.mjs absent)'));

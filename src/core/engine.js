@@ -5,10 +5,12 @@
 // scaling, print. SPEC BUILD_SEMANTICS, SLIDE_TRANSITIONS, PRESENTING, JS_API.
 
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
+import { createEditorConnection, editorFixture } from './editor-connection.js';
+import { createReaderPanels } from './reader-panels.js';
 import { scanSlide, applyBuildState, stepLabels, registerProvider, refitStroke } from './builds.js';
 import { configureTravel, finishTravel, tick as travelTick, travelling, tokenOf } from './travel.js';
 import { routeWire, routeConnectors } from './connectors.js';
-import { namespaceSvgIds, rescopeSvgIds, prefixSvgIds, applyConcepts, applyNesting, conceptFill, setFillRoles, fillRolesOf, setRoleConcepts } from './svg.js';
+import { namespaceSvgIds, rescopeSvgIds, prefixSvgIds, applyConcepts, applyNesting, setFillRoles, fillRolesOf, setRoleConcepts } from './svg.js';
 import { initCharts, renderChart } from './charts.js';
 import { runAutoAnimate } from './autoanimate.js';
 import { cssDurationMs, transitionClasses, transitionName } from './motion.js';
@@ -28,28 +30,9 @@ import { stampClickMismatch } from '../../shared/click-match.mjs';
 import { buildPrintPages } from './print.js';
 import { createHud } from './hud.js';
 import { setupMedia } from './media.js';
-import { createEditMode } from './editmode.js';
-import { createAuthoring } from './authoring.js';
-import { createEditBar } from './editbar.js';
-import { createElementMove } from './element-move.js';
-import { createAddContent } from './add-content.js';
-import { createClipboard } from './clipboard.js';
-import { createPictures } from './pictures.js';
-import { createShapes } from './shapes.js';
-import { createCanvas } from './canvas.js';
 import { overflowingLabels } from './diagram-labels.js';
 import { createSources } from './sources.js';
-import { createInspector } from './inspector.js';
-import { createSlideSettings, applySlideAttrs } from './slide-settings.js';
-import { createBuildsPanel } from './builds-panel.js';
-import { createBuildEdit } from './build-edit.js';
-import { createSeveral } from './several.js';
-import { createDeckSettings } from './deck-settings.js';
-import { createFindReplace } from './find-replace.js';
-import { createOptionsTab } from './options-tab.js';
-import { createTurnInto } from './turn-into.js';
-import { createConversationMenu } from './conversation-menu.js';
-import { createBlockResize } from './block-resize.js';
+import { applySlideAttrs } from './slide-attrs.js';
 import { createOnboarding } from './onboarding.js';
 import { createOverflowWatch, clipReport } from './overflow.js';
 import { finishAuthorAnimations, markInvisible } from './print-visibility.js';
@@ -57,25 +40,16 @@ import { hasWrittenText, playWriting } from './letter-writing.js';
 import { createPlaylist } from './playlist.js';
 import { createRangePicker, rangeLabel } from './ranges.js';
 import { createChoiceCard } from './choice.js';
-import { createOpenInEditor } from './open-in-editor.js';
-import { createConceptTools } from './concept-tools.js';
-import { createStyleClip } from './style-clip.js';
-import { brandSnapper } from './colorpicker.js';
 import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, videoFileName } from '../../shared/video-options.mjs';
 import { buildIndex, rankMatches, slideTitle, slideBody } from './finder.js';
 import { createReview } from './review.js';
 import { createDebugLog, stashDebug, unstashDebug } from './debuglog.js';
 import { createLayoutCycler, ringFor } from './layout.js';
-import { boundedFetch } from './devmode.js';
 import { paletteRows } from './palette.js';
 import { createPreview } from './preview.js';
-import { createDesignSystemsPicker, createSlideTemplatePicker, createLookOffer } from './design-systems.js';
-import { createMarketplaces, autoCheckToastText } from './marketplaces.js';
 import { createLanguages, languageRows, languageHref } from './languages.js';
-import { createConceptsEditor, conceptsOn, conceptSuggestions, markConceptHints } from './concepts.js';
+import { conceptSuggestions, markConceptHints } from './concept-analysis.js';
 import { setupSlideTemplates, isTemplateRef, pageDesignSystems, fileIndexOf, authoredIndex } from './design-system.js';
-import { createLayoutPicker } from './layout-picker.js';
-import { createEditCommit } from './edit-commit.js';
 import { createFonts } from './fonts.js';
 import { createBleed } from './bleed.js';
 import { readPref, readJson, writePref, writeJson } from './prefs.js';
@@ -773,22 +747,10 @@ export function init(userConfig = {}) {
   // chrome update that keeps it on the right slide can run before then.
   let inspector = null;
 
-  // Design systems… (SPEC DESIGN_SYSTEMS): the registered marketplaces'
-  // design systems, toggled for this deck through the edit server
-  // Marketplaces… (SPEC MARKETPLACES_SCREEN): every registered catalog, which
-  // ones are behind their source, update and what's new, and `decklight
-  // marketplace add` without leaving the deck; after an add or an update
-  // every picker that lists what the marketplaces offer asks again, so the
-  // catalog as it now is is in them at once
-  const marketplaces = createMarketplaces({
-    root, toast,
-    base: () => (editmode?.available() ? editmode.base() : null),
-    onChanged: () => { themes.refreshOffered(); fonts.refreshOffered(); },
-    // a deck the update left behind its design system: Migrate, in the agent panel
-    migrate: (ref) => editmode?.migrateDesignSystem(ref),
-    debugLog: (...a) => debugLog(...a),
-  });
-  overlays.register({ isOpen: marketplaces.isOpen, close: marketplaces.close, keydown: marketplaces.keydown });
+  let marketplaces, designSystems, conceptsEditor, slideTemplates;
+  let conceptTools = null;
+  let reviewOpenWanted = false;
+
   // Languages… (SPEC TRANSLATE_PANEL): the deck's languages, what is behind,
   // and decklight translate run from here; on a translation, what is unread
   const languages = createLanguages({
@@ -798,83 +760,6 @@ export function init(userConfig = {}) {
     debugLog: (...a) => debugLog(...a),
   });
   overlays.register({ isOpen: languages.isOpen, close: languages.close, keydown: languages.keydown });
-  const designSystems = createDesignSystemsPicker({
-    root, toast,
-    base: () => (editmode?.available() ? editmode.base() : null),
-    addMarketplace: (opts) => marketplaces.open({ ...opts, view: 'add' }),
-    // how many slides stand on its templates — what stopping using it takes from
-    slidesUsing: (name) => (instance?._sections ?? []).filter((s) => s.getAttribute('data-template')?.startsWith(`${name}/`)).length,
-    debugLog: (...a) => debugLog(...a),
-  });
-  overlays.register({ isOpen: designSystems.isOpen, close: designSystems.close, keydown: designSystems.keydown });
-  // Concept colors… (SPEC SVG_DIAGRAMS, #718): every concept the deck's
-  // diagrams name, pinned to a slot through the edit server, repainted live
-  let conceptTools = null;   // made once editmode is (createConceptTools, below)
-  let reviewOpenWanted = false;  // Review deck with agent… asked here: open Check deck… when it lands
-  const conceptsEditor = createConceptsEditor({
-    root, toast, stage: () => stage,
-    base: () => (editmode?.available() ? editmode.base() : null),
-    concepts: () => config.concepts ?? {},
-    // a pin repaints the slides and the inspector's swatches with them
-    apply: (map) => { config.concepts = map; applyConcepts(stage, config.concepts); inspector?.refresh?.(); },
-    pageId: () => editmode?.pageId?.() ?? '',
-    debugLog: (...a) => debugLog(...a),
-    // pick mode attaches through the concept tools; ←/→ visit the slides a concept is on
-    tools: () => conceptTools,
-    slide: () => instance?.state.slide ?? 1,
-    goto: (n) => instance.goto(n, 0),
-  });
-  // modal except in pick mode, where the arrows go on to the deck to walk the slides
-  overlays.register({ isOpen: conceptsEditor.isOpen, close: conceptsEditor.close, keydown: conceptsEditor.keydown, modal: conceptsEditor.modal });
-  // Use slide template…: this slide into a layout, to another, out of
-  // one, or a new slide in one — written by the edit server
-  // The look a design system was drawn for (SPEC DESIGN_SYSTEMS): offered
-  // after an add, previewed live on the slide — the theme and the font
-  // applied without being kept — and written only on ⏎.
-  const lookOffer = createLookOffer({
-    root, toast,
-    base: () => (editmode?.available() ? editmode.base() : ''),
-    debugLog: (...a) => debugLog(...a),
-    preview: (look) => {
-      const was = { theme: themes.currentTheme(), font: fonts.current() };
-      if (look.themeChanges && look.theme) themes.applyTheme(look.theme, true, { persist: false });
-      if (look.fontChanges && look.font) fonts.apply(look.font, { silent: true, persist: false });
-      return was;
-    },
-    restore: (was) => {
-      if (was?.theme) themes.applyTheme(was.theme, true, { persist: false });
-      if (was?.font) fonts.apply(was.font, { silent: true, persist: false });
-    },
-    keep: (look) => {
-      if (look.themeChanges && look.theme) themes.applyTheme(look.theme, true);
-      if (look.fontChanges && look.font) fonts.apply(look.font, { silent: true });
-    },
-  });
-  overlays.register({ isOpen: lookOffer.isOpen, close: lookOffer.close, keydown: lookOffer.keydown });
-  /** A design system the deck uses whose look the deck does not wear — the layout picker's one-line offer. */
-  function lookHint() {
-    const themeNames = themes.themeList();
-    const fontIds = fonts.list().map((f) => f.id);
-    for (const sys of pageDesignSystems().values()) {
-      const theme = (sys.recommendedThemes ?? []).map((t) => t.split('@')[0]).find((t) => themeNames.includes(t)) ?? null;
-      const fontRow = (sys.recommendedFonts ?? []).map((t) => t.split('@')[0]).map((id) => fonts.list().find((f) => f.id === id))
-        .find(Boolean) ?? null;
-      const font = fontRow && fontIds.includes(fontRow.id) ? fontRow.id : null;
-      const themeChanges = !!theme && config.theme !== theme;
-      const fontChanges = !!font && config.font !== font;
-      if (themeChanges || fontChanges) {
-        return { ref: sys.name, title: sys.title || sys.name, theme, font, fontLabel: fontRow?.label, themeChanges, fontChanges };
-      }
-    }
-    return null;
-  }
-  const slideTemplates = createSlideTemplatePicker({
-    root, toast, deck: () => instance,
-    base: () => (editmode?.available() ? editmode.base() : null),
-    lookHint, offerLook: (o) => lookOffer.show(o),
-    debugLog: (...a) => debugLog(...a),
-  });
-  overlays.register({ isOpen: slideTemplates.isOpen, close: slideTemplates.close, keydown: slideTemplates.keydown });
 
   // ----- slide finder: / opens find-a-slide with live preview ---------------
   // Same panel anatomy and lazy-preview mechanism as the theme picker: the
@@ -1308,10 +1193,10 @@ export function init(userConfig = {}) {
         alias: 'concept colours colors semantic diagram fill slot pin data-concept recurring same colour everywhere colour by meaning color by meaning legend idea shapes boxes attach group',
         run: () => conceptsEditor.open() }),
       // the steps still to come, dimmed or hidden while the bar is on (editbar.js)
-      write({ label: editbar.showWaiting() ? 'Hide steps still to come' : 'Show steps still to come', cat: 'Edit', hint: 'D',
+      write({ label: editbar?.showWaiting() ? 'Hide steps still to come' : 'Show steps still to come', cat: 'Edit', hint: 'D',
         alias: 'waiting dimmed ghost upcoming audience preview pending builds steps ahead clicks play as presenting',
         run: () => editbar.toggleWaiting() }),
-      write({ label: editbar.hidden() ? 'Show the bar' : 'Hide the bar', cat: 'Edit',
+      write({ label: editbar?.hidden() ? 'Show the bar' : 'Hide the bar', cat: 'Edit',
         alias: 'editing bar toolbar hide show toggle chrome buttons', run: () => editbar.toggleHidden() }),
       // The lock is the one write row that stays while the deck is locked:
       // it is how you unlock it. So it asks served/no-trust, not available().
@@ -1645,7 +1530,7 @@ export function init(userConfig = {}) {
         } },
       ]),
       // write mode only: the bar is editing's face, hidden or shown per deck
-      ...(editmode?.available() ? [{ label: 'Editing bar', value: editbar.hidden() ? 'hidden' : 'shown',
+      ...(editmode?.available() ? [{ label: 'Editing bar', value: editbar?.hidden() ? 'hidden' : 'shown',
         hint: '⏎ switches', stays: true, run: () => editbar.toggleHidden() }] : []),
       ...(narration.canPreviewFace() ? [{ label: 'Who is on screen, while editing', value: narration.writePreviewOn ? 'on' : 'off',
         hint: '⏎ switches', stays: true, run: narration.toggleWritePreview }] : []),
@@ -1949,7 +1834,7 @@ export function init(userConfig = {}) {
     if (!map || typeof map !== 'object') return;
     config.concepts = map;
     applyConcepts(stage, config.concepts);
-    conceptsEditor.refresh();
+    conceptsEditor?.refresh();
     inspector?.refresh?.();
   });
   // a layout picked on another page of this deck (editmode.js relays the event)
@@ -3017,6 +2902,7 @@ export function init(userConfig = {}) {
       ${group('Look', `
       <tr><td>T</td><td>themes</td></tr>
       <tr><td>[ / ]</td><td>fonts</td></tr>
+      ${!editbar ? '<tr><td>E</td><td>how to open the deck for editing</td></tr>' : ''}
       <tr><td>I</td><td>inspector: this slide, or the selected element</td></tr>${IS_MAC ? `
       <tr><td>⌃T</td><td>generate a theme</td></tr>
       <tr><td>⌃⇧T</td><td>save the generated theme</td></tr>` : ''}`)}
@@ -3166,12 +3052,12 @@ export function init(userConfig = {}) {
     // matched by code because ⌥ turns the K into another letter. Shift is
     // still excluded: ⌘⇧K is the web console in Firefox.
     if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyK') {
-      editmode.commit.open();
+      access.call(() => editmode.commit.open());
       e.preventDefault();
       return;
     }
     // a READ-ONLY box is not typing — the notes card under present/review lets → move the deck
-    if ((/^(input|textarea|select)$/i.test(e.target.tagName) && !e.target.readOnly) || e.target.isContentEditable || authoring.editing()) return;
+    if ((/^(input|textarea|select)$/i.test(e.target.tagName) && !e.target.readOnly) || e.target.isContentEditable || authoring?.editing()) return;
     // Blackout HOLDS the room (PRESENTING_NAVIGATION): any key ends it and
     // does nothing else, so the → that brings the screen back does not also
     // move the deck on underneath. ⌘/Ctrl chords are the browser's and pass.
@@ -3297,7 +3183,7 @@ export function init(userConfig = {}) {
     // positional, so it cannot be a `case` in a switch over e.key
     if (isMsgKey(e)) { toggleMessages(); e.preventDefault(); return; }
     // something selected on the slide answers ⏎, ⌫ and Esc first (editbar.js)
-    if (editbar.keydown(e)) { e.preventDefault(); return; }
+    if (editbar?.keydown(e)) { e.preventDefault(); return; }
     // One key per action, and no bare letter that writes the file (ROADMAP,
     // section 2). R (history's second key), P (⎵'s alias), J (progress bar)
     // and D (debug log) went: the first two duplicated a key, the last two
@@ -3331,8 +3217,8 @@ export function init(userConfig = {}) {
       case 'o': case 'O': toggleOverview(); break;
       case 'b': case 'B': case '.': toggleBlackout(); break;
       case 'c': case 'C': toggleCaptions(); break;
-      case 'k': case 'K': editmode.commit.open(); break;
-      case 'h': case 'H': editmode.history.open(); break;
+      case 'k': case 'K': access.call(() => editmode.commit.open()); break;
+      case 'h': case 'H': access.call(() => editmode.history.open()); break;
       // G = go/grep — a direct slide-finder key. Deliberately NOT ⌘F:
       // browser find is sacred, and / already belongs to the palette.
       case 'g': case 'G': openSlideFinder(); break;
@@ -3347,11 +3233,15 @@ export function init(userConfig = {}) {
       // S — this slide's speaker notes, in the notes editor, in write mode.
       // Anywhere else S is the speaker view: notes on the projected screen are
       // the one thing a presenter must never show the room.
+      case 'e': case 'E':
+        if (editbar) return;
+        access.call(() => { if (!editbar) editmode.toggleEdit(); });
+        break;
       case 's': case 'S': if (editmode.available()) toggleEditor(); else speakerView(); break;
       // D — the steps still to come, dimmed or hidden (PRESENTING_EDITING):
       // with the bar on only, and never while text is being edited
       case 'd': case 'D':
-        if (!editbar.isOpen() || authoring.editing()) return;
+        if (!editbar?.isOpen() || authoring?.editing()) return;
         editbar.toggleWaiting();
         break;
       case 't': case 'T': themes.openPicker(); break;
@@ -3732,7 +3622,7 @@ export function init(userConfig = {}) {
   instance.themePicker = { open: themes.openPicker, close: themes.closePicker };
   instance.generateTheme = rollTheme;                       // ⌃T, programmatic
   instance.cycleFont = cycleFont;                           // [ / ], programmatic (±1)
-  instance.cycleLayout = cycleLayout;                       // L / ⇧L, programmatic (±1); write mode only
+  instance.cycleLayout = (direction) => access.call(() => cycleLayout(direction));                       // L / ⇧L, programmatic (±1); write mode only
   instance.layoutRing = layoutRing;                         // the ring a slide would cycle (skips applied)
   instance.toggleMessages = toggleMessages;                 // I, programmatic
   instance.messages = messages;                             // [{ at, text }] — every message shown
@@ -3849,135 +3739,52 @@ export function init(userConfig = {}) {
   instance.toggleClock = toggleClock;       // the palette's Clock row, and API callers
   instance.toggleProgress = toggleProgress; // the palette's Progress bar row, and API callers
 
-  // ── dev-server features (editmode.js) ────────────────────────────────────
-  // Live reload, the notes editor, the phone remote, asking an agent, undo/redo
-  // and the R restore dialog — everything that needs the edit server serving
-  // the deck. Built here, last, because it wants the instance and narration's
-  // notes segmentation; it registers its own three overlays.
-  const editmode = createEditMode({
-    root, config, params, printMode, toast, actionToast, progress: progressToast, debugLog, debugReload, overlays, instance,
-    notesSegs, notesDraft: notesDraftOf,
-    // a migration's skill the agent does not have yet: where it goes (#893)
-    choiceCard,
-    // what an export renders in — the theme on screen, not the deck's default (#547)
-    renderTheme: () => themes.renderTheme(),
-    // what a preview frame looks like — the history's included — the same
-    previewQuery: () => themes.previewQuery(),
-    // the deck's captions, which the history's preview follows (C there flips them)
-    captionsOn: () => narration.status().captionsOn, toggleCaptions,
-    // a reviewed script, heard in the live voice (fixreview.js)
-    speak: (text, btn) => narration.hear(text, btn),
-    openTrackVoice: narration.openTrackVoice,
-    // the names the menu's Concept ▸ offers: the deck's, as its diagrams and its configuration know them (#718)
-    knownConcepts: () => conceptsOn(stage, config.concepts ?? {}).map((c) => c.name),
-  });
-  if (!printMode && !captureMode && !params.has('embedded')) {
-    editmode.onElementEditChange(narration.setWriteMode);
-  }
-  // Putting shapes into a concept, from anywhere (SVG_DIAGRAMS): one write for
-  // any number of shapes, in place, and the look-alikes offered after one
-  conceptTools = createConceptTools({
-    stage: () => stage, editmode: () => editmode, choiceCard, toast,
-    repaint: () => { applyConcepts(stage, config.concepts ?? {}); conceptsEditor.refresh(); inspector?.refresh?.(); },
-    debugLog: (...a) => debugLog(...a),
-  });
-  editmode.setConceptTools(conceptTools);
-  // copy style / paste style (style-clip.js): the menu's rows and ⌥⌘C / ⌥⌘V on a selection
-  const styleClip = createStyleClip({
-    save: (body) => editmode.saveStyles(body), toast,
-    repaint: () => { applyConcepts(stage, config.concepts ?? {}); conceptsEditor.refresh(); inspector?.refresh?.(); },
-    // a deck held to its brand takes no literal colour: the nearest swatch instead (SPEC BRAND_PALETTE)
-    snap: () => (themes.brandLocked() ? brandSnapper([...pageDesignSystems().values()], themes.currentTheme()) : null),
-    debugLog: (...a) => debugLog(...a),
-  });
-  editmode.setStyleClip(styleClip);
-  editmode.setEditConcepts((name) => conceptsEditor.open({ select: name }));
-  instance._concepts = { tools: conceptTools, editor: conceptsEditor };
-  // an add left a look to offer, before the reload it caused (SPEC
-  // DESIGN_SYSTEMS): offered once the page knows it is authoring
-  editmode.settled().then(() => { if (editmode.available()) lookOffer.resume(); });
-  // the overview an edit reloaded out from under: back, on the slide the server named
-  editmode.settled().then(() => {
-    let again = false;
-    try { again = sessionStorage.getItem(OVERVIEW_OPEN_KEY) === '1'; sessionStorage.removeItem(OVERVIEW_OPEN_KEY); } catch { /* no storage */ }
-    if (again && editmode.available() && !overviewEl) toggleOverview();
-  });
-  const { deckHistory, toggleAgentAsk } = editmode;
-  const toggleEditor = () => { if (instance.state.totalSlides) editmode.toggleEditor(); };
-
-  // A design-system slide that could not be expanded, or a design system the
-  // page could not have (SPEC DESIGN_SYSTEMS): badged on the slide and said
-  // once — while AUTHORING only. Presenting falls back to the plain content
-  // silently; a render or a preview has no one to tell.
-  editmode.settled?.().then(() => {
-    if (!editmode.available() || printMode || params.has('embedded') || params.has('capture')) return;
-    root.classList.add('decklight-authoring');
-    const systems = [...document.querySelectorAll('meta[name="decklight-design-system-missing"]')].map((m) => m.content);
-    const slides = instance._sections.map((s, i) => [i + 1, s.getAttribute('data-ds-missing')]).filter(([, why]) => why);
-    if (!systems.length && !slides.length) return;
-    if (systems.length) {
-      // the row in Check deck… says the same, with the fix when a registered marketplace holds the update
-      problemToast(`design ${systems.length === 1 ? 'system' : 'systems'} not on this machine: ${systems.map((x) => x.split(' — ')[0]).join('; ')}`
-        + ` — ${systems.length === 1 ? '1 problem' : `${systems.length} problems`}`, { rule: 'ds-unresolved' });
-    } else {
-      toast(`slide ${slides[0][0]}: ${slides[0][1]}${slides.length > 1 ? ` (and ${slides.length - 1} more)` : ''} — shown as plain content`, 7000);
-    }
-    for (const m of systems) debugLog('design-system', `missing ${m}`);
-    for (const [n, why] of slides) debugLog('design-system', `slide ${n}: ${why}`);
-  });
-  // A deck written for an older major of its design system (SPEC
-  // DESIGN_SYSTEM_MIGRATIONS): the server says so in a meta, with the renames
-  // and what moves them; said once a session while authoring, like the
-  // off-brand theme, because the slides only lose colours and say nothing.
-  // The toast is a POINTER (PRESENTING_EDITING): the whole sentence, and
-  // Migrate, are Check deck…'s row for it, where every other problem is too,
-  // so it says there is one with a fix and opens the panel on that row. It
-  // stays up until the author dismisses it or goes; once migrated the deck
-  // records the version, the meta is gone, and so is the toast.
-  editmode.settled?.().then(() => {
-    if (!editmode.available() || printMode || params.has('embedded') || params.has('capture')) return;
-    for (const m of document.querySelectorAll('meta[name="decklight-design-system-behind"]')) {
-      debugLog('design-system', `behind: ${m.content}`);
-      const key = `decklight-design-system-behind:${location.pathname}:${m.content}`;
-      try { if (sessionStorage.getItem(key)) continue; sessionStorage.setItem(key, '1'); } catch { /* no storage: say it each load */ }
-      const ref = m.getAttribute('data-ref');
-      const title = m.content.split(':')[0];
-      problemToast(`${title}: this deck is behind the version this machine serves — 1 problem with a fix`, { rule: 'ds-behind', ref });
-    }
-    offerMarketplaceUpdates();
-  });
-  // The marketplace auto-check (SPEC MARKETPLACES_SCREEN), when the author
-  // turned it on: what it found behind, offered in ONE toast that stays.
-  // Update is ⏎ on that row of Marketplaces… (the update, then what's new
-  // and any Migrate it brings); Dismiss is remembered by the server at that
-  // commit, so the same update is not offered again. Once a session per
-  // offer, because every write reloads the page. Asked on load and again
-  // when a starting server's check lands; it never updates anything itself.
-  let offerToast = null;
-  async function offerMarketplaceUpdates() {
-    if (!editmode.available() || printMode || params.has('embedded') || params.has('capture')) return;
-    let offers = [];
-    try {
-      const j = await (await deckFetch(`${editmode.base()}${EDIT_ROUTES.getMarketplaceAutoCheck.path}`)).json();
-      offers = j?.ok ? j.offers ?? [] : [];
-    } catch { return; }
-    const key = `decklight-marketplace-offer:${offers.map((o) => `${o.name}@${o.remote}`).join(',')}`;
-    try { if (!offers.length || sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { if (!offers.length) return; }
-    for (const o of offers) debugLog('marketplace', `offered: ${o.text}`);
-    offerToast?.close();
-    const dismiss = () => Promise.all(offers.map((o) => deckFetch(`${editmode.base()}${EDIT_ROUTES.postMarketplaceAutoCheck.path}`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dismiss: o.name, remote: o.remote }),
-    }).catch(() => {})));
-    offerToast = actionToast(autoCheckToastText(offers), [
-      ...(offers.length === 1 ? [['Update', () => { marketplaces.open({ update: offers[0].name }); }]] : []),
-      ['Marketplaces…', () => { marketplaces.open(); }],
-    ], { onDismiss: dismiss });
-  }
-  editmode.onMarketplaces?.(() => { offerMarketplaceUpdates(); });
-  // the languages' state, read once write mode is up, so the palette knows
-  // what is behind; a translation's panel follows the slide on screen
-  editmode.onReady?.(() => languages.warm());
+  let authoring, editbar, styleClip, addContent, clipboard, deckSettings, findReplace, openInEditor;
+  const access = createEditorConnection({ root, config, params, printMode, captureMode, instance, overlays, toast, actionToast, debugLog, debugReload });
+  let editmode = access.readOnly;
+  const reader = createReaderPanels({ root, instance, overlays, narration, notesDraftOf });
+  inspector = reader.inspector;
+  const deckHistory = (direction) => access.call(() => editmode.deckHistory(direction));
+  const toggleAgentAsk = () => access.call(() => editmode.toggleAgentAsk());
+  const toggleEditor = () => {
+    if (instance.state.totalSlides) access.call(() => (editmode === access.readOnly ? reader.notes() : editmode.toggleEditor()));
+  };
+  instance.wizard = (...args) => access.call(() => editmode.wizard(...args));
+  instance.restore = {
+    open: (...args) => access.call(() => editmode.restore.open(...args)),
+    close: () => editmode.restore.close(),
+    list: () => editmode.restore.list(),
+  };
   instance.on('slide', () => languages.slideChanged());
+
+  function installEditor(editor, connection) {
+    reader.inspector.close();
+    ({
+      editmode, authoring, editbar, styleClip, addContent, clipboard, deckSettings, findReplace, openInEditor,
+      marketplaces, designSystems, conceptsEditor, slideTemplates, conceptTools, layoutPicker, inspector,
+    } = editor.installEditor({
+      root, config, params, instance, overlays, stage, printMode, captureMode,
+      toast, actionToast, problemToast, progressToast, debugLog, debugReload, copyText,
+      choiceCard, fonts, languages, narration, review, sources, themes, deckCheck,
+      notesDraftOf, notesSegs, toggleCaptions, toggleEditor, deckHistory, cycleLayout,
+      layout, layoutVariant, settleVariant, showVariant, pickerSystems, plainVariant, autoPinY, splitContent,
+      refreshSlide, setHidden,
+      present: access.connectPresenting,
+      upstream: access.readOnly.history,
+      overviewSlide: () => (overviewEl ? ovSel + 1 : null),
+      toggleOverviewAfterReload: () => {
+        let again = false;
+        try { again = sessionStorage.getItem(OVERVIEW_OPEN_KEY) === '1'; sessionStorage.removeItem(OVERVIEW_OPEN_KEY); } catch { /* no storage */ }
+        if (again && !overviewEl) toggleOverview();
+      },
+      takePendingReview: () => {
+        const pending = reviewOpenWanted;
+        reviewOpenWanted = false;
+        return pending;
+      },
+    }, connection));
+    return editmode.settled();
+  }
 
   // The video export (PRESENTING_OUTPUT): which slides, and how — format,
   // quality, subtitles — on one card, then the door every export uses. A range
@@ -4113,177 +3920,6 @@ export function init(userConfig = {}) {
     });
   }
 
-  // R programmatically — and what the headless overlay harness drives, since
-  // it cannot reach a git server to populate the real list.
-  instance.restore = editmode.restore;
-  // The engine wizard (ENGINES#WIZARD), for drivers that cannot click the
-  // palette's Configure rows. Same write-mode gate either way.
-  instance.wizard = editmode.wizard;
-  // Double-click text to edit it, drop a picture to add it (authoring.js):
-  // the two gestures every editor teaches, on top of the routes above.
-  const authoring = createAuthoring({ root, instance, toast, editmode, debugLog });
-  // Editing's face (editbar.js): the bar E opens, and click-to-select on the
-  // slide. A surface over the gestures and keys above, never a second path.
-  const editbar = createEditBar({
-    root, instance, editmode, authoring, toast, debugLog,
-    toggleEditor, cycleLayout, deckHistory,
-    enabled: () => !printMode && !params.has('embedded') && !captureMode,
-    addMenu: (btn) => addContent.open(btn),
-    layoutMenu: () => layoutPicker.open(),
-  });
-  // The layout picker (layout-picker.js): the bar's Layout button and the
-  // palette's Slide layout…; every write goes through the edit server
-  const layoutCommit = createEditCommit(editmode);
-  layoutPicker = createLayoutPicker({
-    root, toast, debugLog: (...a) => debugLog(...a),
-    slideOf: () => instance.state.slide,
-    sectionAt: (idx) => instance._sections[idx - 1],
-    available: () => editmode.available(),
-    unavailableMessage: () => editmode.cannot('picking a layout'),
-    anchor: () => editbar.layoutButton(),
-    opening: () => overlays.opening(layoutPicker),
-    page: {
-      systems: pickerSystems,
-      // the ring of the slide as a PLAIN slide: what it can take once out of a template
-      ring: (idx) => {
-        const sec = instance._sections[idx - 1];
-        if (!sec) return [];
-        if (!sec.hasAttribute('data-template')) return layout.ring(idx);
-        const plain = plainVariant(sec).section;
-        return ringFor({ autoPins: autoPinY(plain, config) !== null, hasSplitPair: splitContent(plain).length > 1 });
-      },
-      plan: async (idx, ref) => {
-        const q = new URLSearchParams({ slide: String(idx), template: ref });
-        const r = await boundedFetch(`${editmode.base()}${EDIT_ROUTES.getSlideTemplatePreview.path}?${q}`);
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok || !j.ok) throw new Error(j.error || `the edit server answered ${r.status}`);
-        return j;
-      },
-      variant: layoutVariant,
-      settle: settleVariant,
-      show: showVariant,
-      pick: (name, idx) => { layout.pick(name, idx); editbar.refresh(); },
-      // a template is laid out at load, so this write reloads every page (not quiet)
-      sendTemplate: (body) => layoutCommit.post(EDIT_ROUTES.postSlideTemplate, body, { quiet: false }),
-      slideSize: () => ({ width: config.width, height: config.height }),
-    },
-  });
-  overlays.register(layoutPicker);
-  // another slide, or another page's pick of this one: the picker is about a slide that has changed
-  instance.on('slide', () => layoutPicker.cancel());
-  root.addEventListener('decklight:layout', () => layoutPicker.cancel());
-  // Moving things within a slide (element-move.js): the menu's Move rows, Control-Shift-↑ / ↓ and the handle's drag
-  editmode.setElementMove(createElementMove({
-    root, instance, editmode, toast, debugLog, select: (el) => editbar.selectNode(el, { exact: true }),
-  }));
-  // Several selected (several.js): ⇧-click adds to the selection, and what changes one changes all, one undo
-  const several = createSeveral({ instance, editmode, editbar, toast, styleClip: () => styleClip, shapes: () => instance._shapes });
-  editmode.setSeveral(several, () => editbar.selectedAll());
-  // Open in your editor (open-in-editor.js): a slide or an element at its
-  // line in the deck file, in the author's code editor, asked once which
-  const openInEditor = createOpenInEditor({ editmode, choiceCard, toast, actionToast, debugLog });
-  editmode.setOpenInEditor(openInEditor);
-  editmode.settled?.().then(() => openInEditor.refresh());
-  // Add ▾ (add-content.js): a heading, words, a list, a table, code, two
-  // columns, a diagram or a chart onto the slide, in place and ready to type
-  const addContent = createAddContent({ root, instance, editmode, authoring, editbar, toast, debugLog });
-  // …and Duplicate (the menu's row, ⌘D), which puts a copy in the same way
-  editmode.setAddContent(addContent);
-  // ⌘C / ⌘X / ⌘V in write mode (clipboard.js): a selected element copied as the
-  // file has it, cut, and pasted after the selection here or in another deck;
-  // a picture on the clipboard goes on the slide as a dropped one does, words as a paragraph or a list
-  const clipboard = createClipboard({ editmode, authoring, editbar, addContent, toast, several,
-    // a slide copied and pasted (Slide ▸, ⌘C / ⌘V in the overview): the overview's chosen cell, else the slide on screen
-    overviewSlide: () => (overviewEl ? ovSel + 1 : null), currentSlide: () => instance.state.slide });
-  editmode.setClipboard?.(clipboard);
-  instance._clipboard = clipboard;
-  instance._addContent = addContent;   // the render harness drives Add's video path through it
-  // Pictures after the drop (pictures.js, PRESENTING_EDITING): resize, alt,
-  // replace, caption, and the slide's background, each shown at once. A
-  // background is the engine's to draw: its layer again for the one slide,
-  // and the bleed behind the stage when that slide is the one on screen.
-  const pictures = createPictures({
-    root, instance, editmode, editbar, authoring, toast, debugLog,
-    inspector: () => inspector,
-  });
-  editmode.setPictures(pictures);
-  // how wide a block may be: side handles on a chart, text, a list, a quote, a table, code (block-resize.js)
-  instance._blockResize = createBlockResize({ root, instance: () => instance, editmode: () => editmode, editbar: () => editbar, toast });
-  // Hide / Unhide this slide on the bar's Slide ▾ and the right-click
-  // Slide ▸ too, for the slide the menu was opened on: the palette's row,
-  // the same write (setHidden, HIDDEN_SLIDES)
-  // …and Deck settings…, what the whole deck's file says (deck-settings.js)
-  const deckSettings = createDeckSettings({ root, overlays, editmode: () => editmode, toast });
-  instance._deckSettings = deckSettings;
-  const findReplace = createFindReplace({ root, overlays, toast, instance: () => instance, editmode: () => editmode });
-  instance._findReplace = findReplace;
-  // Turn into ▸ on the element menu: a text block made another kind (turn-into.js)
-  editmode.setTurnInto(createTurnInto({ instance: () => instance, editmode: () => editmode, toast }));
-  editmode.setConversationMenu(createConversationMenu({ editmode: () => editmode, toast }));
-  editmode.setSlideRows((slide) => {
-    const hidden = !!instance._sections?.[slide - 1]?.hasAttribute('data-hidden');
-    return [
-      { label: `${hidden ? 'Unhide' : 'Hide'} this slide`, run: () => setHidden(slide, !hidden) },
-      // copy and paste a whole slide, here or in another deck (clipboard.js); its source read as the menu opens
-      ...(clipboard ? (clipboard.holdSlide(slide), [
-        { label: 'Copy slide', run: () => clipboard.copySlide(slide) },
-        { label: 'Paste slide', run: () => clipboard.paste() },
-      ]) : []),
-      { label: 'Deck settings…', run: () => deckSettings.open() },
-    ];
-  });
-  instance._pictures = pictures;
-  // A diagram's shapes moved, resized, added and duplicated (shapes.js): over
-  // the selection the bar makes, through the element menu's rows
-  const shapes = createShapes({ root, instance, editmode, editbar, authoring, toast, debugLog });
-  editmode.setShapes(shapes);
-  instance._shapes = shapes;
-  // a diagram's canvas: more room or less from its edges, fitted to the drawing (canvas.js)
-  const canvas = createCanvas({ root, instance, editmode, editbar, toast, debugLog });
-  editmode.setCanvas?.(canvas);
-  instance._canvas = canvas;
-  inspector = createInspector({
-    root, overlays, toast, copyText,
-    pictures: () => pictures,
-    // the Colors tab's Concept row: the deck's concepts, and an attach in place
-    concepts: () => (conceptTools ? {
-      names: () => conceptsOn(stage, config.concepts ?? {}).map((c) => c.name),
-      fill: (name) => conceptFill(name, config.concepts ?? {}),
-      set: (el, name) => {
-        if (name !== null && !/^[a-z][a-z0-9-]{0,40}$/i.test(name)) { toast('a concept is a name: letters, digits and dashes, starting with a letter', 3200); return null; }
-        return conceptTools.attach([el], name);
-      },
-      // Concept colors…, at `name`'s row: the inspector's way into the deck's concepts
-      edit: (name) => conceptsEditor.open({ select: name }),
-    } : null),
-    instance: () => instance, stage: () => stage,
-    editmode: () => editmode, editbar: () => editbar,
-    review: () => review, narration: () => narration, sources: () => sources,
-    // the deck's brand (SPEC BRAND_PALETTE): held to it or not, and the theme on screen
-    brand: () => ({ locked: themes.brandLocked(), theme: themes.currentTheme() }),
-    // a chart's numbers changed in the Data tab (chartgrid.js): drawn again from its element
-    redrawChart: (el) => { const sec = el?.isConnected ? el.closest('section') : null; if (sec) refreshSlide(sec, { charts: el, scan: el }); },
-  });
-  // the inspector's tabs are a list a feature adds its own to (addTab); the
-  // render harnesses reach it here, as they reach pictures and shapes
-  instance._inspector = inspector;
-  // the Slide tab, beside Info with nothing selected (PRESENTING_EDITING):
-  // the slide's chapter, transition, hidden, planned time and background, set in place
-  inspector.addTab(createSlideSettings({ instance: () => instance, editmode: () => editmode, toast, setHidden, pictures: () => pictures }).tab, { after: 'info' });
-  // the Builds tab (builds-panel.js): the slide's clicks in play order, with or without a selection
-  // a node's build settings changed in place (build-edit.js): the Builds tab's, Build ▸'s, Animate ▸'s
-  const buildEdit = createBuildEdit({ instance, editmode, toast });
-  editmode.setBuildEdit(buildEdit);
-  instance._buildEdit = buildEdit;   // a build changed in place, for the render harnesses
-  inspector.addTab(createBuildsPanel({
-    instance: () => instance, select: (node) => editbar.selectNode(node, { exact: true }),
-    edit: buildEdit, writable: () => !!editmode.available?.(), toast,
-    waiting: { shown: () => editbar.showWaiting(), set: (v) => editbar.setShowWaiting(v), onChange: (fn) => editbar.onWaitingChange(fn) },
-  }).tab, { after: 'data' });
-  // a selected block's settings as fields: a code block's language, line numbers, fit and steps
-  inspector.addTab(createOptionsTab({ instance: () => instance, editmode: () => editmode, toast }).tab, { after: 'data' });
-  // the content editor's way back to the inspector (its HTML tab's other end)
-  editmode.setInspectorOpener?.(() => inspector?.open());
   // Check deck… (palette, SPEC PRESENTING): the open deck's own lint, slide by
   // slide. An inactive slide is display:none, so overflow is measured under
   // the same momentary .pin-measure the pinned titles use.
@@ -4320,26 +3956,11 @@ export function init(userConfig = {}) {
     askAgent: () => (editmode?.available() && editmode.agents().length ? (a) => editmode.askAgent(a) : null),
     explainAgent: () => (editmode?.available() && editmode.agents().length ? (a) => editmode.explainAgent(a) : null),
   });
-  // a review just finished: show what it found; what the panel lists changed under it: read again
-  editmode.onReview?.((r) => { if (r.findings.length && reviewOpenWanted) { reviewOpenWanted = false; deckCheck.open(); } else deckCheck.refresh(); });
-  editmode.onWrite?.(() => deckCheck.refresh());
   for (const ev of ['decklight:theme', 'decklight:concepts', 'decklight:layout']) root.addEventListener(ev, () => deckCheck.refresh());
   instance.check = () => deckCheck.check();
-  // the clipped badge on write mode's slide number: Check deck…, on that slide's row
-  editmode.setCheckOpener?.((select) => deckCheck.open(select));
   instance._deckCheck = deckCheck;
-  // the review a quick fix opens (#907): its candidate, stops and decisions, for a headless probe
-  instance._fixReview = editmode.fixReview;
-
-  // the element menu's Inspect, Colors… and Type… (PRESENTING): select what
-  // the menu was opened on, then show it in the inspector on that tab
-  instance._selection = () => editbar.selected();   // what is selected, for the render harnesses
-  instance._selectionAll = () => editbar.selectedAll();   // everything selected, the primary first
-  instance._selectNode = (node, opts) => editbar.selectNode(node, opts);   // and a node inside a block selected, as the breadcrumb does
-  editmode.setInspect((t, tab, side = null) => {
-    if (t?.node) editbar.selectNode(t.node, { exact: true });
-    inspector.open({ tab, side });
-  });
+  const fixture = editorFixture();
+  access.start(fixture, installEditor);
 
   // `hasTracks`, not `track`: narration is OFF until somebody picks, so a deck
   // that ships audio has no chosen track to test for — and `?voiceover` is

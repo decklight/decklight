@@ -88,7 +88,7 @@ import { clickMismatchText } from '../../shared/click-match.mjs';
 import { attributeFindings, configFindings } from '../../shared/vocabulary.mjs';
 import { fence } from '../../shared/agent-fence.mjs';
 import { injectedIn, createSpotlight } from './pick.js';
-import { fileElementAt } from './element-move.js';
+import { fileElementAt } from './element-path.js';
 import { aiIcon } from './aiicon.js';
 import { IS_MAC } from './undo-chord.js';
 import { deckFetch } from './session.js';
