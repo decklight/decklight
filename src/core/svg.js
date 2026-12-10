@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { runtimeState } from './runtime-state.js';
+
 // SVG id-namespacing — SPEC SVG_DIAGRAMS. Eliminates the defs-collision bug class:
 // every inline <svg> gets a unique prefix on all ids, with url(#…) and
 // href="#…" references rewritten within that svg only.
@@ -21,8 +23,7 @@
 const SHAPES = 'rect, circle, ellipse, polygon, polyline, path';
 
 const FILL_TOKEN = /^--d-fill-[1-6](?:-in)?$/;
-let slotOfRole = new Map();   // role token → the fill token it stands for ('--d-fill-3', '--d-fill-3-in')
-let roleOfSlot = new Map();   // …and back
+const roles = runtimeState('svg-roles', () => ({ slotOfRole: new Map(), roleOfSlot: new Map(), roleConcepts: {} }));
 
 /**
  * The fill roles of the page's design systems (`pageDesignSystems()` values):
@@ -43,10 +44,10 @@ export function fillRolesOf(systems) {
 
 /** Make `map` (`fillRolesOf`) the fills' roles from now on; empty, every fill is its contract token, as before roles. */
 export function setFillRoles(map = {}) {
-  slotOfRole = new Map(); roleOfSlot = new Map();
+  roles.slotOfRole = new Map(); roles.roleOfSlot = new Map();
   for (const [fill, role] of Object.entries(map ?? {})) {
-    if (!FILL_TOKEN.test(fill) || !/^--[A-Za-z0-9_-]+$/.test(String(role)) || slotOfRole.has(role)) continue;
-    slotOfRole.set(role, fill); roleOfSlot.set(fill, role);
+    if (!FILL_TOKEN.test(fill) || !/^--[A-Za-z0-9_-]+$/.test(String(role)) || roles.slotOfRole.has(role)) continue;
+    roles.slotOfRole.set(role, fill); roles.roleOfSlot.set(fill, role);
   }
 }
 
@@ -55,14 +56,14 @@ const ROLE_VAR = /^\s*var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*(?:#[0-9a-f]{3,8}|var\
 
 /** A fill as the slot it stands for: a fill role becomes `var(--d-fill-N[-in])`; anything else is returned as it is. */
 export function asSlotFill(value) {
-  const m = slotOfRole.size ? ROLE_VAR.exec(value ?? '') : null;
-  const fill = m && slotOfRole.get(m[1]);
+  const m = roles.slotOfRole.size ? ROLE_VAR.exec(value ?? '') : null;
+  const fill = m && roles.slotOfRole.get(m[1]);
   return fill ? `var(${fill})` : value;
 }
 
 /** What to paint for a fill token (`--d-fill-3`, `--d-fill-3-in`): the role mapped to it, the token behind it; else the token. */
 export function slotPaint(token) {
-  const role = roleOfSlot.get(token);
+  const role = roles.roleOfSlot.get(token);
   return role ? `var(${role}, var(${token}))` : `var(${token})`;
 }
 
@@ -118,15 +119,14 @@ export function applyConcepts(root, concepts = {}) {
 // transcript and in the diagrams. The bubble is painted the concept's slot
 // (`--turn-concept`, read by decklight.css), its words the diagram ink.
 const CONCEPT_NAME = /^[a-z][a-z0-9-]{0,40}$/i;
-let roleConcepts = {};
-/** The configuration's `roleConcepts`, a role's concept: set once at init. */
+/** The configuration's `roles.roleConcepts`, a role's concept: set once at init. */
 export function setRoleConcepts(map) {
-  roleConcepts = map && typeof map === 'object' && !Array.isArray(map) ? map : {};
+  roles.roleConcepts = map && typeof map === 'object' && !Array.isArray(map) ? map : {};
 }
 /** The concept a conversation's turn wears, or null: its own, else its role's. */
 export function turnConcept(turn) {
   const own = turn.getAttribute('data-concept');
-  const name = own || roleConcepts[turn.getAttribute('data-role') ?? ''];
+  const name = own || roles.roleConcepts[turn.getAttribute('data-role') ?? ''];
   return typeof name === 'string' && CONCEPT_NAME.test(name) ? name : null;
 }
 function paintTurns(root, concepts = {}) {

@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { runtimeState } from './runtime-state.js';
+
 // Builds engine — SPEC BUILDS.
 // The container opts in; the engine claims children. A step is either a DOM
 // element or one unit of a registered provider's count.
@@ -14,7 +16,7 @@ const CONTAINER_TAGS = new Set(['UL', 'OL', 'TABLE', 'TBODY', 'DL', 'SVG']);
 const SVG_SKIP = new Set(['defs', 'title', 'desc', 'style', 'metadata', 'mask', 'clippath']);
 
 // element → provider registration ({count, apply, label}), shared across instances.
-const providerRegistry = new Map();
+const providerRegistry = runtimeState('build-providers', () => new Map());
 
 export function registerProvider(el, provider) {
   providerRegistry.set(el, provider);

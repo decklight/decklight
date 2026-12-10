@@ -47,7 +47,7 @@ import { sseChannel } from './serve.mjs';
  * what the mode adds to the probe, computed on every call so a ping is never
  * stale.
  */
-export function createDeckRoutes(deckPath, { noTrust, locked = null, review, extras = async () => ({}) }) {
+export function createDeckRoutes(deckPath, { noTrust, locked = null, review, editorVersion = null, extras = async () => ({}) }) {
   const name = basename(deckPath);
   const digest = (path) => createHash('sha256').update(normalizeDeckPath(path)).digest('hex');
   const identities = new Set([digest(deckPath)]);
@@ -66,7 +66,15 @@ export function createDeckRoutes(deckPath, { noTrust, locked = null, review, ext
   const routes = new Map([
     // CORS is the gate's to grant (serve.mjs): only a deck opened from disk
     // gets any, and only here, for an answer that says nothing of the deck
-    [routeKey(EDIT_ROUTES.getPing), async ({ req, json, CORS, session }) => json(200, session ? { ...(await ping()), session: true } : { ok: true, name, session: false, ...(req?.headers?.origin === 'null' ? { fileIds } : {}) }, CORS)],
+    [routeKey(EDIT_ROUTES.getPing), async ({ req, json, CORS, session }) => {
+      if (!session) {
+        return json(200, { ok: true, name, session: false, ...(req?.headers?.origin === 'null' ? { fileIds } : {}) }, CORS);
+      }
+      const info = await ping();
+      const headers = editorVersion && !info.noTrust
+        ? { ...CORS, 'x-decklight-editor-version': editorVersion } : CORS;
+      return json(200, { ...info, session: true }, headers);
+    }],
     [routeKey(EDIT_ROUTES.getEvents), ({ req, res, CORS }) => { channel.add(req, res, CORS); }],
   ]);
 

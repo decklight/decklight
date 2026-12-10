@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { runtimeState } from './runtime-state.js';
+
 // The mechanics every overlay in the engine repeats: dismiss on a backdrop
 // click, move a wrap-around selection through a list of rows, and take the
 // keyboard while you are up. Nine overlays wired the first by hand and five the
@@ -16,7 +18,7 @@ export function isImeKey(event) {
   return event.isComposing || event.keyCode === 229;
 }
 
-const focusStacks = new WeakMap();
+const focusStacks = runtimeState('overlay-focus', () => new WeakMap());
 let optionId = 0;
 
 export function activeOption(control, row) {

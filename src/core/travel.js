@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { runtimeState } from './runtime-state.js';
+
 /**
  * A token that travels along a wire (SPEC BUILD_ENTRANCES, `travel`).
  *
@@ -103,10 +105,10 @@ function ease(t) {
 const ms = (v) => { const s = String(v ?? '').trim(); const n = parseFloat(s); return Number.isFinite(n) ? (s.endsWith('ms') ? n : n * 1000) : 0; };
 
 // step element → its token: { token, wire, key, shape, text?, est }
-const tokens = new WeakMap();
+const tokens = runtimeState('travel-tokens', () => new WeakMap());
 // step element → the trip under way: { rec, t0, dur, fade, repeat, arrive, pulsed, pulse }
-const running = new Map();
-let frameHandle = null;
+const running = runtimeState('travel-running', () => new Map());
+const frame = runtimeState('travel-frame', () => ({ handle: null }));
 
 /** What a token is drawn from: rebuilt when any of it changes. */
 const keyOf = (el) => `${el.getAttribute('data-label') ?? ''}\u0000${el.getAttribute('data-concept') ?? ''}`;
@@ -353,12 +355,12 @@ export function tick(t = cfg.now()) {
  * first to fire running the tick.
  */
 function schedule() {
-  if (frameHandle) return;
+  if (frame.handle) return;
   const h = { done: false, raf: 0, timer: 0 };
-  const once = () => { if (h.done) return; h.done = true; frameHandle = null; if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(h.raf); clearTimeout(h.timer); tick(); };
+  const once = () => { if (h.done) return; h.done = true; frame.handle = null; if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(h.raf); clearTimeout(h.timer); tick(); };
   h.raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(once) : 0;
   h.timer = setTimeout(once, 40);
-  frameHandle = h;
+  frame.handle = h;
 }
 
 /** Every trip stopped, every token at its end state (the overview opens, a still is taken). */

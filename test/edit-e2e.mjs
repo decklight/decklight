@@ -32,7 +32,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { spawn, execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findChrome } from '../tools/chrome.mjs';
 import { nextFreePort } from '../cli/port-conflict.mjs';
 import { writeFakeBin } from './helpers.mjs';
@@ -188,13 +188,13 @@ const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'decklight-edit-e2e-
 writeFileSync(path.join(dir, 'picture.png'), PNG);
 const servers = [];
 let nextPort = 8930;
-async function serve(name, env = {}) {
+async function serve(name, env = {}, flags = []) {
   const file = path.join(dir, `${name}.html`);
   writeFileSync(file, FIXTURES[name]);
   const port = await nextFreePort(nextPort);
   nextPort = port + 1;
   const log = [];
-  const child = spawn(process.execPath, [path.join(root, 'cli', 'edit.mjs'), `${name}.html`, '--port', String(port), '--no-git'],
+  const child = spawn(process.execPath, [path.join(root, 'cli', 'edit.mjs'), `${name}.html`, '--port', String(port), '--no-git', ...flags],
     { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, DECKLIGHT_NO_UPDATE_CHECK: '1', ...env } });
   child.stdout.on('data', (b) => log.push(String(b)));
   child.stderr.on('data', (b) => log.push(String(b)));
@@ -207,7 +207,7 @@ async function serve(name, env = {}) {
   }
   if (!up) throw new Error(`the edit server for ${name} never answered on ${port}:\n${log.join('').slice(-1500)}`);
   return {
-    url,
+    url, file,
     read: () => readFileSync(file, 'utf8'),
     reset: () => writeFileSync(file, FIXTURES[name]),
     log: () => log.join(''),
@@ -232,7 +232,8 @@ async function open(srv, hash) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(srv.url + hash);
-  await page.waitForSelector(`${ACTIVE}`);
+  await page.waitForSelector(ACTIVE);
+  await page.locator('.eb-add').waitFor();
   await wait(1200);
   await page.keyboard.press('Escape');   // a fresh browser opens on the editing tour
   await wait(250);
@@ -270,6 +271,96 @@ async function scenario(name, fn) {
 }
 
 try {
+  await scenario('editor load', async () => {
+    const editorPath = '/decklight-edit.js';
+    FIXTURES['delivery-write'] = FIXTURES.diagram;
+    FIXTURES['delivery-view'] = FIXTURES.text;
+    FIXTURES['delivery-file'] = FIXTURES.text;
+    const isEditor = (url) => new URL(url).pathname === editorPath;
+    const instrumentListeners = () => {
+      const addListener = document.addEventListener;
+      const addWindowListener = window.addEventListener;
+      window.__editorClipboardListeners = [];
+      window.__editorPointerListeners = [];
+      const fromEditor = () => new Error().stack.includes('/decklight-edit.js?');
+      window.addEventListener = function (event, ...args) {
+        if (['pointercancel', 'pointermove', 'pointerup'].includes(event) && fromEditor()) window.__editorPointerListeners.push(event);
+        return addWindowListener.call(this, event, ...args);
+      };
+      document.addEventListener = function (event, ...args) {
+        if (['cut', 'copy', 'paste'].includes(event) && fromEditor()) window.__editorClipboardListeners.push(event);
+        return addListener.call(this, event, ...args);
+      };
+    };
+    const srv = await serve('delivery-write');
+    const page = await browser.newPage();
+    await page.addInitScript(instrumentListeners);
+    page.on('pageerror', (error) => errors.push(error.message));
+    const order = [];
+    page.on('response', (res) => { if (new URL(res.url()).pathname === '/deck/ping') order.push('ping'); });
+    page.on('request', (req) => { if (isEditor(req.url())) order.push('editor'); });
+    await page.route('**/deck/ping', async (route) => {
+      await page.waitForSelector(ACTIVE);
+      check('editor load', 'presenter starts while ping is held', order.length === 0 && !await page.locator('.eb-add').count());
+      await route.continue();
+    });
+    await page.goto(srv.url);
+    await page.locator('.eb-add').waitFor();
+    check('editor load', 'the edit bar appears after the authenticated ping and editor request', order.join(',') === 'ping,editor', order);
+    check('editor load', 'the editor registers clipboard and diagram listeners in write mode',
+      await page.evaluate(() => window.__editorClipboardListeners.length >= 3 && window.__editorPointerListeners.length >= 3));
+    await page.close();
+
+    const noTrust = await serve('delivery-view', {}, ['--no-trust']);
+    const viewer = await browser.newPage();
+    viewer.on('pageerror', (error) => errors.push(error.message));
+    const viewerScripts = [];
+    viewer.on('request', (req) => { if (req.resourceType() === 'script') viewerScripts.push(new URL(req.url()).pathname); });
+    await viewer.addInitScript(instrumentListeners);
+    await viewer.goto(noTrust.url);
+    await viewer.waitForSelector(ACTIVE);
+    await viewer.keyboard.press('Escape');
+    await viewer.keyboard.press('ArrowRight');
+    const refused = await viewer.request.get(new URL(editorPath, noTrust.url).href);
+    check('editor load', 'no-trust does not request the editor and does not serve the asset',
+      !viewerScripts.includes(editorPath) && refused.status() === 404, viewerScripts);
+    check('editor load', 'no-trust has no editor clipboard listeners',
+      await viewer.evaluate(() => window.__editorClipboardListeners.length === 0));
+    check('editor load', 'no-trust has no window pointer listeners from diagram editing',
+      await viewer.evaluate(() => window.__editorPointerListeners.length === 0));
+    await viewer.close();
+
+    const local = await serve('delivery-file');
+    const base = new URL(local.url).origin;
+    const js = readFileSync(path.join(root, 'dist', 'decklight.js'));
+    writeFileSync(path.join(dir, 'delivery-presenter.js'), js);
+    writeFileSync(local.file, local.read().replace('"theme": "aurora"',
+      '"theme": "aurora", "edit": { "url": ' + JSON.stringify(base) + ' }')
+      .replace('</head>', '<script src="delivery-presenter.js" data-decklight-runtime="js"></script></head>'));
+    const fromDisk = await browser.newPage();
+    fromDisk.on('pageerror', (error) => errors.push(error.message));
+    const editorRequests = [];
+    fromDisk.on('request', (req) => { if (isEditor(req.url())) editorRequests.push(req.url()); });
+    await fromDisk.goto(pathToFileURL(local.file).href);
+    await fromDisk.getByRole('button', { name: 'Open served deck' }).click();
+    await fromDisk.locator('.eb-add').waitFor();
+    check('editor load', 'opening the served copy from disk loads the editor from the matching loopback server',
+      editorRequests.length === 1 && new URL(editorRequests[0]).origin === base, editorRequests);
+    await fromDisk.close();
+
+    const bundled = path.join(dir, 'standalone.html');
+    execFileSync(process.execPath, [path.join(root, 'cli/decklight.mjs'), 'bundle', path.join(root, 'demo/intro.html'), '-o', bundled], { stdio: 'pipe' });
+    const offline = await browser.newPage({ offline: true });
+    offline.on('pageerror', (error) => errors.push(error.message));
+    const network = [];
+    offline.on('request', (req) => { if (/^https?:/.test(req.url())) network.push(req.url()); });
+    await offline.goto(pathToFileURL(bundled).href);
+    await offline.waitForSelector(ACTIVE);
+    await offline.keyboard.press('ArrowRight');
+    check('editor load', 'bundled demo presents offline with zero network requests', network.length === 0, network);
+    await offline.close();
+  });
+
   await scenario('writing', async () => {
     const srv = await serve('writing');
     const page = await open(srv, '#/1/0');
@@ -775,6 +866,8 @@ if (prompt.startsWith('Edit the Decklight deck file')) {
     await page.keyboard.press(`${MOD}+z`); await wait(1800);
     check('caption', 'one undo takes the caption back', picture.read() === original);
     for (const [name, stem] of [['Capture d’écran.png', 'capture-d-cran'], ['スクリーンショット.png', 'image']]) {
+      // A drop reloads the document. The next one must wait for the editing tools on that page.
+      await page.locator('.eb-add').waitFor();
       await page.locator(ACTIVE).evaluate((slide, { name, bytes }) => {
         const payload = new DataTransfer();
         payload.items.add(new File([Uint8Array.from(bytes)], name, { type: 'image/png' }));

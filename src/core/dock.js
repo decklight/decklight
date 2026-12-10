@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { runtimeState } from './runtime-state.js';
+
 /**
  * THE panel that sits BESIDE the slide rather than over it.
  *
@@ -63,11 +65,11 @@ const MIN_W = 320, MIN_H = 160;  // the least a docked panel is dragged to: its 
 // side is the widest claim there. Each panel used to write all three --dock-*
 // vars itself: docking the inspector right zeroed the agent's left gutter, and
 // closing either one let go of the other's, leaving a panel over the slide.
-const claims = new WeakMap();   // root → Map(panel token → { side, px })
+const claims = runtimeState('dock-widths', () => new WeakMap());   // root → Map(panel token → { side, px })
 
 // The panels that share a root's slot: token → { name, open, close, isOpen,
 // available, tab }. The order of registration is the order of the tabs.
-const panels = new WeakMap();   // root → Map(token → panel)
+const panels = runtimeState('dock-panels', () => new WeakMap());   // root → Map(token → panel)
 const panelsOf = (root) => { if (!panels.has(root)) panels.set(root, new Map()); return panels.get(root); };
 
 // The slot survives the reload a save causes. A docked panel open when the
@@ -107,7 +109,7 @@ export function reopenPanel(root) {
 // window is just somewhere else for it to be. One per root, like the slot: a
 // tab clicked out there opens its panel out there. Never remembered: a popup
 // needs a click to open, so the reload a save causes brings the panel home.
-const popouts = new WeakMap();   // root → Window
+const popouts = runtimeState('dock-popouts', () => new WeakMap());   // root → Window
 const popoutOf = (root) => { const w = popouts.get(root); return w && !w.closed ? w : null; };
 const editable = (t) => (/^(input|textarea|select)$/i.test(t?.tagName ?? '') && !t.readOnly) || !!t?.isContentEditable;
 
