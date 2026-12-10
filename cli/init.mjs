@@ -527,7 +527,7 @@ function starterDeck(title, themeNames, activeTheme, { inline = false, titleSlid
   // the way out, and `bundle` embeds it at hand-over. A few KB of slides, a
   // git history that is only slides, and nothing in the file that executes.
   // `--inline` is the self-contained scaffold: double-clickable, pinned to
-  // this version, 650 KB before the first slide.
+  // this version, about 1.4 MB before the first slide.
   if (!inline) {
     return `<!doctype html>
 <html lang="en">
@@ -633,8 +633,8 @@ Options:
   --dir <path>    target directory (default: current directory)
   --inline        a self-contained deck: runtime and themes embedded, so it
                   opens from disk without decklight — pinned to this version,
-                  ~650 KB before the first slide. The default is slides plus
-                  a JSON configuration block and no runtime in the file:
+                  about 1.4 MB before the first slide. The default is slides
+                  plus a JSON configuration block and no runtime in the file:
                   decklight serves the installed runtime into it, and
                   \`decklight bundle\` embeds it when the deck is handed over.
   --themes <sel>  with --inline, which themes to embed:
