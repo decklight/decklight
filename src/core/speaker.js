@@ -110,7 +110,7 @@ export function installSpeakerBridge(instance) {
   const deckUrl = () => {
     const u = new URL(location.href);
     u.searchParams.set('embedded', '');
-    // slides swapped in place by an outside edit (editmode.js): a new address,
+    // slides swapped in place by an outside edit (editmode-reload.js): a new address,
     // so the previews load the deck again rather than show the old slides
     if (instance._deckRev) u.searchParams.set('rev', String(instance._deckRev));
     u.hash = '';

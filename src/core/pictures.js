@@ -379,7 +379,7 @@ export function createPictures({
 
   return {
     /**
-     * Picture ▸'s rows for a target (editmode.js): a picture's own, or none.
+     * Picture ▸'s rows for a target (editmode-element.js): a picture's own, or none.
      * Always the same four, in order; one that cannot act is `disabled` (a
      * caption it has already, a size that is its own).
      */

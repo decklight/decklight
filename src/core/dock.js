@@ -75,7 +75,7 @@ const panelsOf = (root) => { if (!panels.has(root)) panels.set(root, new Map());
 // The slot survives the reload a save causes. A docked panel open when the
 // deck reloaded (the HTML editor's ⌘⏎, a dropped picture, an agent's edit)
 // used to be closed by it: the notes and the agent ask remembered themselves
-// (editmode.js), the inspector did not, and a docked panel that vanishes on
+// (editmode-notes.js, editmode-agent.js), the inspector did not, and a docked panel that vanishes on
 // ⌘⏎ reads as ⌘⏎ closing it. The slot remembers which panel holds it, per
 // TAB (sessionStorage: a preference would reopen the panel on every future
 // visit), and `reopenPanel` opens it again once the deck is back up.
@@ -87,7 +87,7 @@ const forgetOpen = (name) => { try { if (sessionStorage.getItem(OPEN_KEY()) === 
  * After a reload: the panel that held the slot, open again. Nothing when a
  * panel is already open (one that remembered itself in more detail, like the
  * notes with their caret), when the remembered panel cannot open on its own
- * (the HTML editor needs its element; editmode.js reopens that one) or is
+ * (the HTML editor needs its element; editmode-content.js reopens that one) or is
  * not available in this mode. True when a panel was opened here.
  */
 export function reopenPanel(root) {

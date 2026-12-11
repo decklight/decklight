@@ -1410,7 +1410,7 @@ the server waits for Git and saves the session's final state.
   **It docks** like the other panels (`dock.js`: float, left, right or bottom, right by default, one slot per deck with the tabs to the Inspector, the notes and the agent), stays open across the reload an edit causes, and `⏎` or a click goes to the row's slide without closing it; `←`/`→` keep driving the deck.
   **The toasts became pointers to it**: the behind, off-brand and missing-design-system toasts say there is a problem with a fix and open the panel on that row, instead of carrying the whole message and expiring.
   Otherwise read-only, in every mode. `instance.check()` returns the same findings, shaped like the CLI's `--json`, for a headless probe.
-- **A clipped slide says so on its number** (write mode, editing on; `src/core/editmode.js`, the measure in `src/core/overflow.js`).
+- **A clipped slide says so on its number** (write mode, editing on; `src/core/editmode-commit.js`, the measure in `src/core/overflow.js`).
   The guardrail's `data-overflow` used to reach an author editing by hand only as a console line or a row in Check deck…, so a slide could clip for an hour unseen.
   While the slide on stage is clipped, the slide number at the top right carries a **clipped** badge in the guardrail's red, drawn toward the theme's text so it reads on a dark canvas and a light one; its tooltip and its label say what clips and by how much (*clipped: a code block runs 84px past the bottom of its box*), from the same measure as the guardrail and the inspector's fit row, and a click opens Check deck… on that slide's `overflow` row.
   It follows the attribute, wherever it changes: a reload, an edit made in place, the overflow watch's own re-check; it is gone the moment the slide fits.
@@ -2533,8 +2533,10 @@ decklight/
                  state and keyboard: themes.js (switching, packs, generator, picker), sources.js (SLIDE_SOURCES: what a
                  slide is standing on, and its editor), inspector.js + inspect-facts.js (the I key: all about the slide
                  or the selection), narration.js (voice, captions,
-                 character, the recorders), editmode.js (live reload, notes editor, element edit mode, agents
-                 and the chip that says one is still working, undo/redo, restore), hud.js (clock, progress, ink, transcript), onboarding.js (the first-open card
+                 character, the recorders), editmode.js (the probe, the event stream, undo/redo, and the
+                 assembly of the editor's modules, each a factory handed the one context editmode-context.js types:
+                 editmode-commit.js, -lock.js, -reload.js, -fixes.js, -agent.js, -notes.js, -element.js, -slideops.js,
+                 -content.js, -history.js, -wizard.js, -handover.js, -rewrite.js, -publish.js), hud.js (clock, progress, ink, transcript), onboarding.js (the first-open card
                  and the editing tour) + the decidable pieces engine.js's init() no longer holds, each unit-tested without a
                  browser: overflow.js (the guardrail's watch), playlist.js (module navigation), finder.js (the
                  finder's index + ranking), layout.js (the L ring + its write-through), palette.js (what a typed

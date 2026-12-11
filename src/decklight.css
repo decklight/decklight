@@ -1828,7 +1828,7 @@
 }
 /* the commit chip has the corner: the clock steps down under it */
 .decklight.has-commit-chip .decklight-clock { top: 60px; }
-/* the slide number (editmode.js) is above both: they step down under it */
+/* the slide number (editmode-commit.js) is above both: they step down under it */
 .decklight.has-slide-num .decklight-clock { top: 76px; }
 .decklight.has-slide-num.has-commit-chip .decklight-clock { top: 94px; }
 .decklight-clock .clk-elapsed { color: var(--accent, #6af); }
@@ -1870,7 +1870,7 @@
      is, and a scrollbar of its own would narrow it by one scrollbar the
      textarea may not have (classic scrollbars, headless Chrome) — the two
      layers then wrap at different widths. The textarea's scrollbar is instead
-     added to this layer's right padding (editmode.js) */
+     added to this layer's right padding (editmode-content.js) */
   overflow: hidden;
   pointer-events: none;       /* the textarea takes every click */
   background: var(--code-bg, rgba(0, 0, 0, .35));
@@ -1919,7 +1919,7 @@
    textarea shows its own text rather than an empty-looking box. */
 .decklight-narr .edit-code > textarea:disabled { color: var(--muted, #9aa); }
 
-/* "an agent is still working" — write mode only (src/core/editmode.js).
+/* "an agent is still working" — write mode only (src/core/editmode-agent.js).
    BOTTOM CENTRE, which is the one piece of chrome nothing else claims: the
    logo takes a corner, the clock is top-right, the controls bottom-right and
    messages top-left, so this can be persistent without ever covering them.
@@ -1933,7 +1933,7 @@
    corner and steps down while the chip is up (`has-commit-chip`).
    Clickable, because a statement you can act on should be actionable where it
    is, and the deck's own keyboard help is one key away. */
-/* a reload held for unsaved work, and the edit server gone (editmode.js):
+/* a reload held for unsaved work, and the edit server gone (editmode-reload.js):
    top centre, above the slide and every panel, until they are over */
 .decklight-alerts {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 60;
@@ -1956,7 +1956,7 @@
 }
 .decklight-held .held-now:hover { background: rgba(255, 255, 255, .24); }
 .decklight-held .held-now:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-/* the lock (editmode.js): a statement at the other corner, while changes are off */
+/* the lock (editmode-lock.js): a statement at the other corner, while changes are off */
 .decklight-lock-chip {
   position: absolute; left: 16px; bottom: 16px; z-index: 42;
   background: rgba(0, 0, 0, .72); color: #fff;
@@ -1997,7 +1997,7 @@
   cursor: pointer; user-select: none;
 }
 .decklight-zoom:hover { color: var(--fg, #eee); }
-/* the slide you are on, while editing is on (editmode.js): the top right
+/* the slide you are on, while editing is on (editmode-commit.js): the top right
    corner, in the theme's accent on the theme's own background, so it reads
    on every theme; the commit chip steps down under it */
 .decklight-slide-num {
@@ -2011,7 +2011,7 @@
   pointer-events: none; user-select: none;
   display: flex; align-items: center; gap: 8px;
 }
-/* a clipped slide says so on its number (editmode.js, PRESENTING_EDITING):
+/* a clipped slide says so on its number (editmode-commit.js, PRESENTING_EDITING):
    the guardrail's red, pulled toward the theme's own text so it reads on a
    dark canvas and a light one alike; the one part of the pill that clicks
    (Check deck, on that slide's row) */

@@ -1861,7 +1861,7 @@ export function init(userConfig = {}) {
   // ----- one slide brought up to date in place (PRESENTING_EDITING) ---------
   // An edit this page shows itself (text, a list, a picture, a chart's
   // numbers, a shape, a move, an added element), and a slide an outside edit
-  // swapped in (editmode.js), is followed by what the engine does to content
+  // swapped in (editmode-reload.js), is followed by what the engine does to content
   // at load, done again to what changed and in load's order, each part only
   // when asked. Another page's edit reloads that page (editmode.js). Every
   // in-place edit comes through here, so the order holds:
@@ -3462,7 +3462,7 @@ export function init(userConfig = {}) {
   // refit the ResizeObserver runs, but a var change is not a resize.
   instance._reflow = () => { if (!printMode) rescale(); };
   instance.refreshSlide = refreshSlide;
-  // A slide op made in place (editmode.js): not in a deck of chapters, whose
+  // A slide op made in place (editmode-slideops.js): not in a deck of chapters, whose
   // outline is built once; and an overview that is open is drawn again.
   instance._slideOpsInPlace = () => !hasMarkersDOM && !playlist;
   // a slide's group changed in place (the Slide tab's Step): its run is numbered and drawn again

@@ -98,7 +98,7 @@ const RULES = [
   [/^src\/core\/(block-kind|turn-into)\.js$/, ['engine-render:blocks', 'edit-e2e'], 'Turn into ▸, one block or several joined into one (turninto, multiselect)'],
   [/^src\/core\/annotate\.js$/, [...ENGINE, 'render'], 'ink rides the engine scale'],
   [/^src\/core\/themes\.js$/, ['render', 'contrast', 'theme-config-render'], 'theme picking, the theme a deck opens on, and the contrast gate behind it'],
-  [/^src\/core\/(editmode|history|templates|authoring|links|colorpicker|editbar)\.js$/, [...ENGINE, 'edit-e2e'], 'the author surfaces the engine harness drives, and the real-server pass'],
+  [/^src\/core\/(editmode(-[a-z]+)?|history|templates|authoring|links|colorpicker|editbar)\.js$/, [...ENGINE, 'edit-e2e'], 'the author surfaces the engine harness drives, and the real-server pass'],
   [/^src\/core\/list-(edit|session)\.js$/, [...ENGINE, 'edit-e2e'], 'lists and tables typed in like a document: the engine harness drives the keys, the real server writes them'],
   [/^src\/core\/(add-content|element-move|pictures|chartgrid|chartdata|options-tab|shapes|connectors|edit-commit|outside-edit)\.js$/, [...ENGINE, 'edit-e2e'], 'editing a slide in place: the engine harness and the real-server pass'],
   [/^cli\/edit-(slides|address)\.mjs$|^tools\/starters\.mjs$/, ['edit-e2e'], 'the edit routes and where they land in the file, read back by the real-server pass'],
