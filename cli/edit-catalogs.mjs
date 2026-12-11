@@ -1,7 +1,6 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
-import { existsSync } from 'node:fs';
 import { SESSION_HEADER, readRunToken } from './session.mjs';
 import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { BRIDGE_ADDR, CONFIGURED, PREREQUISITE, UNREACHABLE, configureEngine, forgetCredentials, provenance, validateSchema } from './wizard.mjs';
@@ -17,46 +16,6 @@ export function createCatalogs(srv) {
       if (loaded?.ok) out[name] = loaded.manifest;
     }
     return out;
-  };
-  /**
-   * Every entry of one TYPE a registered marketplace offers, qualified.
-   *
-   * Written for themes and generalised the day templates needed the same list:
-   * the cache reading, the never-fetched marketplaces and the
-   * cloned-but-missing ones are properties of the registry, not of what is
-   * being listed, so a second copy of them would be a second thing to keep
-   * right.
-   */
-  const browsableUnits = async (type) => {
-    const { loadRegistry, loadCatalog, checkoutPath, classifySource, configHome } = await import('./marketplace.mjs');
-    const registry = loadRegistry().marketplaces ?? {};
-    const themes = [];
-    // Registered-but-never-fetched is the FIRST-RUN state, not an error — the
-    // first-party marketplace is deliberately in it — so it is reported as
-    // something the presenter can act on (`marketplace update <name>`) rather
-    // than as an empty list that looks like an empty marketplace.
-    const stale = [];
-    for (const [market, m] of Object.entries(registry)) {
-      const loaded = loadCatalog(market);
-      if (!loaded) { stale.push(market); continue; }
-      if (!loaded.ok) { stale.push(market); continue; }
-      // A cached catalog whose FILES are not on disk is the same actionable
-      // state wearing a different face: since MARKETPLACES#CLONE an entry
-      // installs from the marketplace's checkout, so listing its themes would
-      // be offering rows that can only fail. `marketplace update` fixes both.
-      if (classifySource(m.source ?? '').kind !== 'local' && !existsSync(checkoutPath(configHome(), market))) {
-        stale.push(market);
-        continue;
-      }
-      for (const e of loaded.manifest.entries ?? []) {
-        if (e.type !== type) continue;
-        themes.push({
-          name: e.name, marketplace: market, qualified: `${e.name}@${market}`,
-          description: e.description ?? '', source: e.source,
-        });
-      }
-    }
-    return { themes, stale };
   };
   /**
    * Every entry a registered marketplace declares a wizard for, qualified.
