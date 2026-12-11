@@ -4123,10 +4123,10 @@ export async function editMain(args, { onListen = null, client } = {}) {
   /**
    * A whole deck landed with its undo entry, for a section that already holds
    * both (cli/edit-agents.mjs: an agent's edit the review could not hold, a
-   * design-system migration): the entry first, then `beside` — the files
-   * written beside the deck in the same step — then the one write. A section
-   * is handed this, never `writeDeck`, so it cannot write the deck and leave
-   * Z with nothing to take back.
+   * design-system migration; cli/edit-look.mjs: a mark): the entry first,
+   * then `beside` — the files written beside the deck in the same step —
+   * then the one write. A section is handed this, never `writeDeck`, so it
+   * cannot write the deck and leave Z with nothing to take back.
    */
   const writeRecorded = (entry, said, after, beside = null) => {
     history.record(entry, said, after);
@@ -4309,7 +4309,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // want the deck's text and the two ways of writing it, the undo stack, the
   // event channel, and the quiet-write latch, and nothing else of editMain's.
   registerLookRoutes(routes, {
-    readDeck, applyEdit, writeDeck, history, broadcast: srv.broadcast, deckPath,
+    readDeck, applyEdit, writeRecorded, history, broadcast: srv.broadcast, deckPath,
     // a quiet pick or mark updates the page that asked: no reload for it
     quiet: (html) => { srv.quietWrite = html; },
   });

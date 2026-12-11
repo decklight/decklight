@@ -52,10 +52,9 @@ test('a section is handed applyEdit or writeRecorded, never the bare write; the 
   const names = (f, word) => readFileSync(path.join(CLI, f), 'utf8').split('\n')
     .filter((line) => line.replace(/\/\/.*$/, '').replace(/^\s*\*.*$/, '').split(/\W+/).includes(word)).length;
   const sections = readdirSync(CLI).filter((f) => /^edit-.*\.mjs$/.test(f));
-  // undo/redo IS the history, so it writes without recording; the look's
-  // marks (edit-look.mjs, older than the split) pair the two themselves
+  // undo/redo IS the history, so it alone writes without recording
   const bare = sections.filter((f) => names(f, 'writeDeck'));
-  assert.deepEqual(bare.sort(), ['edit-lock.mjs', 'edit-look.mjs']);
+  assert.deepEqual(bare, ['edit-lock.mjs']);
   assert.deepEqual(sections.filter((f) => names(f, 'writeHeld')), ['edit-agents.mjs']);
   const agents = readFileSync(path.join(CLI, 'edit-agents.mjs'), 'utf8');
   const hold = agents.slice(agents.indexOf('export function holdDeck'), agents.indexOf('export function createAgentRunner'));
