@@ -21,8 +21,10 @@
  *                    copy of that marketplace (SPEC THEME_DISTRIBUTION).
  *   - terminals    : data-cast="url" casts are embedded and switched to
  *                    data-cast-inline (fetch is blocked on file://).
- *   - images       : <img src>, data-background-image and data-background-poster
- *                    → data: URIs (background VIDEOS stay external, with a notice).
+ *   - images       : <img src> and srcset, SVG <image href>, data-background-image
+ *                    and data-background-poster → data: URIs (background VIDEOS
+ *                    stay external, with a notice). Every relative reference
+ *                    still left at the end is named in a notice.
  *   - design systems: every one the deck references ("designSystems") — its
  *                    stylesheet with each relative url() as a data: URI, its
  *                    meta and its layouts, the blocks every server injects
@@ -58,6 +60,7 @@ import { readManifest } from '../tools/deck-family.mjs';
 import { isMain } from '../tools/args.mjs';
 import { AUDIO_CHOICES, CODECS, estimateAudio, inlineAudio, narrationAudio, sizeLabel } from './bundle-audio.mjs';
 import { deckSections, injectBeforeBodyEnd } from '../tools/deck-html.mjs';
+import { inlinePictureRefs, relativeRefs, spliceAll, stylesheetLinks, themeLink } from './bundle-refs.mjs';
 import { containerBounds, deckModules, pickModule, renumber, sliceManifest, sliceModule, slug } from './bundle-module.mjs';
 
 const fail = makeFail('bundle');
@@ -530,8 +533,9 @@ if (linked) {
 // quirks mode there (#1190). linkRuntime already did it for a linked deck.
 html = withDoctype(html);
 
-const themeLinkRe = /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']*themes\/([\w-]+)\.css)["'][^>]*>/i;
-const themeLinkM = html.match(themeLinkRe);
+// The theme link, read as a browser reads the tag: `href` before `rel`, other
+// attributes between, `rel="stylesheet preload"`, all one link (#1095).
+const themeLinkM = themeLink(html);
 // An imported deck whose theme was derived from the file's own palette embeds
 // that one theme and nothing else (DECK_IMPORT): it has no link to flatten and
 // no runtime yet, and the theme it has is the theme it keeps. An ADDED theme
@@ -553,7 +557,7 @@ if (!themeLinkM && !ownTheme) {
       + '  to refresh its inlined runtime and themes instead: decklight upgrade <deck.html>'
     : 'no theme <link> (href matching themes/<name>.css) found in the deck');
 }
-const [themeLinkTag, themeHref, linkedTheme] = themeLinkM ?? [null, 'themes/', null];
+const { tag: themeLinkTag = null, href: themeHref = 'themes/', name: linkedTheme = null } = themeLinkM ?? {};
 const themesDir = path.resolve(deckDir, path.dirname(themeHref));
 // A linked deck ships no themes/ beside itself: what it links is answered by
 // the installed package when served, and inlined from there here (#517). A
@@ -735,13 +739,11 @@ if (openOn) {
 
 // ------------------------------------------------- structure stylesheet(s)
 
-html = html.replace(
-  /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+)["'][^>]*>/gi,
-  (tag, href) => {
-    if (/^(https?:)?\/\//.test(href)) { notices.push(`external stylesheet kept as link: ${href}`); return tag; }
-    if (/themes\/[\w-]+\.css/.test(href)) return tag; // already handled
-    return `<style>\n${read(href, 'the stylesheet')}\n</style>`;
-  });
+html = spliceAll(html, stylesheetLinks(html).flatMap(({ start, end, href }) => {
+  if (/^(https?:)?\/\//.test(href)) { notices.push(`external stylesheet kept as link: ${href}`); return []; }
+  if (/themes\/[\w-]+\.css/.test(href)) return []; // already handled
+  return [{ start, end, text: `<style>\n${read(href, 'the stylesheet')}\n</style>` }];
+}));
 
 // -------------------------------------------------------------------- images
 
@@ -761,6 +763,9 @@ html = html.replace(
     if (!uri) { notices.push(`image not found, left as-is: ${src}`); return tag; }
     return `<img${pre}src="${uri}"`;
   });
+
+// A srcset's candidates and an SVG <image href> inline the same way (#1095).
+html = inlinePictureRefs(html, imageDataUri, (src) => notices.push(`image not found, left as-is: ${src}`));
 
 // Background media (SPEC DECK_ANATOMY): the image and the poster inline like <img src>.
 // Background VIDEOS stay external — video cannot inline sanely, the same
@@ -980,6 +985,18 @@ if (!jobs) {
     const hrefs = [...sourceHtml.matchAll(/href:\s*['"]([^'"]+\.html)['"]/g)].map((m) => m[1]);
     notices.push('deck has a playlist — cross-file module links cannot resolve inside a single file:' +
       (hrefs.length ? '\n    ' + [...new Set(hrefs)].join('\n    ') : ''));
+  }
+}
+
+// What the file still points at outside itself. A bundle is sent as one file,
+// so every relative reference left in it is something that will not travel:
+// each is named, once, unless a notice above already named it (#1095).
+{
+  const said = notices.join('\n');
+  const left = relativeRefs(html).filter((u) => !said.includes(u));
+  if (left.length) {
+    notices.push(`${left.length} relative reference(s) stay outside the bundle; ship them next to it, or they will not load:\n    `
+      + left.join('\n    '));
   }
 }
 
