@@ -13,7 +13,7 @@ Baseline, counted from the code on 2026-10-12 (0.9.0), before that pass:
 |---|---|---|
 | CLI commands in the roster (`cli/commands.mjs`) | 39 | about 20 |
 | Flags on `decklight <deck>` (`cli/open.mjs`) | 49 | about 12 |
-| Command palette rows (`src/core/engine.js` `paletteCommands`) | 82 | fewer, all at the root, `Category: Action` |
+| Command palette rows (`src/core/palette-rows.js` `paletteCommands`) | 82 | fewer, all at the root, `Category: Action` |
 | Key bindings on the help card | 37 | about 20 |
 | Dockable panels, each with its own remembered placement | 6 | 1 |
 | localStorage pref families, of which shown in Settings | 28, 4 | all in Settings |

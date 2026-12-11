@@ -2545,7 +2545,7 @@ decklight/
                  and the editing tour) + the decidable pieces engine.js's init() no longer holds, each unit-tested without a
                  browser: overflow.js (the guardrail's watch), playlist.js (module navigation), finder.js (the
                  finder's index + ranking), layout.js (the L ring + its write-through), palette.js (what a typed
-                 string means), debuglog.js (the D ring buffer), overlay.js (backdrop, list selection, the
+                 string means), palette-rows.js (the palette's commands, as data), debuglog.js (the D ring buffer), overlay.js (backdrop, list selection, the
                  typeahead keyboard), preview.js (the iframe preview handshake the finder, the pickers and the
                  history dialog share), htmlfmt.js (dedenting an element's source for the
                  content editor, without changing what it renders), colorpicker.js (the Colors… card: RGB/HSB maths, the

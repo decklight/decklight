@@ -79,7 +79,7 @@ test('the transcript is read in the speaker view, not in a card over the slides'
   assert.match(speaker, /transcript: \(\) => instance\.transcript\?\.data\?\.\(\)/, 'the bridge carries the transcript');
   assert.match(speaker, /goto: \(n\) => instance\.goto\(n, 0/, 'and a slide to go to from it');
   assert.doesNotMatch(src('hud.js'), /decklight-transcript/, 'the card over the slides is gone');
-  assert.match(src('engine.js'), /label: 'Download the transcript \(\.md\)'/, 'export needs no second window');
+  assert.match(src('palette-rows.js'), /label: 'Download the transcript \(\.md\)'/, 'export needs no second window');
 });
 
 test('the speaker window sends on every key a clicker sends, and keeps S for its own mode', () => {

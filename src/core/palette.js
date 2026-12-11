@@ -3,11 +3,10 @@
 
 // What the command palette (/) shows for a given query.
 //
-// NOT the palette itself. The command LIST stays in engine.js, because every
-// row closes over the thing it runs and hauling thirty handlers through a
-// parameter list would make the seam worse than the closure. What moved is the
-// part that can be wrong with nothing on screen: which rows survive a query,
-// what "goto 27" means, and when the deck offers to search its slides instead.
+// NOT the palette itself, and not its commands: the command LIST is
+// palette-rows.js, handed what each row runs as one object. This is the part
+// that can be wrong with nothing on screen: which rows survive a query, what
+// "goto 27" means, and when the deck offers to search its slides instead.
 //
 // THE THREE THINGS A TYPED STRING CAN BE, in the order they are tried:
 //
