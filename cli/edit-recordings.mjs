@@ -24,7 +24,7 @@ export function createRecordings(srv) {
   // was moving files by hand. In write mode the server that already owns
   // the deck file writes them itself.
   //
-  // Ahead of the shared body read below because this body is BINARY and
+  // Ahead of the shared body read (cli/edit.mjs `BEFORE_BODY`) because this body is BINARY and
   // megabytes of it: a slide of speech is ~48 kB a second, so the string
   // concat and its 1 MB ceiling would both be wrong.
   /** A track folder named by a request, inside the served root; null for one that is not. */

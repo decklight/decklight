@@ -18,8 +18,31 @@ import { configuredTrackDirs, reportText } from './edit.mjs';
 import { adjustPrompt } from './fix-review.mjs';
 import { startup } from './edit-banner.mjs';
 
+/**
+ * A held run's hold on the deck file (fix review): the deck as it really is,
+ * kept, the candidate the agent is to work on swapped in when there is one,
+ * and `putBack`, the kept deck again when the agent is done — with no reload
+ * for the trip. Both writes are `srv.writeHeld`: neither is an edit. Without
+ * `hold` it holds nothing and `putBack` does nothing.
+ */
+export function holdDeck(srv, hold) {
+  const kept = hold ? srv.readDeck() : null;
+  if (hold) {
+    srv.holding = true;
+    if (typeof hold.start === 'string' && hold.start !== kept) srv.writeHeld(hold.start);
+  }
+  const putBack = () => {
+    if (!hold) return;
+    let now = null;
+    try { now = srv.readDeck(); } catch { /* gone: written back below */ }
+    if (now !== kept) { srv.quietWrite = kept; srv.writeHeld(kept); }
+    srv.holding = false;
+  };
+  return { kept, putBack };
+}
+
 export function createAgentRunner(srv) {
-  const { ASKS_KEPT, agentAsks, alsoNow, applyEdit, besideDeck, cleanHead, cloned, commitFiles, deckPath, deckRel, followSlides, gitMode, history, noTrust, noteWrite, ownCommit, readDeck, root, snapshotFiles, writeDeck } = srv;
+  const { ASKS_KEPT, agentAsks, alsoNow, applyEdit, besideDeck, cleanHead, cloned, commitFiles, deckPath, deckRel, followSlides, gitMode, history, noTrust, noteWrite, ownCommit, readDeck, root, snapshotFiles, writeRecorded } = srv;
   // ── AI agents — one-shot editing tasks from the player (A) ─────────────
   // Precedence, like every other saved choice: the flag wins, then what was
   // remembered (#125), then the first detected agent.
@@ -132,20 +155,7 @@ export function createAgentRunner(srv) {
         cmd = (explain ? agentAsk(cmd.name, prompt) : agentCommand(cmd.name, prompt, deckRel, { slide, dirs })) ?? cmd;
       }
     }
-    // held: the deck as it really is, put back when the agent is done
-    const kept = hold ? readDeck() : null;
-    if (hold) {
-      srv.holding = true;
-      if (typeof hold.start === 'string' && hold.start !== kept) srv.writeHeld(hold.start);
-    }
-    /** The deck file as it was before a held run, again; no reload for the trip. */
-    const putBack = () => {
-      if (!hold) return;
-      let now = null;
-      try { now = readDeck(); } catch { /* gone: written back below */ }
-      if (now !== kept) { srv.quietWrite = kept; srv.writeHeld(kept); }
-      srv.holding = false;
-    };
+    const { kept, putBack } = holdDeck(srv, hold);
     const leftBefore = new Set((await besideDeck()) ?? []);
     const before = readDeck();
     if (!hold && !explain) srv.agentBase = { deck: before };
@@ -254,7 +264,7 @@ export function createAgentRunner(srv) {
         : deck);
       // a first run the review could not hold lands as it always did, never lost
       const agentSaid = { what: `${cmd.label ?? cmd.name}'s edit`, slide: null };
-      if (hold && changed && !held && hold.start === undefined) { history.record(also(kept), agentSaid, after); writeDeck(after); }
+      if (hold && changed && !held && hold.start === undefined) writeRecorded(also(kept), agentSaid, after);
       // Z takes the agent's edit back — with the files beside the deck it wrote, in the same step
       if (changed && !hold) history.record(also(base, filesChanged ? filesBefore : null), agentSaid, after);
       // the run has followed its own slides: the file watch's next look must not again
@@ -835,9 +845,8 @@ export function createAgentRunner(srv) {
     }
     if (readDeck() !== before) return json(409, { ok: false, error: 'the deck changed during the commit; try the migration again' });
     const filesBefore = snapshotFiles(plan.sheets.map((x) => x.path));
-    history.record(plan.sheets.length ? { deck: before, files: filesBefore } : before, undefined, plan.html);
-    for (const x of plan.sheets) writeFileAtomic(x.path, x.text);
-    writeDeck(plan.html);
+    writeRecorded(plan.sheets.length ? { deck: before, files: filesBefore } : before, undefined, plan.html,
+      () => { for (const x of plan.sheets) writeFileAtomic(x.path, x.text); });
     noteWrite(reload, srv.lastWrite?.from ?? null);
     if (srv.gitOn && shouldCommit(gitMode, { kind: 'agent', ok: true, changed: true })
         && await commitFiles(subject, { also: [...alsoNow().also, ...sheets] })) {

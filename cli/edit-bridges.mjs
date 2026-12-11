@@ -8,8 +8,6 @@ import { request as httpRequest } from 'node:http';
 
 export function createBridges(srv) {
   const { opt, session } = srv;
-  // ── the session: what a deck asks on load, and how it ends ───────────────
-
   // ── the bridges, on this origin (#520) ───────────────────────────────────
   // A deck served here reaches its live voice at `/deck/tts` (and the sibling
   // routes the runtime derives from it) and its lip-sync at `/deck/lipsync/*` —
@@ -20,9 +18,10 @@ export function createBridges(srv) {
   // deck takes exactly as it takes no bridge at all.
   //
   // A bridge asks for a session token of its own on every route and answers no
-  // web page (tools/bridge.mjs, SPEC PRESENTING_VOICE). The gate above has
-  // already held this request to the deck's own page with this run's token, so
-  // what goes on is a call from this server: no `Origin`, no cookie, no `?t=`,
+  // web page (tools/bridge.mjs, SPEC PRESENTING_VOICE). The dispatcher's gate
+  // (cli/edit.mjs `allowEditRequest`) has already held this request to the
+  // deck's own page with this run's token, so what goes on is a call from
+  // this server: no `Origin`, no cookie, no `?t=`,
   // and the BRIDGE's token. That is the one this run handed the bridges it
   // started, or, for a bridge another run started and this one reuses, the
   // one that bridge recorded under its port.

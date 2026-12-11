@@ -20,9 +20,10 @@ import { createBridges, registerBridgeRoutes } from '../cli/edit-bridges.mjs';
 import { createCatalogs, registerWizardRoutes } from '../cli/edit-catalogs.mjs';
 import { registerReviewOwnerRoutes } from '../cli/edit-review.mjs';
 import { registerRecordingRoutes } from '../cli/edit-recordings.mjs';
-import { registerAgentRoutes } from '../cli/edit-agents.mjs';
+import { holdDeck, registerAgentRoutes } from '../cli/edit-agents.mjs';
 import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
-import { SESSION_HEADER } from '../cli/session.mjs';
+import { SESSION_HEADER, writeRunFile } from '../cli/session.mjs';
+import { tmp } from './helpers.mjs';
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cli');
 const json = (code, body) => ({ code, body });
@@ -44,6 +45,81 @@ test('the deck file is written only by writeDeck, and the held-run swap beside i
   const edit = readFileSync(path.join(CLI, 'edit.mjs'), 'utf8');
   assert.match(edit, /const writeDeck = \(next\) => \{\n {4}writeFileAtomic\(deckPath, next\);/, 'the deck write is writeDeck\'s');
   assert.match(edit, /writeRestored: \(before, after\) => applyEdit\(after, before\)/, 'a restore goes through applyEdit');
+});
+
+test('a section is handed applyEdit or writeRecorded, never the bare write; the hold alone swaps the file', () => {
+  // code only: a comment may name what a section is not handed
+  const names = (f, word) => readFileSync(path.join(CLI, f), 'utf8').split('\n')
+    .filter((line) => line.replace(/\/\/.*$/, '').replace(/^\s*\*.*$/, '').split(/\W+/).includes(word)).length;
+  const sections = readdirSync(CLI).filter((f) => /^edit-.*\.mjs$/.test(f));
+  // undo/redo IS the history, so it writes without recording; the look's
+  // marks (edit-look.mjs, older than the split) pair the two themselves
+  const bare = sections.filter((f) => names(f, 'writeDeck'));
+  assert.deepEqual(bare.sort(), ['edit-lock.mjs', 'edit-look.mjs']);
+  assert.deepEqual(sections.filter((f) => names(f, 'writeHeld')), ['edit-agents.mjs']);
+  const agents = readFileSync(path.join(CLI, 'edit-agents.mjs'), 'utf8');
+  const hold = agents.slice(agents.indexOf('export function holdDeck'), agents.indexOf('export function createAgentRunner'));
+  assert.equal(agents.split('srv.writeHeld(').length - 1, hold.split('srv.writeHeld(').length - 1, 'writeHeld is called in holdDeck and nowhere else');
+  const edit = readFileSync(path.join(CLI, 'edit.mjs'), 'utf8');
+  assert.ok(edit.includes('const writeRecorded = (entry, said, after, beside = null) => {\n'
+    + '    history.record(entry, said, after);\n    if (beside) beside();\n    writeDeck(after);\n'), 'writeRecorded records, then writes');
+});
+
+// ── a held run's hold on the deck file
+
+function holdFixture(deck) {
+  const wrote = [];
+  const srv = {
+    holding: false, quietWrite: null,
+    readDeck: () => deck.text,
+    writeHeld: (text) => { wrote.push(text); deck.text = text; },
+  };
+  return { srv, wrote };
+}
+
+test('hold: the candidate is swapped in, and the deck as it was is put back with no reload for the trip', () => {
+  const deck = { text: '<real>' };
+  const { srv, wrote } = holdFixture(deck);
+  const { kept, putBack } = holdDeck(srv, { start: '<candidate>' });
+  assert.equal(kept, '<real>');
+  assert.equal(srv.holding, true);
+  assert.deepEqual(wrote, ['<candidate>']);
+  deck.text = '<candidate, adjusted by the agent>';
+  putBack();
+  assert.deepEqual(wrote, ['<candidate>', '<real>']);
+  assert.equal(srv.quietWrite, '<real>', 'the watch is told this write is not news');
+  assert.equal(srv.holding, false);
+});
+
+test('hold: a run that starts from the deck and leaves it alone writes nothing', () => {
+  const deck = { text: '<real>' };
+  const { srv, wrote } = holdFixture(deck);
+  const { putBack } = holdDeck(srv, { done: () => null });
+  assert.equal(srv.holding, true);
+  putBack();
+  assert.deepEqual(wrote, []);
+  assert.equal(srv.quietWrite, null);
+  assert.equal(srv.holding, false);
+});
+
+test('hold: a candidate equal to the deck is not written, and a deck gone missing is written back', () => {
+  const deck = { text: '<real>' };
+  const { srv, wrote } = holdFixture(deck);
+  const { putBack } = holdDeck(srv, { start: '<real>' });
+  assert.deepEqual(wrote, []);
+  srv.readDeck = () => { throw new Error('ENOENT'); };
+  putBack();
+  assert.deepEqual(wrote, ['<real>']);
+});
+
+test('no hold: nothing is read, written or flagged', () => {
+  const { srv, wrote } = holdFixture({ text: '<real>' });
+  srv.readDeck = () => { throw new Error('not read'); };
+  const { kept, putBack } = holdDeck(srv, null);
+  putBack();
+  assert.equal(kept, null);
+  assert.deepEqual(wrote, []);
+  assert.equal(srv.holding, false);
 });
 
 test('each section registers its routes under their contract keys, and no two claim one', () => {
@@ -147,6 +223,17 @@ test('shutdown answers first and stops the server once the answer has left', () 
 
 // ── the bridges
 
+/**
+ * The run records (cli/session.mjs) in a folder of this test's own: a bridge's
+ * token is read from the record under its port, and this machine's records —
+ * a server that once had the same port — are not this test's to read.
+ */
+function ownRunRecords(t) {
+  const was = process.env.DECKLIGHT_HOME;
+  process.env.DECKLIGHT_HOME = tmp('edit-modules', t);
+  t.after(() => { if (was === undefined) delete process.env.DECKLIGHT_HOME; else process.env.DECKLIGHT_HOME = was; });
+}
+
 function fakeExchange(method, pathname, headers = {}) {
   const req = Object.assign(new EventEmitter(), { method, headers });
   const chunks = [];
@@ -160,7 +247,8 @@ function fakeExchange(method, pathname, headers = {}) {
   return { req, res, url: new URL(`http://127.0.0.1${pathname}`) };
 }
 
-test('bridges: /deck/tts reaches the voice bridge at its own root, with the bridge\'s token and not the page\'s', async () => {
+test('bridges: /deck/tts reaches the voice bridge at its own root, with the bridge\'s token and not the page\'s', async (t) => {
+  ownRunRecords(t);
   const seen = [];
   const bridge = createServer((req, res) => {
     let body = '';
@@ -184,10 +272,16 @@ test('bridges: /deck/tts reaches the voice bridge at its own root, with the brid
     assert.equal(seen[0].headers.origin, undefined);
     assert.equal(seen[0].headers.cookie, undefined);
     assert.equal(seen[0].headers['content-type'], 'application/json');
+    // a bridge another run started recorded its own token under its port: that one goes on
+    writeRunFile(port, 'the-bridge-own-token');
+    const y = fakeExchange('POST', '/deck/tts', { [SESSION_HEADER]: 'page-token' });
+    await ttsProxy({ ...y, body: '{}' });
+    assert.equal(seen[1].headers[SESSION_HEADER], 'the-bridge-own-token');
   } finally { bridge.close(); }
 });
 
-test('bridges: no bridge on the port is a 503 that names it', async () => {
+test('bridges: no bridge on the port is a 503 that names it', async (t) => {
+  ownRunRecords(t);
   const closed = createServer();
   await new Promise((r) => closed.listen(0, '127.0.0.1', r));
   const port = closed.address().port;

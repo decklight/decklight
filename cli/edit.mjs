@@ -3727,6 +3727,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     get agentBase() { return agentBase; }, set agentBase(v) { agentBase = v; },
     get agentJob() { return agentJob; }, set agentJob(v) { agentJob = v; },
     get writeHeld() { return writeHeld; },
+    get writeRecorded() { return writeRecorded; },
     get agentModelRoute() { return agentRunner.agentModelRoute; },
     get agentModelState() { return agentRunner.agentModelState; },
     get agentPref() { return agentPref; }, set agentPref(v) { agentPref = v; },
@@ -4118,6 +4119,19 @@ export async function editMain(args, { onListen = null, client } = {}) {
     let from = null;
     if (ctx?.body) { try { const f = JSON.parse(ctx.body).from; if (typeof f === 'string') from = f.slice(0, 64); } catch { /* not json, or no page named */ } }
     noteWrite(whatWrote(ctx?.route), from);
+  };
+  /**
+   * A whole deck landed with its undo entry, for a section that already holds
+   * both (cli/edit-agents.mjs: an agent's edit the review could not hold, a
+   * design-system migration): the entry first, then `beside` — the files
+   * written beside the deck in the same step — then the one write. A section
+   * is handed this, never `writeDeck`, so it cannot write the deck and leave
+   * Z with nothing to take back.
+   */
+  const writeRecorded = (entry, said, after, beside = null) => {
+    history.record(entry, said, after);
+    if (beside) beside();
+    writeDeck(after);
   };
   // `also` rides into the undo entry beside the deck: `{ voices }`, the voice
   // folders a slide op renumbered (#916), which Z moves back with it
