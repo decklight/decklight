@@ -81,47 +81,35 @@
 
 import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { checkEditRouteHandlers, editBodyProblem } from './edit-route-contract.mjs';
-import { createServer, request as httpRequest } from 'node:http';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, watch, existsSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 // Every write of the DECK goes through this rather than writeFileSync: the
 // edit server rewrites the whole file on every small edit, and a truncate
 // that is interrupted leaves a prefix of a talk where the talk was.
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
-import { sampleTrackScreen, updateTrackFace } from '../tools/face-clip.mjs';
 import { placeFaceAtBeat } from '../shared/face-layout.mjs';
 import { LINE_DASHES, SHAPES, SHAPE_LABELS, shapeGeometry, shapeBox } from '../shared/diagram-shapes.mjs';
-import { resolve, relative, dirname, sep, basename } from 'node:path';
+import { resolve, dirname, sep, basename } from 'node:path';
 import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_FACE, VIDEO_RENDER_MODES, valuesOf } from '../shared/video-options.mjs';
-import { visemesWhyNot } from '../tools/lipsync-config.mjs';
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { agentAsk, agentCommand, agentModel, agentPermission, applyModelFlags, detectAgents, agentUnavailable, preferredAgent, setPreferredAgent, setAgentModel, setUnrestricted, takesModel, MODEL_ENV, claudeActivity } from './agents.mjs';
-import { folderState, trustFolder } from './agent-folders.mjs';
-import { fence } from '../shared/agent-fence.mjs';
+import { applyModelFlags, preferredAgent } from './agents.mjs';
 import { exitWhenOrphaned } from './supervise.mjs';
-import { readyLine } from './banner.mjs';
+import { checkAfterStartup, printBanner, sayStartupChecks } from './edit-banner.mjs';
+import { createGitCadence } from './edit-cadence.mjs';
+import { createAgentRunner, registerAgentRoutes } from './edit-agents.mjs';
+import { createReviewOwner, registerReviewOwnerRoutes } from './edit-review.mjs';
+import { createLiveReload } from './edit-reload.mjs';
+import { createPhoneAndUpstream, registerUpstreamRoutes, watchUpstream } from './edit-remote.mjs';
+import { createCatalogs, registerWizardRoutes } from './edit-catalogs.mjs';
+import { createBridges, registerBridgeRoutes } from './edit-bridges.mjs';
+import { createLockAndUndo, registerLockRoutes } from './edit-lock.mjs';
+import { createRecordings, registerRecordingRoutes } from './edit-recordings.mjs';
 
-/**
- * Say a startup fact.
- *
- * Under `open` (DECKLIGHT_BANNER) it becomes a row on the one banner author
- * prints, so it cannot land above the URL. Run standalone — `decklight edit` —
- * it prints the line it always printed, which is why every call passes both:
- * the SHORT text a banner row wants, and the full sentence a bare terminal
- * needs because it has no banner to sit under. `mark` is the banner's: 'ok'
- * for something installed and on (a green tick), 'warn' for something to fix.
- */
-const startup = (key, text, human, mark) => {
-  if (process.env.DECKLIGHT_BANNER) console.log(readyLine({ key, text, ...(mark ? { mark } : {}) }));
-  else console.log(human);
-};
 import { argReader, firstPositional, isMain, parsePort, badPort } from '../tools/args.mjs';
-import { runMain, afterOutput } from './util.mjs';
-import { PKG, AGENTS_MARKER, skillVersionOf } from './skill-content.mjs';
-import { PKG_ROOT, selfCommand } from './pkg.mjs';
+import { runMain } from './util.mjs';
 import { slideRenumber } from './commit-split.mjs';
 import { outsideEdit } from './outside-edit.mjs';
-import { semverCompare } from '../shared/semver.mjs';
 
 // The flags that take a value, so the deck can be found past them. `--git-mode`
 // was missing, so `edit.mjs --git-mode agent deck.html` refused a deck called
@@ -141,9 +129,7 @@ import { webAddress } from '../tools/starters.mjs';
 import { TURN_KINDS, ROLE_WORD, nextTurnRole, callName } from '../shared/conversation.mjs';
 import { configBlock, hasEmbeddedRuntime, linkRuntime } from './runtime-link.mjs';
 import { linkReferences } from './deck-refs.mjs';
-import { slideTexts, priorSlideTexts, staleSlides, trackDrift } from '../tools/narration-manifest.mjs';
-import { deckFamily, ownsTrack, readManifest, tracksRoot } from '../tools/deck-family.mjs';
-import { applyPlans, voiceFolders, realignMoves, planFolder, planMoves, planSteps, movesRenumber, trackScripts, followedSaid } from '../tools/voice-renumber.mjs';
+import { applyPlans, voiceFolders, planSteps, movesRenumber, followedSaid } from '../tools/voice-renumber.mjs';
 // The routes that rewrite a slide, which took three of editMain's bindings and
 // nothing else with them. The import back — edit-slides reaches here for the
 // pure transforms — is a deliberate static cycle and not a dynamic one: this
@@ -157,13 +143,13 @@ import { registerSlideRoutes, relativeSrc } from './edit-slides.mjs';
 // reason: the deck's look (themes, design systems, fonts), and handing the
 // deck over (export, publish, the inspector's read), and git (the commit
 // window, the deck's history, restore).
-import { registerLookRoutes, runMarketplace, autoCheckInBackground } from './edit-look.mjs';
+import { registerLookRoutes } from './edit-look.mjs';
 import { registerHandoverRoutes } from './edit-handover.mjs';
 import { badRequest, editError } from './edit-errors.mjs';
 import { createGitQueue } from './edit-jobs.mjs';
 import { registerGitRoutes } from './edit-git.mjs';
 import { registerOpenRoutes } from './edit-open.mjs';
-import { registerFixReviewRoutes, adjustPrompt } from './fix-review.mjs';
+import { registerFixReviewRoutes } from './fix-review.mjs';
 // the boot-call locator audit and upgrade share — three commands, one answer
 // about which <script> is the init call
 import { classifyScripts, auditDeck, formatLabel, stripUnaccounted } from './audit.mjs';
@@ -174,22 +160,9 @@ import { randomBytes } from 'node:crypto';
 import { verifyFile, verifyBytes, formatSignature, isVerified, UNSIGNED, TAMPERED, VERIFIED } from './sign.mjs';
 import { isContainer, readContainer, formatManifest } from './deckfile.mjs';
 import { loadLibrary, injectChrome } from './plugin.mjs';
-import {
-  SAFE_CONFIG, canPull, checkUpstream, resolveInterval, resolveUpstream, runGit, upstreamSuppressed,
-} from './upstream.mjs';
-import { createRemoteRelay } from './remote.mjs';
-import { takeSession, withSessionMeta, writeRunFile, removeRunFile, readRunToken, SESSION_HEADER } from './session.mjs';
+import { takeSession, withSessionMeta, writeRunFile, removeRunFile } from './session.mjs';
 import { readBody } from '../tools/bridge.mjs';
-import { reviewPathFor, parseReview } from './review-store.mjs';
-import { createReviewRoutes } from './review-routes.mjs';
-import { createDeckRoutes } from './deck-routes.mjs';
-import { foldReview } from '../shared/review-anchor.mjs';
-import { recordingImpact, impactWarning, slidesFromFiles } from '../tools/recording-impact.mjs';
-import { indexDeckFile, slideTextOf } from './comments.mjs';
-import { isCommitHash } from './restore.mjs';
 import { escapeHtml, staticFiles, listenTakingOverIfNeeded, gateRequest, lanAddress, isOwnOrigin, CSP } from './serve.mjs';
-import { reviewsWaiting, reviewLine, reviewCheckSuppressed } from './review-remote.mjs';
-import { configureEngine, forgetCredentials, validateSchema, provenance, BRIDGE_ADDR, CONFIGURED, UNREACHABLE, PREREQUISITE } from './wizard.mjs';
 import { parseSteps, STEP_NAME_MAX } from '../shared/steps.mjs';
 import { registerTranslateRoutes, structureRefusal, newlyBehind } from './edit-translate.mjs';
 
@@ -3557,11 +3530,8 @@ export function undoMeta(route, body = '') {
 // The plumbing lives in git.mjs now; imported for editMain's use below and
 // re-exported so long-standing importers (init, the tests) keep finding it
 // where edit grew it.
-import { inGitRepo, gitAvailable, createRepo, STARTER_GITIGNORE, gitAutocommit, gitAutocommitAsync, gitAsync, resolveGitMode, shouldCommit, commitSubject, exitPushLine, oneline } from './git.mjs';
-import {
-  messagesLine, deckOutline,
-} from './commit-message.mjs';
-import { WIP_REF, nagText, planNag, wipLine } from './commit-flow.mjs';
+import { inGitRepo, createRepo, STARTER_GITIGNORE, gitAutocommit, gitAsync, shouldCommit, oneline } from './git.mjs';
+import { deckOutline } from './commit-message.mjs';
 export { inGitRepo, createRepo, STARTER_GITIGNORE, gitAutocommit };
 
 /** Who the author is, from git's own answer — see cli/review-routes.mjs. */
@@ -3747,6 +3717,135 @@ export async function editMain(args, { onListen = null, client } = {}) {
   const port = parsePort(opt('--port', 8788));
   if (port === null) { console.error(`decklight: ${badPort('--port', opt('--port'))}`); process.exitCode = 1; return; }
   const fail = (msg) => { console.error(`decklight: ${msg}`); process.exitCode = 1; return 1; };
+
+  // What the modules this server is assembled from (cli/edit-cadence.mjs, cli/edit-agents.mjs, cli/edit-banner.mjs, cli/edit-review.mjs, cli/edit-reload.mjs, cli/edit-remote.mjs, cli/edit-catalogs.mjs, cli/edit-bridges.mjs, cli/edit-lock.mjs, cli/edit-recordings.mjs)
+  // reach of it: read when used, so a `let` is always its current value.
+  const srv = {
+    get actual() { return actual; },
+    get actualPort() { return actualPort; },
+    get agentAsks() { return agentAsks; },
+    get agentBase() { return agentBase; }, set agentBase(v) { agentBase = v; },
+    get agentJob() { return agentJob; }, set agentJob(v) { agentJob = v; },
+    get writeHeld() { return writeHeld; },
+    get agentModelRoute() { return agentRunner.agentModelRoute; },
+    get agentModelState() { return agentRunner.agentModelState; },
+    get agentPref() { return agentPref; }, set agentPref(v) { agentPref = v; },
+    get agentPreferRoute() { return agentRunner.agentPreferRoute; },
+    get agentRoute() { return agentRunner.agentRoute; },
+    get agents() { return agentRunner.agents; },
+    get agentStop() { return agentStop; }, set agentStop(v) { agentStop = v; },
+    get agentStopRoute() { return agentRunner.agentStopRoute; },
+    get agentTrustFolderRoute() { return agentRunner.agentTrustFolderRoute; },
+    get agentUnrestrictedRoute() { return agentRunner.agentUnrestrictedRoute; },
+    get alsoNow() { return gitCadence.alsoNow; },
+    get alsoRels() { return gitCadence.alsoRels; },
+    get applyEdit() { return applyEdit; },
+    get args() { return args; },
+    get ASKS_KEPT() { return ASKS_KEPT; },
+    get askSeq() { return askSeq; }, set askSeq(v) { askSeq = v; },
+    get attrRel() { return gitCadence.attrRel; },
+    get audit() { return audit; },
+    get audited() { return audited; },
+    get besideDeck() { return besideDeck; },
+    get broadcast() { return liveReload.broadcast; },
+    get checkFixRoute() { return agentRunner.checkFixRoute; },
+    get chrome() { return chrome; },
+    get cleanHead() { return cleanHead; },
+    get clients() { return liveReload.clients; },
+    get cloned() { return cloned; },
+    get commitFiles() { return gitCadence.commitFiles; },
+    get commitState() { return gitCadence.commitState; },
+    get configurableEngines() { return catalogs.configurableEngines; },
+    get container() { return container; },
+    get deck() { return liveReload.deck; },
+    get deckPath() { return deckPath; },
+    get deckRel() { return deckRel; },
+    get deckUrl() { return deckUrl; },
+    get deleteVoiceRoute() { return recordings.deleteVoiceRoute; },
+    get describer() { return gitCadence.describer; },
+    get designSystemMigrateRoute() { return agentRunner.designSystemMigrateRoute; },
+    get doPull() { return phoneAndUpstream.doPull; },
+    get editorFile() { return liveReload.editorFile; },
+    get editorVersion() { return liveReload.editorVersion; },
+    get enhanceRoute() { return agentRunner.enhanceRoute; },
+    get enhancing() { return enhancing; }, set enhancing(v) { enhancing = v; },
+    get exportJob() { return exportJob; },
+    get fixReview() { return fixReview; },
+    get folderAsk() { return agentRunner.folderAsk; },
+    get followOutside() { return followOutside; },
+    get followSlides() { return followSlides; },
+    get gitCommitting() { return gitCommitting; },
+    get gitMode() { return gitCadence.gitMode; },
+    get gitOn() { return gitCadence.gitOn; },
+    get gitQueue() { return gitQueue; },
+    get history() { return history; },
+    get holding() { return liveReload.holding; }, set holding(v) { liveReload.holding = v; },
+    get host() { return host; },
+    get incomingCache() { return incomingCache; }, set incomingCache(v) { incomingCache = v; },
+    get intervalMs() { return phoneAndUpstream.intervalMs; },
+    get knownDeck() { return knownDeck; }, set knownDeck(v) { knownDeck = v; },
+    get lastReported() { return phoneAndUpstream.lastReported; }, set lastReported(v) { phoneAndUpstream.lastReported = v; },
+    get lastReview() { return lastReview; }, set lastReview(v) { lastReview = v; },
+    get lastWrite() { return lastWrite; }, set lastWrite(v) { lastWrite = v; },
+    get lipsyncProxy() { return bridges.lipsyncProxy; },
+    get lipsyncRoute() { return recordings.lipsyncRoute; },
+    get locked() { return lockAndUndo.locked; },
+    get lockRoute() { return lockAndUndo.lockRoute; },
+    get measureDirty() { return gitCadence.measureDirty; },
+    get measuredRemote() { return gitCadence.measuredRemote; },
+    get nagDismissed() { return gitCadence.nagDismissed; }, set nagDismissed(v) { gitCadence.nagDismissed = v; },
+    get noGit() { return gitCadence.noGit; },
+    get noteWrite() { return noteWrite; },
+    get noTrust() { return noTrust; },
+    get onListen() { return onListen; },
+    get opt() { return opt; },
+    get ownCommit() { return gitCadence.ownCommit; },
+    get pendingAttr() { return gitCadence.pendingAttr; }, set pendingAttr(v) { gitCadence.pendingAttr = v; },
+    get printLabel() { return phoneAndUpstream.printLabel; },
+    get pullArmed() { return phoneAndUpstream.pullArmed; },
+    get pullOffer() { return phoneAndUpstream.pullOffer; },
+    get quietWrite() { return liveReload.quietWrite; }, set quietWrite(v) { liveReload.quietWrite = v; },
+    get readDeck() { return readDeck; },
+    get realignRoute() { return recordings.realignRoute; },
+    get recordRoute() { return recordings.recordRoute; },
+    get refreshDirty() { return gitCadence.refreshDirty; },
+    get refreshUpstream() { return phoneAndUpstream.refreshUpstream; },
+    get relay() { return phoneAndUpstream.relay; },
+    get resetEpisode() { return gitCadence.resetEpisode; },
+    get review() { return reviewOwner.review; },
+    get reviewAtRoute() { return reviewOwner.reviewAtRoute; },
+    get reviewFindingsRoute() { return agentRunner.reviewFindingsRoute; },
+    get reviewIncomingRoute() { return reviewOwner.reviewIncomingRoute; },
+    get reviewing() { return reviewing; }, set reviewing(v) { reviewing = v; },
+    get reviewRoute() { return agentRunner.reviewRoute; },
+    get rewriteRoute() { return agentRunner.rewriteRoute; },
+    get root() { return root; },
+    get rootArg() { return rootArg; },
+    get routes() { return routes; },
+    get runAgent() { return agentRunner.runAgent; },
+    get runCommit() { return runCommit; },
+    get server() { return server; },
+    get session() { return session; },
+    get shutdownRoute() { return lockAndUndo.shutdownRoute; },
+    get signature() { return signature; },
+    get snapshotFiles() { return snapshotFiles; },
+    get stopping() { return gitCadence.stopping; },
+    get stopServer() { return gitCadence.stopServer; },
+    get subjectsOff() { return gitCadence.subjectsOff; },
+    get suppressed() { return phoneAndUpstream.suppressed; },
+    get token() { return token; },
+    get trackDir() { return recordings.trackDir; },
+    get tracksRoute() { return recordings.tracksRoute; },
+    get ttsProxy() { return bridges.ttsProxy; },
+    get undoRedoRoute() { return lockAndUndo.undoRedoRoute; },
+    get upstream() { return phoneAndUpstream.upstream; },
+    get upstreamStatus() { return phoneAndUpstream.upstreamStatus; },
+    get wantMessages() { return gitCadence.wantMessages; },
+    get wizardConfigureRoute() { return catalogs.wizardConfigureRoute; },
+    get wizardForgetRoute() { return catalogs.wizardForgetRoute; },
+    get wizardSchemaRoute() { return catalogs.wizardSchemaRoute; },
+    get writeDeck() { return writeDeck; },
+  };
 
   // ── the mode (PRESENTING) ─────────────────────────────────────────────────
   // One server, two modes. Write mode is the default: the deck is served from
@@ -3955,16 +4054,16 @@ export async function editMain(args, { onListen = null, client } = {}) {
   let gitCommitting = false;
   const runCommit = (task) => gitQueue.run(async () => {
     gitCommitting = true;
-    if (gitEventsReady) broadcast('commit', commitState());
+    if (gitEventsReady) srv.broadcast('commit', srv.commitState());
     try { return await task(); }
     finally {
       gitCommitting = false;
-      if (gitEventsReady) broadcast('commit', commitState());
+      if (gitEventsReady) srv.broadcast('commit', srv.commitState());
     }
   });
   const besideDeck = async () => {
     const dir = dirname(deckPath);
-    if (gitOn) return gitQueue.job('files', dir);
+    if (srv.gitOn) return gitQueue.job('files', dir);
     try { return readdirSync(dir, { withFileTypes: true }).map((e) => e.name + (e.isDirectory() ? '/' : '')).sort(); } catch { return null; }
   };
   /** HEAD's short sha when it holds `paths` exactly as they are on disk, else null. */
@@ -4002,6 +4101,12 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // them between two reloads.
   let knownDeck = null;
   try { knownDeck = readDeck(); } catch { /* not there yet: the first edit is not a move */ }
+  /**
+   * The deck file swapped for a held run and put back after it (cli/edit-agents.mjs):
+   * not an edit — no undo entry, no reason, no reload — so not `writeDeck`, but
+   * here beside it, so every write of the deck file is in this file.
+   */
+  const writeHeld = (text) => writeFileAtomic(deckPath, text);
   /** The one write of the deck file: atomic, and remembered for the reload it causes. */
   const writeDeck = (next) => {
     writeFileAtomic(deckPath, next);
@@ -4028,7 +4133,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
       setImmediate(() => {
         try {
           const langs = newlyBehind(deckPath, before, next);
-          if (langs.length) broadcast('translate', { state: 'behind', langs });
+          if (langs.length) srv.broadcast('translate', { state: 'behind', langs });
         } catch { /* a record that cannot be read is check's to say */ }
       });
     }
@@ -4074,7 +4179,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
    * owns that entry.
    */
   const followOutside = (current) => {
-    if (noTrust || holding || agentJob) return null;
+    if (noTrust || srv.holding || agentJob) return null;
     let now = current;
     try { now ??= readDeck(); } catch { return null; }
     const was = knownDeck;
@@ -4110,460 +4215,18 @@ export async function editMain(args, { onListen = null, client } = {}) {
   let enhancing = null;  // a script enhancement in flight: { of, done, stop } — one at a time
   let reviewing = null;  // an agent review in flight: { of, done, stop } — one at a time
   let exportJob = null;  // an export in flight, { kind, what }: cli/edit-handover.mjs says when
-  let lastReview = null; // its last result: { at, agent, findings, failed } — kept for Check deck… to re-ask
-
-  // ── git autocommit — the durable record, independent of undo/redo ──────
-  const noGit = args.includes('--no-git');
-  const wantGit = args.includes('--git');
-  const commitEvery = Math.max(5, Number(opt('--commit-every', 300)) || 300);
-  // Commit subjects written by an agent, from the deck's diff. Two levels:
-  //
-  //  - ON CLICK, by default: the commit window's "write it for me" asks the
-  //    agent installed on this machine when — and only when — it is pressed,
-  //    and its tooltip names the agent and says the changes go to it (and may
-  //    go on to its provider). Nothing leaves without that click.
-  //  - AUTOMATIC, with --commit-messages: the window drafts one as it opens,
-  //    and every commit decklight makes on its own is given one.
-  //
-  // --no-commit-messages turns both off for the session. Nothing is stored:
-  // the setting is the command line's, and the button is the consent.
-  const subjectsOff = args.includes('--no-commit-messages');
-  const wantMessages = !subjectsOff && args.includes('--commit-messages');
-  // The agent a subject would be asked of — named in the button's tooltip, so
-  // it is the SAME resolution describeWorking makes (agentAsk). Remembered per
-  // preference: commitState goes out on every ping and SSE tick, and probing
-  // PATH that often is waste.
-  let describerFor = null, describerIs = null;
-  const describer = () => {
-    if (subjectsOff) return null;
-    if (describerFor !== (agentPref ?? '')) {
-      const a = agentAsk(agentPref ?? null, 'x');
-      describerIs = a ? { name: a.name, label: a.label } : null;
-      describerFor = agentPref ?? '';
-    }
-    return describerIs;
-  };
-
-  /**
-   * Every commit decklight authors ITSELF goes through here — the cadence, the
-   * session bookends, the save that clears the way before an agent edit.
-   *
-   * One funnel, because the amend has to happen right after the commit while
-   * the sha is still the tip, and a second call site that forgot to ask would
-   * silently be the one that keeps saying "autosave". Commits made from an
-   * AGENT'S OWN message do not come through here: they already say what
-   * happened, and asking an agent to rewrite an agent's sentence is a call
-   * that buys nothing.
-   *
-   * The describe is deliberately unawaited. The commit has landed by the time
-   * this returns, which is the whole contract of autocommit — the subject is
-   * an improvement that arrives late or not at all.
-   */
-  async function commitFiles(message, paths = alsoNow()) {
-    try {
-      return await runCommit(() => gitAutocommitAsync(deckPath, root, message, paths));
-    } catch (error) {
-      console.error('  git autocommit failed: ' + oneline(error));
-      return null;
-    }
-  }
-
-  async function ownCommit(message, also = []) {
-    const paths = { also: [...alsoNow().also, ...also] };
-    const made = await commitFiles(message, paths);
-    if (!made) return false;
-    pendingAttr = null;
-    // Whatever wrote it — the overlay, an agent, a bookend — this stretch of
-    // uncommitted work is over, so the nag re-arms for the NEXT one.
-    resetEpisode();
-    const sha = made;
-    // no agent is asked in a folder the user has not let agents run in (folderAsk)
-    if (wantMessages && sha && !folderAsk()) {
-      const template = message ?? `decklight: autosave ${basename(deckPath)}`;
-      gitQueue.job('describeCommit', { cwd: root, sha, deckPath, template, agent: agentPref })
-        .then((subject) => { if (subject) console.log(`  git: subject → "${subject}"`); })
-        .catch(() => { /* the commit stands; the wording was the optional part */ });
-    }
-    return true;
-  }
-  // timer (the old cadence) · agent (one commit per agent edit, the default) · off
-  const gitMode = resolveGitMode(args);
-  let gitOn = false;
-
-  // ── the commit watch (cli/commit-flow.mjs) ──────────────────────────────
-  // How often the snapshot is refreshed and the nag rule re-read. Far shorter
-  // than the old commit cadence because nothing here writes history: a tick is
-  // one `git diff --numstat` and, when the deck moved, one loose commit object.
-  // The NAG is governed by its own rule, not by this interval — see planNag.
-  const WATCH_EVERY_MS = 30_000;
-  // …but never slower than the cadence the author asked for. `--commit-every`
-  // governs `--git-mode timer` outright; in the default mode it is still the
-  // knob for "how often should decklight look at my deck", so a tighter number
-  // tightens the snapshot too. Without this the interval was a constant nobody
-  // could reach, which is also what made it untestable end to end.
-  const watchEveryMs = Math.min(commitEvery * 1000, WATCH_EVERY_MS);
-  let dirtySince = 0;      // when this stretch of uncommitted work began
-  let dirtyLines = 0;      // how much of the deck (and its sidecar) differs from HEAD
-  let dirtySlides = null;  // { changed, added, removed } against HEAD, or null
-  let dirtyFiles = [];     // which of them, by name beside the deck
-  // The review sidecar rides the deck's own commits in write mode (REVIEW):
-  // K, the agent's boundary and the session's bookends stage it beside the
-  // deck when it changed, and the card counts its lines. The snapshot ref
-  // stays deck-only: it is a backup of the thing being edited.
-  const sidecarPath = reviewPathFor(deckPath);
-  const sidecarRel = sidecarPath.slice(root.length + 1).split(sep).join('/');
-  let pendingAttr = null;  // a .gitattributes decklight just wrote, until a commit carries it
-  // The attribute's path RELATIVE TO ROOT, asked of git rather than computed
-  // from two absolute paths: `--show-toplevel` answers in forward slashes and
-  // the long form of a path, and `root` may be the short form of the same
-  // directory (a Windows temp dir), so `relative()` between them walks out of
-  // the repository and every git call that takes the result refuses.
-  let attrPath = null;
-  const attrRel = () => attrPath;
-  const alsoNow = () => ({ also: [sidecarPath, ...(pendingAttr ? [pendingAttr] : [])] });
-  const alsoRels = () => [sidecarRel, ...(pendingAttr ? [attrRel()] : [])].filter(Boolean);
-  let nagged = false;      // the episode latch: asked once, then quiet
-  let nagDismissed = false;
-  let lastWip = null;      // the snapshot sha, so the ping can prove it exists
-  /** A commit happened: this stretch of uncommitted work is over. */
-  const resetEpisode = () => {
-    dirtySince = 0; dirtyLines = 0; dirtyFiles = []; dirtySlides = null; nagged = false; nagDismissed = false;
-  };
-  /**
-   * Re-read what is uncommitted, right now.
-   *
-   * Anything ANSWERING A QUESTION calls this rather than reporting the last
-   * tick's numbers. The tick is 30s apart, and K is pressed the moment after an
-   * edit: a cached "clean" would refuse to commit work that plainly exists,
-   * which is the worst possible answer from the button whose whole job is to
-   * commit it. The nag latch is deliberately untouched here — measuring is not
-   * asking.
-   */
-  let measuring = null;
-  let measuredAt = 0;
-  let measuredRemote = null;
-  function measureDirty() {
-    if (measuring) return measuring;
-    const pending = gitQueue.job('dirty', root, deckRel, alsoRels());
-    measuring = pending.then(({ dirty, slides, remote }) => {
-      measuredAt = Date.now();
-      measuredRemote = remote;
-      dirtySince = dirty.dirty ? (dirtySince || measuredAt) : 0;
-      dirtyLines = dirty.lines ?? 0;
-      dirtyFiles = (dirty.files ?? []).map((file) => basename(file));
-      dirtySlides = slides;
-      return dirty;
-    }).finally(() => { measuring = null; });
-    return measuring;
-  }
-  function refreshDirty() {
-    if (!gitOn || stopping || measuring || Date.now() - measuredAt < 1000) return;
-    measureDirty().then(() => broadcast('commit', commitState()), (error) => {
-      console.error('  git status failed: ' + oneline(error));
-    });
-  }
-  /** What the deck knows about uncommitted work — ping and SSE both send this. */
-  const commitState = () => ({
-    dirty: dirtySince > 0,
-    committing: gitCommitting,
-    lines: dirtyLines,
-    files: dirtyFiles,
-    slides: dirtySlides,
-    sinceMs: dirtySince ? Date.now() - dirtySince : 0,
-    nag: nagged && !nagDismissed,
-    wip: lastWip,
-    canWrite: gitOn && gitMode !== 'off',
-    messages: wantMessages,
-    // who "write it for me" would ask — null when the session turned subjects
-    // off, or no agent is installed; `subjectsOff` says which
-    describer: describer(),
-    subjectsOff,
-  });
-  // Write mode's. A deck in no-trust mode is somebody else's: no repository
-  // is created beside it, no snapshot is taken, nothing of it is committed.
-  async function startGit() {
-    if (noGit || !(wantGit || inGitRepo(root))) return;
-    if (!inGitRepo(root)) {
-      try {
-        const wroteIgnore = createRepo(root);
-        console.log(`  git: initialized a repository in ${root}${wroteIgnore ? ' (with a starter .gitignore)' : ''}`);
-      } catch (e) {
-        console.error(`  git init failed: ${String(e.stderr || e.message || e).slice(0, 160)}`);
-      }
-    }
-    if (inGitRepo(root)) {
-      gitOn = true;
-      try {
-        const prefix = await gitAsync(['rev-parse', '--show-prefix'], root);
-        attrPath = '../'.repeat(prefix.split('/').filter(Boolean).length) + '.gitattributes';
-      } catch { /* the attribute is left for its own commit */ }
-      // The session bookends are the cadence's siblings: generic subjects for
-      // moments nobody described, and in the default mode the snapshot covers
-      // what they were covering. THE FIRST COMMIT IS NOT ONE OF THEM. A
-      // repository decklight just created has no commits at all: there is no
-      // HEAD for the snapshot to parent on, so this commit is how the deck
-      // ENTERS history rather than an autosave of it.
-      //
-      // A deck git has never seen, in a repository that HAS history, is not
-      // that case. It used to be committed here too, on whatever branch was
-      // checked out, before anyone pressed anything: a scratch deck in a repo
-      // landed on main. Whether a deck is versioned is the author's call, so it
-      // stays untracked until K, and the snapshot (which needs only a HEAD, not
-      // the deck in it) keeps it safe meanwhile; the chip already reads an
-      // untracked deck as uncommitted work and asks once, like any other.
-      const opening = await measureDirty();
-      if (gitMode === 'timer') await ownCommit(`decklight: start editing ${basename(deckPath)}`);
-      else if (opening.firstCommit) await ownCommit(`decklight: add ${basename(deckPath)}`);
-      else lastWip = await gitQueue.job('snapshot', root, deckPath, deckRel) ?? lastWip;
-      // The cadence no longer WRITES HISTORY. It used to commit every
-      // --commit-every seconds, and what that produced was a column of
-      // `decklight: autosave talk.html` in which no commit marked anything —
-      // a backup wearing a history's clothes. The two jobs are now separate:
-      // the tick takes a silent snapshot (refs/decklight/wip, off every branch)
-      // so a crash still costs nothing, and asks ONCE per stretch of
-      // uncommitted work whether you want to commit it. `--git-mode timer`
-      // keeps the old cadence for anyone who wants the wall back.
-      let ticking = false;
-      setInterval(() => {
-        if (agentJob || stopping || ticking) return;              // never mid-run: see shouldCommit
-        ticking = true;
-        const tick = gitMode === 'timer' ? ownCommit() : commitWatchTick();
-        tick.catch((error) => console.error('  git watch failed: ' + oneline(error)))
-          .finally(() => { ticking = false; });
-      }, gitMode === 'timer' ? commitEvery * 1000 : watchEveryMs).unref();
-      startup('git',
-        gitMode === 'timer'
-          ? `auto-commit every ${commitEvery}s`
-          : `snapshots on decklight/wip · ${opening.untracked ? `${basename(deckPath)} is not in git: K adds it` : 'commits on K'}`,
-        gitMode === 'timer'
-          ? `  git: auto-committing ${deckRel} every ${commitEvery}s (and on Ctrl-C)`
-          : wipLine(deckRel, { untracked: opening.untracked }),
-        'ok');
-    }
-  }
-  let stopping = false;
-  if (!noTrust) await startGit();
-  /**
-   * One tick: refresh the snapshot, and decide whether to ask.
-   *
-   * Order matters. The snapshot is taken FIRST and unconditionally, because it
-   * is the safety net and must not depend on any nag rule being right. Only
-   * then is the question considered — and `planNag` answers it once per episode,
-   * so an ignored nag stays ignored instead of becoming a five-minute alarm.
-   */
-  async function commitWatchTick() {
-    const d = await measureDirty();
-    if (!d.dirty) { resetEpisode(); return; }
-    if (!stopping) lastWip = await gitQueue.job('snapshot', root, deckPath, deckRel) ?? lastWip;
-    if (planNag({ dirty: true, lines: dirtyLines, sinceMs: Date.now() - dirtySince, nagged, dismissed: nagDismissed })) {
-      nagged = true;
-      broadcast('commit', commitState());
-      console.log(`  git: ${nagText({ lines: dirtyLines, sinceMs: Date.now() - dirtySince })}`
-        + ' — K in the deck commits it');
-    }
-  }
-
-  async function stopServer() {
-    if (stopping) return;
-    stopping = true;
-    try {
-      await gitQueue.idle();
-      if (gitOn) {
-        if (gitMode === 'timer') await commitFiles('decklight: stop editing ' + basename(deckPath));
-        else if ((await measureDirty()).dirty) {
-          await gitQueue.job('snapshot', root, deckPath, deckRel);
-          console.log('  git: ' + deckRel + ' has uncommitted changes — they are safe on '
-            + WIP_REF.replace('refs/', '') + ' (git show decklight/wip:' + deckRel + ')');
-        }
-        const line = exitPushLine(await gitQueue.job('remote', root));
-        if (line) console.log(line);
-      }
-    } catch (error) {
-      console.error('  shutdown: ' + oneline(error));
-    } finally { process.exit(0); }
-  }
-  process.on('SIGINT', stopServer);
-  process.on('SIGTERM', stopServer);
-
-  // ── AI agents — one-shot editing tasks from the player (A) ─────────────
-  // Precedence, like every other saved choice: the flag wins, then what was
-  // remembered (#125), then the first detected agent.
-  const agents = detectAgents();
-  // Named at startup in write mode only: no-trust mode refuses the agent
-  // route with the rest of the write family, and a roster line under the
-  // ingredients label would promise a capability that mode does not have.
-  if (agents.length && !noTrust) {
-    const mark = (a) => a.name + (a.name === agentPref ? ' (preferred)' : '') + (a.installed ? ' (installed)' : '')
-      + (agentModel(a.name).model ? ` · ${agentModel(a.name).model}` : '');
-    startup('agents', agents.map(mark).join(', '),
-      `  agents: ${agents.map(mark).join(', ')} — “Ask agent” (A) is live`, 'ok');
-  }
-  // A remembered agent that is not on this machine is said ONCE, at startup,
-  // rather than discovered at the moment someone presses A mid-talk.
-  if (!noTrust && agentPref && !agents.some((a) => a.name === agentPref)) {
-    console.log(`  agent: ${agentUnavailable(agentPref, agents)}`);
-  }
-  // A model set for an agent whose CLI cannot take one is said too (#918):
-  // it is not applied, and a setting that silently did nothing is the bug.
-  for (const a of noTrust ? [] : agents) {
-    const m = agentModel(a.name).model;
-    if (m && !takesModel(a)) console.log(`  agent: ${a.name} takes no model flag — "${m}" is not applied, it runs on its own default`);
-  }
-  // A deck that EMBEDS a runtime older than this install is served as it is
-  // (the file is the author's), and that runtime probes routes this server
-  // may no longer have: it gets a 404, concludes there is no server, and
-  // hides every write-mode affordance without a word. No-trust mode's label
-  // already says "DIFFERS"; write mode has to say it too, and name the fix,
-  // because a page that silently will not wire up is the one failure nobody
-  // can diagnose from the page. The audit is the same comparison --check
-  // makes: this install's bytes, or a version it cannot vouch for.
-  if (!noTrust) {
-    let rt = null;
-    try { rt = auditDeck(readDeck()).runtime; } catch { /* the deck is read again by every route; a bad read fails there */ }
-    if (rt?.kind === 'inline' && rt.state === 'other-version') {
-      const what = `embeds runtime ${rt.version}; this install is ${rt.installedVersion}`;
-      startup('runtime',
-        `${basename(deckPath)} ${what} · run: ${selfCommand()} upgrade ${deckRel}`,
-        `  runtime: ${basename(deckPath)} ${what} — the deck may not wire up to this server; run decklight upgrade ${deckRel}`, 'warn');
-    } else if (rt?.kind === 'inline' && rt.state === 'unknown') {
-      // not a version to bring up to date: no decklight wrote these bytes, and
-      // you said you trust them when the deck opened
-      const what = 'carries code that is not decklight\'s in place of its runtime';
-      startup('runtime', `${basename(deckPath)} ${what}`, `  runtime: ${basename(deckPath)} ${what}`, 'warn');
-    }
-  }
-  // The project's skill, if any, against this install (the same question the
-  // runtime row asks of the deck): an agent that reads a skill written by an
-  // older decklight reads an old contract — commands that went, routes that
-  // moved — and the only place that can be noticed is here, since the agent
-  // itself has no way to know. `decklight skills` refreshes it.
-  if (!noTrust) {
-    const older = [];
-    for (const rel of ['.claude/skills/decklight/SKILL.md', 'AGENTS.md']) {
-      const file = resolve(root, rel);
-      if (!existsSync(file)) continue;
-      let text = '';
-      try { text = readFileSync(file, 'utf8'); } catch { continue; }
-      if (rel === 'AGENTS.md' && !text.includes(AGENTS_MARKER)) continue;
-      const v = skillVersionOf(text);
-      if (v === null || (semverCompare(v, PKG.version) ?? -1) < 0) older.push({ rel, v });
-    }
-    if (older.length) {
-      startup('skill',
-        // the row is the fact and the command to type, nothing else
-        `${older.map((o) => `${basename(o.rel)} ${o.v ? `v${o.v}` : 'before 0.9.0'}`).join(', ')}, older than ${PKG.version} · run: ${selfCommand()} skills`,
-        `  skill: ${older.map((o) => `${o.rel} (${o.v ? `v${o.v}` : 'before 0.9.0'})`).join(', ')} — older than this install (${PKG.version}): an agent reads an old contract; run ${selfCommand()} skills`, 'warn');
-    }
-  }
-  // The presenter's chrome, named here as no-trust mode names it under its
-  // label: what is layered over the slides, and which plugin reads the notes.
-  if (!noTrust && (chrome.plugins.length || chrome.refused.length)) {
-    const names = chrome.plugins.map((pl) => `${pl.name}${pl.needs.includes('notes') ? ' (reads your notes)' : ''}`);
-    const refused = chrome.refused.map((r) => `${r.name} refused`);
-    startup('plugins', [...names, ...refused].join(', ') + ' · --no-plugins plays without them',
-      `  chrome: ${[...names, ...refused].join(', ')} — yours, not in the deck (--no-plugins plays without them)`,
-      refused.length ? 'warn' : 'ok');
-  }
-  // Said out loud, every session it is on: this is the switch that starts
-  // sending the deck somewhere, and a capability nobody is reminded of is one
-  // they stop counting on being off. Printed HERE rather than up with the other
-  // git lines because it names the agent, and the roster is only resolved now.
-  if (gitOn && wantMessages) {
-    const who = agents.find((a) => a.name === agentPref) ?? agents[0];
-    startup('git',
-      who?.name ? `subjects by ${who.name}` : '--commit-messages needs an agent on PATH',
-      `  ${messagesLine(who?.name ?? null)}`, who?.name ? 'ok' : 'warn');
-  }
-
-  // ── live reload: watch the deck, broadcast SSE (debounced — editors fire
-  // multiple fs events per save) ─────────────────────────────────────────
-  // The review routes (SPEC REVIEW), the same ones every server that opens a
-  // deck registers: a review can be left in write mode too. The sidecar is
-  // appended, never the deck; here it is not committed by itself, because the
-  // deck's own commits (the snapshot, K) are what this server keeps.
-  // In no-trust mode the sidecar is the ONE file this process writes, and
-  // it is committed by itself as each comment lands when the deck sits in a
-  // repository (`--no-git` leaves the committing to you).
-  const reviewRepo = gitAvailable(dirname(deckPath)) && inGitRepo(dirname(deckPath));
-  const review = createReviewRoutes(deckPath, {
-    inRepo: reviewRepo, gitQueue,
-    gitOn: noTrust && reviewRepo && !noGit,
-    mode: noTrust ? 'no-trust' : 'write',
-    // A record just landed in the sidecar — a resolve naming a reviewer's
-    // comment changes what the incoming listing says is done, so the cached
-    // listing must not outlive it. `wrote` is the .gitattributes the first
-    // record in this repository had to write (REVIEW, merge=union): the
-    // deck's next commit carries it, beside the sidecar.
-    onRecord: (_rec, { wrote } = {}) => { incomingCache = null; if (wrote) pendingAttr = wrote; },
-    // No-trust mode lists back what this reviewer already submitted, from
-    // the remote's review/<me>-* branches (REVIEW), behind the same switches
-    // that silence the author's inbox check, and at most once a minute: M is
-    // a keypress, not a fetch storm.
-    mine: noTrust && reviewRepo && !reviewCheckSuppressed({ args, ci: false }) ? async () => {
-      if (!mineCache || Date.now() - mineCache.at > 60_000) {
-        const { myReviews } = await import('./review-remote.mjs');
-        const { slugUser } = await import('./review-submit.mjs');
-        mineCache = { at: Date.now(), r: await gitQueue.run(() => myReviews(deckPath, slugUser(review.by))) };
-      }
-      return mineCache.r;
-    } : null,
-  });
-  let mineCache = null;
+  let lastReview = null;
+  const gitCadence = await createGitCadence(srv);
+  const agentRunner = createAgentRunner(srv);
+  sayStartupChecks(srv);
+  const reviewOwner = createReviewOwner(srv);
   // The deck's channel (deck-routes.mjs): the probe and the stream, in both
   // modes. What the probe carries beyond the mode is `extras`, computed on
   // every ping like everything else on it: the toast is threshold-driven,
   // not live.
   // The quick fix held for review (#907, cli/fix-review.mjs): set with the route table below.
   let fixReview = null;
-  const editorFile = resolve(PKG_ROOT, 'dist/decklight-edit.js');
-  let editorVersion = null;
-  try { editorVersion = / · ([^\s]+) \*\//.exec(readFileSync(editorFile, 'utf8').split('\n', 1)[0])?.[1] ?? null; }
-  catch { /* a source checkout can run the CLI before the runtime is built */ }
-  const deck = createDeckRoutes(deckPath, {
-    noTrust,
-    locked: () => noTrust || locked,
-    review,
-    editorVersion,
-    extras: async () => {
-      refreshDirty();
-      return noTrust ? {
-      // No-trust mode names nothing that edits: no roster, no history, no
-      // git. What the page needs is whether the phone remote is on
-      // (NO_TRUST#REMOTE: the clicker, and the QR in the speaker view) and
-      // whether this deck can ever leave the mode.
-      phone: !!token,
-      container: !!container,
-    } : {
-      deck: deckUrl,
-      phone: !!token,
-      container: !!container,
-      ...history.counts(), git: gitOn,
-      // What the player's one push nudge reads. Computed once, like everything
-      // else on ping: the toast is threshold-driven, not live.
-      remote: measuredRemote,
-      // with the model each runs on (#918): null for the agent's own default,
-      // `takesModel: false` for one whose CLI has no flag for it
-      agents: agents.map((a) => ({ name: a.name, label: a.label, ...agentModelState(a), ...agentPermission(a) })),
-      // which one A reaches for, so the picker opens on it rather than
-      // defaulting to the first detected agent every session (#125)
-      preferredAgent: agentPref ?? null,
-      agentBusy: agentJob && { agent: agentJob.agent, label: agentJob.label, model: agentJob.model, prompt: agentJob.prompt, startedAt: agentJob.startedAt, id: agentJob.id },
-      // the long jobs a page that loads mid-run can still stop
-      exportBusy: exportJob,
-      enhanceBusy: !!enhancing,
-      reviewBusy: !!reviewing,
-      agentAsks,
-      // a quick fix waiting for review: a page that loads mid-review opens it again
-      candidate: fixReview?.held() ? { id: fixReview.held().id } : null,
-      wizards: await configurableEngines(),
-      // What is uncommitted, so a deck that loads mid-session shows the
-      // chip without waiting for the next tick to broadcast one.
-      commit: commitState(),
-      };
-    },
-  });
-  const clients = deck.channel;
-  const broadcast = deck.broadcast;
+  const liveReload = createLiveReload(srv);
 
   // ── the phone remote (NO_TRUST#REMOTE) ───────────────────────────────────
   // The relay: controller page, QR, readout channel, the phone's taps onto the
@@ -4575,1948 +4238,11 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // cannot click the deck forward, nor read the QR that carries the token.
   let actualPort = null;
   let lanHosts = [];
-  // The controller answers on loopback in either mode, flag or no flag (a
-  // deck on this machine gets its position readout); only the LAN listener,
-  // and the QR that points a phone at it, are what --remote adds.
-  const relay = createRemoteRelay({
-    deckName: basename(deckPath),
-    token,
-    remoteUrl: () => `http://${lanAddress() ?? host}:${actualPort}/deck/remote?t=${token}`,
-    relayToDeck: (event, data) => broadcast(event, data),
-    deckCount: () => clients.size,
-    session,
-  });
-
-  // ── the upstream check (NO_TRUST#UPSTREAM) ───────────────────────────────
-  // A deck opened without trust from a clone: has its author pushed since? Absent
-  // unless the deck is a tracked file in a clone with an upstream — that is
-  // the whole safety argument: a deck you were emailed is a single file and
-  // never reaches any of it. Write mode has H for the deck's own history and
-  // never resolves this; the routes are registered only when it applies.
-  const suppressed = !noTrust ? 'write mode' : upstreamSuppressed({ args, env: process.env });
-  const upstreamCtx = suppressed ? { state: 'disabled' } : await resolveUpstream(deckPath);
-  const upstream = upstreamCtx.state === 'ok' ? upstreamCtx : null;
-  // The PULL is a second, explicit opt-in. Server-side there is no way to tell
-  // "the presenter clicked" from "a script in the deck called fetch()" — a
-  // page's own script is indistinguishable from its user — so the capability
-  // is "a deck served from a clone can update itself from that clone's
-  // upstream", which is a thing someone should have typed rather than
-  // something the cwd decided. And never with --remote: a phone must not move
-  // somebody's repo.
-  const pullArmed = Boolean(upstream) && args.includes('--upstream-pull') && !token;
-  let upstreamStatus = upstream
-    ? { state: 'unchecked', branch: upstream.branch, upstream: upstream.upstream, message: 'not checked yet' }
-    : { state: upstreamCtx.state, message: suppressed || null };
-  let checking = null;
-  const intervalMs = resolveInterval(args);
-  let lastReported = null;
-  const pullOffer = () => (pullArmed
-    ? { offered: true }
-    : { offered: false, reason: !upstream ? upstreamCtx.state : token ? '--remote is on' : 'start with --upstream-pull' });
-  async function refreshUpstream() {
-    if (!upstream) return upstreamStatus;
-    // Single-flight: a script in a loop must not spawn a hundred fetches.
-    if (!checking) {
-      checking = gitQueue.run(() => checkUpstream(upstream))
-        .then((state) => { upstreamStatus = state; return state; })
-        .finally(() => { checking = null; });
-    }
-    return checking;
-  }
-  /** The label, re-printed: what the audience gets from here on. */
-  const printLabel = () => {
-    for (const line of formatLabel(audited.report)) console.log(line);
-    if (container) console.log(formatManifest(container.manifest));
-    console.log(formatSignature(signature));
-  };
-  /**
-   * Fast-forward, then re-read, re-audit and RE-PRINT. SPEC's condition on
-   * live reload in no-trust mode is exactly this: never new bytes under the
-   * old verdict. So the label the presenter can see always describes the
-   * bytes being served, and the two move together.
-   */
-  async function doPull() {
-    // Re-checked against a FRESH fetch rather than trusted from the cached
-    // status: what was true ten minutes ago is not a licence to check out now.
-    const fresh = await refreshUpstream();
-    const allowed = canPull(fresh, { offered: pullArmed });
-    if (!allowed.ok) return { ok: false, ...allowed, http: 409 };
-
-    const pull = await gitQueue.run(async () => {
-      const from = (await runGit(['rev-parse', '--short', 'HEAD'], { cwd: upstream.repoRoot })).stdout;
-      console.log(`  upstream: PULL requested by the deck — fast-forward only, onto ${upstream.upstream}`);
-      const merged = await runGit([...SAFE_CONFIG, '-c', `core.hooksPath=${upstream.repoRoot}/.git/decklight-no-hooks`,
-        'merge', '--ff-only', '--no-verify', '@{upstream}'], { cwd: upstream.repoRoot, timeoutMs: 20000 });
-      if (!merged.ok) {
-        const why = oneline(merged.stderr || merged.err);
-        console.log(`  upstream: the fast-forward was refused — ${why}`);
-        return { ok: false, state: 'not-fast-forward', message: why };
-      }
-      const to = (await runGit(['rev-parse', '--short', 'HEAD'], { cwd: upstream.repoRoot })).stdout;
-      return { ok: true, from, to };
-    });
-    if (!pull.ok) return pull;
-    const { from, to } = pull;
-
-    // An upstream commit must never blank somebody's talk.
-    if (!existsSync(deckPath)) {
-      console.log(`  upstream: fast-forwarded ${from} → ${to}, but the deck is gone from that commit`);
-      console.log('  still serving the bytes the label above describes');
-      return { ok: false, state: 'deck-gone', to, message: 'the deck is not in that commit — still serving the old bytes' };
-    }
-
-    const wasStrict = audited.strict;
-    const hadFindings = audited.report.counts.unaccounted > 0 || audited.report.counts.handlers > 0;
-    if (!audit()) {
-      console.log(`  upstream: fast-forwarded ${from} → ${to} — the deck itself is unchanged`);
-      await refreshUpstream();
-      return { ok: true, state: 'pulled', from, to, deck: 'unchanged', reload: false, message: `fast-forwarded to ${to} — the deck is unchanged` };
-    }
-    const findings = { unaccounted: audited.report.counts.unaccounted, handlers: audited.report.counts.handlers };
-    const degraded = (findings.unaccounted > 0 || findings.handlers > 0) && !hadFindings;
-
-    console.log(`  upstream: fast-forwarded ${from} → ${to}`);
-    console.log('  the deck file changed — re-read and re-audited; the label below replaces the one above');
-    noteWrite(whatWrote('/deck/upstream/pull'));
-    printLabel();
-    if (audited.strict) {
-      console.log(wasStrict && !(findings.unaccounted > 0 || findings.handlers > 0)
-        ? '  still serving strict — a pull cannot turn it off'
-        : '  serving strict — what could not be accounted for is stripped');
-    }
-    console.log('  the label above describes what the audience gets when the deck is reloaded');
-    await refreshUpstream();
-    return {
-      ok: true, state: 'pulled', from, to, deck: 'changed',
-      strict: audited.strict, degraded, findings,
-      // A degraded deck does NOT reload itself: the swap executes nothing (the
-      // browser is still showing the old DOM), so the reload can wait for a
-      // second confirmation that names what was found.
-      reload: !degraded,
-      message: degraded
-        ? `the updated deck runs ${findings.unaccounted} unaccounted script block(s) and `
-          + `${findings.handlers} inline handler(s) — they are stripped. Reload to show it`
-        : `fast-forwarded to ${to}`,
-    };
-  }
-
-  // ── the catalogs, read from cache and never fetched ──────────────────────
-  const catalogMap = async () => {
-    const { loadRegistry, loadCatalog } = await import('./marketplace.mjs');
-    const out = {};
-    for (const name of Object.keys(loadRegistry().marketplaces ?? {})) {
-      const loaded = loadCatalog(name);
-      if (loaded?.ok) out[name] = loaded.manifest;
-    }
-    return out;
-  };
-  /**
-   * Every entry of one TYPE a registered marketplace offers, qualified.
-   *
-   * Written for themes and generalised the day templates needed the same list:
-   * the cache reading, the never-fetched marketplaces and the
-   * cloned-but-missing ones are properties of the registry, not of what is
-   * being listed, so a second copy of them would be a second thing to keep
-   * right.
-   */
-  const browsableUnits = async (type) => {
-    const { loadRegistry, loadCatalog, checkoutPath, classifySource, configHome } = await import('./marketplace.mjs');
-    const registry = loadRegistry().marketplaces ?? {};
-    const themes = [];
-    // Registered-but-never-fetched is the FIRST-RUN state, not an error — the
-    // first-party marketplace is deliberately in it — so it is reported as
-    // something the presenter can act on (`marketplace update <name>`) rather
-    // than as an empty list that looks like an empty marketplace.
-    const stale = [];
-    for (const [market, m] of Object.entries(registry)) {
-      const loaded = loadCatalog(market);
-      if (!loaded) { stale.push(market); continue; }
-      if (!loaded.ok) { stale.push(market); continue; }
-      // A cached catalog whose FILES are not on disk is the same actionable
-      // state wearing a different face: since MARKETPLACES#CLONE an entry
-      // installs from the marketplace's checkout, so listing its themes would
-      // be offering rows that can only fail. `marketplace update` fixes both.
-      if (classifySource(m.source ?? '').kind !== 'local' && !existsSync(checkoutPath(configHome(), market))) {
-        stale.push(market);
-        continue;
-      }
-      for (const e of loaded.manifest.entries ?? []) {
-        if (e.type !== type) continue;
-        themes.push({
-          name: e.name, marketplace: market, qualified: `${e.name}@${market}`,
-          description: e.description ?? '', source: e.source,
-        });
-      }
-    }
-    return { themes, stale };
-  };
-  /**
-   * Every entry a registered marketplace declares a wizard for, qualified.
-   * Advertised in /deck/ping beside the agents: the palette's Configure rows
-   * come from here, so a player never has to guess an engine name to ask
-   * /deck/edit/wizard about (ENGINES#WIZARD).
-   */
-  const configurableEngines = async () => {
-    const { loadRegistry, loadCatalog } = await import('./marketplace.mjs');
-    const engines = [];
-    for (const market of Object.keys(loadRegistry().marketplaces ?? {})) {
-      const loaded = loadCatalog(market);
-      if (!loaded?.ok) continue;
-      for (const e of loaded.manifest.entries ?? []) {
-        if (!e.wizard) continue;
-        // The title is display-only; a malformed schema still gets listed, so
-        // opening it surfaces validateSchema's refusal instead of silence.
-        engines.push({
-          name: e.name, qualified: `${e.name}@${market}`,
-          title: typeof e.wizard.title === 'string' ? e.wizard.title : e.name,
-        });
-      }
-    }
-    return engines;
-  };
-
-  // ── the engine wizard: where a schema comes from, and who checks answers ─
-  // Both injected into configureEngine rather than reached for inside it: this
-  // server knows how catalogs are read, and cli/wizard.mjs has no business
-  // knowing — which is also what lets the framework be tested without a
-  // network or a real key.
-  const wizardEntry = async (engine) => {
-    const { resolveEntry, MarketplaceError } = await import('./marketplace.mjs');
-    // resolveEntry is the seam every install surface goes through — its docblock
-    // names the engine wizard as one of them — so `elevenlabs@voices` works, and
-    // a bare name that exists in two marketplaces is reported as ambiguous
-    // rather than silently resolved to whichever was registered first.
-    // loadCatalog returns the VALIDATION result, not the manifest — a cached
-    // catalog that no longer validates has no entries to offer, which is the
-    // right answer rather than a crash. catalogMap does that unwrapping once.
-    try {
-      const hit = resolveEntry(engine, await catalogMap());
-      // The whole hit, not just the entry: `qualified` is what the wizard's
-      // provenance line shows as the asker (#232), and it has to come from the
-      // registry rather than from anything the schema itself declares.
-      return hit.entry.wizard ? hit : null;
-    } catch (e) {
-      if (e instanceof MarketplaceError) return null;
-      throw e;
-    }
-  };
-  const wizardSchemaFor = async (engine) => {
-    const hit = await wizardEntry(engine);
-    if (!hit) throw new Error(`no wizard declared for "${engine}" in any registered marketplace`);
-    return hit.entry.wizard;
-  };
-  /**
-   * Ask the engine's own bridge whether the answers work.
-   *
-   * The plugin declares a PATH, never an origin — a schema that could name where
-   * to send a freshly pasted key would be a credential exfiltration primitive
-   * with a config file for a delivery mechanism. So the origin is this machine,
-   * and the plugin only chooses the path on it.
-   */
-  const wizardValidate = async (schema, answers) => {
-    if (!schema.validate) return true;
-    // BRIDGE_ADDR is shared with provenance() so the destination the player
-    // showed the presenter and the one this line posts to cannot drift apart.
-    // The bridge answers its session's holders only (tools/bridge.mjs): this
-    // run's, or the one the bridge on that port recorded.
-    const bridgeToken = readRunToken(BRIDGE_ADDR.split(':').pop()) ?? session;
-    const r = await fetch(`http://${BRIDGE_ADDR}${schema.validate}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', [SESSION_HEADER]: bridgeToken },
-      body: JSON.stringify({ engine: schema.engine, answers }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!r.ok) return false;
-    const j = await r.json().catch(() => ({}));
-    return j?.ok === true;
-  };
-
-  let pending = null;
-  let quietWrite = null; // the bytes of a write that updates the page itself (themeMarkRoute, cli/edit-look.mjs)
-  // An agent working on a fix held for review (#907) edits the deck file in
-  // place, and the file goes back to what it was when it is done: no page
-  // reloads for any of it, because nothing it wrote has landed.
-  let holding = false;
-  // The deck as the pages show it: the bytes the last change sent them to.
-  // An outside edit is measured against it. Kept apart from `knownDeck`,
-  // which is the voice folders' and stands still through an agent's run.
-  let shownDeck = null;
-  try { shownDeck = readDeck(); } catch { /* not there yet: the first change reloads */ }
-  // The DIRECTORY, not the file. A path watch follows the inode, and an
-  // atomic write — temp file + rename, which is how an agent's editor and
-  // most careful tools save — replaces the inode: the watcher then sits deaf
-  // on the old one, and every later edit, restore included, reloads nobody.
-  // Found in 0.7.0 manual testing as "restore worked but the deck kept
-  // showing the old slides". A directory watch names the entry that changed
-  // and survives any number of replacements.
-  watch(dirname(deckPath), (kind, filename) => {
-    if (filename && filename !== basename(deckPath)) return;
-    clearTimeout(pending);
-    pending = setTimeout(() => {
-      // No-trust mode serves the audited bytes, never the disk: a file that
-      // changed underneath it is not reloaded, because that would be new
-      // bytes under the old label. A pull re-audits.
-      if (noTrust) return;
-      if (holding) return;
-      // an edit from outside the server moves the recordings with its slides
-      // (#954); one the server wrote itself reads as no change here
-      const followed = followOutside();
-      broadcast('history', history.counts());
-      refreshDirty();
-      const voices = followed?.error ? `🎙 ${followed.error}` : followed?.said?.length ? `🎙 ${followed.said.join('; ')}` : null;
-      // A QUIET write is one the pages update themselves in place, which must
-      // not reload: a theme marked from the open picker (a reload closes the
-      // picker the author is still choosing in), or a notes save, whose new
-      // notes every page is sent as a `notes` event. Skipped only when
-      // the file is still exactly what that write put there; any other change
-      // since (an editor save, an undo) reloads as it always has.
-      const quiet = quietWrite;
-      quietWrite = null;
-      let now = null;
-      try { now = readFileSync(deckPath, 'utf8'); } catch { /* gone — reload says so */ }
-      if (quiet !== null && now === quiet) { shownDeck = now; lastWrite = null; console.log('  changed → updated in place, no reload'); return; }
-      // The message names what wrote the file (`describeReload`): the page
-      // stashes it with its debug log and says it first thing after the
-      // reload. An outside edit is read against what the pages show: only
-      // slides' own markup changed, and they are swapped in place (`patch`);
-      // else the reload carries where each slide went (`land`). An older
-      // page reloads on any message, as it always did.
-      const why = describeReload({ write: lastWrite, agent: agentJob, before: shownDeck, after: now });
-      if (now !== null) shownDeck = now;
-      lastWrite = null;
-      if (!why) { console.log('  changed → nothing the slides show, no reload'); return; }
-      // recordings that moved with the slides reload with them (#978)
-      if (voices) { why.reload += ` — ${voices}`; delete why.patch; }
-      clients.raw(`data: ${JSON.stringify(why)}\n\n`);
-      console.log(why.patch
-        ? `  changed → ${why.reload} · in place × ${clients.size}`
-        : `  changed → reload × ${clients.size} — ${why.reload}${why.from ? ` (page ${why.from})` : ''}`);
-    }, 150);
-  });
-
-  /**
-   * An entry in the agent panel for work THIS SERVER did — a migration, a
-   * quick fix — so it shows beside the agents' edits (DESIGN_SYSTEM_MIGRATIONS,
-   * PRESENTING_EDITING): the same shape as an ask, by *decklight*, started
-   * now; `ownDone` closes it with what came of it. Both ride the `agent`
-   * events the panel already listens to.
-   */
-  function ownAsk({ kind, title, prompt, slide = undefined }) {
-    const ask = {
-      id: ++askSeq, agent: 'decklight', label: 'decklight', kind, title, prompt,
-      ...(Number.isInteger(slide) && slide > 0 ? { slide } : {}),
-      startedAt: Date.now(), state: 'running',
-    };
-    agentAsks.push(ask);
-    if (agentAsks.length > ASKS_KEPT) agentAsks.shift();
-    broadcast('agent', { state: 'start', agent: ask.agent, label: ask.label, prompt: ask.prompt, kind: ask.kind, title, slide: ask.slide, startedAt: ask.startedAt, id: ask.id });
-    return ask;
-  }
-  function ownDone(ask, { ok = true, changed = false, tail = '' } = {}) {
-    Object.assign(ask, { state: 'done', finishedAt: Date.now(), ok, changed, code: ok ? 0 : 1, tail });
-    broadcast('agent', { state: 'done', id: ask.id, agent: ask.agent, ok, changed, code: ok ? 0 : 1, tail });
-  }
-
-  /**
-   * Hand an ask to an agent. `files` are files beside the deck the job may
-   * also write (a migration's linked stylesheets): snapshotted with the deck,
-   * so one Z takes them all back, and committed with it. `reload` is the
-   * reason the reload its edit causes carries; `kind` and `title` label the
-   * ask in the panel. `subject` is a commit subject this server built (a
-   * migration's), committed as given like the server's own path commits it:
-   * cut to an agent's 72 characters, its version is what fell off. `before`
-   * builds a closing sentence for the prompt from the commit that holds the
-   * deck as it was, once the outstanding work is committed, for a job whose
-   * checks compare against it (a migration's before and after renders).
-   * `dirs` are folders outside the project the agent must read (a
-   * migration's skill, where it is installed).
-   *
-   * `hold` makes it a fix held for review (#907): `{ start?, done(after) }`.
-   * The agent edits the deck file as it always does (from `start`, a held
-   * candidate it is adjusting, when given), with every reload held; when it
-   * exits the file is put back exactly as it was, and what it wrote goes to
-   * `done` instead of the history and git. Nothing is committed, before or
-   * after. `done` answers what the `done` event carries for the review.
-   */
-  let agentStarting = false;
-  async function runAgent(...args) {
-    if (agentStarting || agentJob) return null;
-    agentStarting = true;
-    try { return await startAgent(...args); }
-    finally { agentStarting = false; }
-  }
-
-  async function startAgent(prompt, name, message, slide, { files = [], reload = null, kind = null, title = null, subject: given = null, before: beforeSay = null, dirs = [], hold = null, explain = null } = {}) {
-    // explain: a question, not an edit. The agent's read-only `ask` argv, the
-    // prompt verbatim; no undo entry, no commit, no review. `explain.follow`
-    // is the fix the panel offers once the answer is in.
-    let cmd = explain ? agentAsk(name || agentPref, prompt) : agentCommand(name || agentPref, prompt, deckRel, { slide, dirs });
-    if (!cmd) return null;
-    const ask = {
-      id: ++askSeq, agent: cmd.name, label: cmd.label, prompt,
-      ...(cmd.model ? { model: cmd.model } : {}),
-      ...(Number.isInteger(slide) && slide > 0 ? { slide } : {}),
-      ...(kind ? { kind } : {}), ...(title ? { title } : {}),
-      ...(explain ? { kind: 'explain', ...(explain.follow ? { follow: explain.follow } : {}) } : {}),
-      startedAt: Date.now(), state: 'running',
-    };
-    agentAsks.push(ask);
-    if (agentAsks.length > ASKS_KEPT) agentAsks.shift();
-    const finish = (d) => Object.assign(ask, { state: 'done', finishedAt: Date.now() }, d);
-    // Anything uncommitted at this moment is the PLAYER's work, not the
-    // agent's. Sweeping it into its own commit first is what keeps the agent's
-    // commit honest: otherwise a hand edit made just before pressing A lands
-    // under the agent's message, and a history that misattributes authorship is
-    // worse than one that only says "autosave".
-    if (!hold && !explain && gitOn && shouldCommit(gitMode, { kind: 'bookend' })
-        && await ownCommit(`decklight: save before ${cmd.name} edits ${basename(deckPath)}`, files)) {
-      console.log('  git: committed your outstanding changes first');
-    }
-    if (beforeSay && gitOn) {
-      const head = await cleanHead([deckPath, ...files]);
-      if (head) {
-        prompt = `${prompt} ${beforeSay(head)}`;
-        ask.prompt = prompt;
-        cmd = (explain ? agentAsk(cmd.name, prompt) : agentCommand(cmd.name, prompt, deckRel, { slide, dirs })) ?? cmd;
-      }
-    }
-    // held: the deck as it really is, put back when the agent is done
-    const kept = hold ? readDeck() : null;
-    if (hold) {
-      holding = true;
-      if (typeof hold.start === 'string' && hold.start !== kept) writeFileAtomic(deckPath, hold.start);
-    }
-    /** The deck file as it was before a held run, again; no reload for the trip. */
-    const putBack = () => {
-      if (!hold) return;
-      let now = null;
-      try { now = readDeck(); } catch { /* gone: written back below */ }
-      if (now !== kept) { quietWrite = kept; writeFileAtomic(deckPath, kept); }
-      holding = false;
-    };
-    const leftBefore = new Set((await besideDeck()) ?? []);
-    const before = readDeck();
-    if (!hold && !explain) agentBase = { deck: before };
-    const filesBefore = snapshotFiles(files);
-    agentJob = { agent: cmd.name, label: cmd.label, ...(cmd.model ? { model: cmd.model } : {}), prompt, startedAt: ask.startedAt, id: ask.id, slide: ask.slide, ...(reload ? { reload } : {}) };
-    broadcast('agent', { state: 'start', ...agentJob });
-    console.log(`  agent: ${cmd.name}${cmd.model ? ` (${cmd.model})` : ''} ← "${prompt.slice(0, 80)}"`);
-    const child = spawn(cmd.bin, cmd.args, { cwd: root, env: cmd.env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let tail = '';
-    const keep = (chunk) => { tail = (tail + chunk).slice(-4000); };
-    // The clue the chip shows. An agent run used to be a timer and nothing
-    // else — ten minutes of "is it stuck?" with no way to tell. claude's
-    // stream-json narrates every tool call, so those become activity events
-    // on the same SSE channel the start/done events already ride; any other
-    // agent gets its last non-empty stdout line, throttled, which is what a
-    // person watching the terminal would glance at anyway.
-    let resultText = null;
-    let lastSaid = 0;
-    const say = (text) => {
-      if (!text || !agentJob) return;
-      agentJob.activity = text;   // /deck/ping carries it across a reload
-      broadcast('agent', { state: 'activity', agent: cmd.name, text });
-      console.log(`  agent: ${text}`);
-    };
-    // the stream's last line, if it ended without a newline: read at the end
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    let flushStream = () => {};
-    if (cmd.stream === 'claude-json') {
-      let buf = '';
-      const read = (line) => {
-        const clue = claudeActivity(line);
-        if (clue?.activity) say(clue.activity);
-        else if (clue?.result != null) resultText = clue.result;
-      };
-      child.stdout.on('data', (chunk) => {
-        buf += chunk;
-        for (let nl = buf.indexOf('\n'); nl !== -1; nl = buf.indexOf('\n')) {
-          const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
-          read(line);
-        }
-      });
-      flushStream = () => { if (buf.trim()) read(buf); buf = ''; };
-      child.stderr.on('data', keep);
-    } else {
-      child.stdout.on('data', (chunk) => {
-        keep(chunk);
-        const now = Date.now();
-        if (now - lastSaid < 800) return;
-        const line = String(chunk).split('\n').map((l) => l.trim()).filter(Boolean).pop();
-        if (line) { lastSaid = now; say(line.slice(0, 80)); }
-      });
-      child.stderr.on('data', keep);
-    }
-    const timeout = setTimeout(() => child.kill('SIGTERM'), 10 * 60 * 1000);
-    // Stopped by the author: SIGTERM, which every agent CLI answers by
-    // winding down, then SIGKILL for one that has not a few seconds later.
-    // Whatever it had written by then stays, and Z takes it back like any edit.
-    let stopped = false, hard = null;
-    agentStop = () => {
-      stopped = true;
-      child.kill('SIGTERM');
-      hard = setTimeout(() => child.kill('SIGKILL'), 5000);
-    };
-    child.on('error', (e) => {
-      clearTimeout(timeout);
-      clearTimeout(hard);
-      putBack();
-      hold?.done(null);
-      try { knownDeck = readDeck(); } catch { /* gone: the watch says so */ }
-      agentJob = null;
-      agentBase = null;
-      agentStop = null;
-      finish({ ok: false, changed: false, error: String(e.message || e) });
-      broadcast('agent', { state: 'done', id: ask.id, agent: cmd.name, ok: false, changed: false, error: String(e.message || e) });
-    });
-    // after its output, not at its exit: a result line still in the pipe
-    // when the process went was a report lost (see afterOutput)
-    async function completeAgent(code) {
-      clearTimeout(timeout);
-      clearTimeout(hard);
-      agentStop = null;
-      flushStream();
-      const after = readDeck();
-      // what the agent's edit is measured from, and undone back to: the run's
-      // start, moved on past every write the author made meanwhile
-      const base = agentBase?.deck ?? before;
-      agentBase = null;
-      const filesAfter = snapshotFiles(files);
-      const filesChanged = Object.keys(filesBefore).some((p) => filesAfter[p] !== filesBefore[p]);
-      const changed = !explain && (after !== base || filesChanged);
-      // held for review: the deck goes back, the edit becomes the candidate
-      putBack();
-      const held = hold ? hold.done(changed ? after : null, { ok: code === 0 && !stopped }) : null;
-      // the voice folders follow the slides the edit added, removed or moved
-      // (#920), before the impact is read and the commit made
-      const landed = explain ? null : !hold ? (changed && after !== base ? base : null)
-        : (changed && !held && hold.start === undefined && after !== kept ? kept : null);
-      let followed = null;
-      if (landed !== null) {
-        try { followed = followSlides(landed, after); } catch (e) { followed = { error: oneline(e) }; }
-      }
-      // what an undo entry carries beside the deck: its files, and the folders' steps back
-      const also = (deck, files) => (files || followed?.voices
-        ? { deck, ...(files ? { files } : {}), ...(followed?.voices ? { voices: followed.voices } : {}) }
-        : deck);
-      // a first run the review could not hold lands as it always did, never lost
-      const agentSaid = { what: `${cmd.label ?? cmd.name}'s edit`, slide: null };
-      if (hold && changed && !held && hold.start === undefined) { history.record(also(kept), agentSaid, after); writeDeck(after); }
-      // Z takes the agent's edit back — with the files beside the deck it wrote, in the same step
-      if (changed && !hold) history.record(also(base, filesChanged ? filesBefore : null), agentSaid, after);
-      // the run has followed its own slides: the file watch's next look must not again
-      try { knownDeck = readDeck(); } catch { /* gone: the watch says so */ }
-      const voicesFollowed = followed?.said?.length ? followed.said.join('; ') : null;
-      const voicesStuck = followed?.error ? `🎙 ${followed.error}` : null;
-      for (const line of followed?.said ?? []) console.log(`  narration: ${line}`);
-      if (voicesStuck) console.log(`  narration: ${followed.error}`);
-      // One commit per completed agent edit, carrying the agent's own summary
-      // — the boundary and the message both come from the work, not a clock.
-      // A failed run or one that changed nothing commits nothing.
-      if (!hold && !explain && gitOn && shouldCommit(gitMode, { kind: 'agent', ok: code === 0, changed })) {
-        const subject = given ?? commitSubject(message ?? prompt, `decklight: ${cmd.name} edited ${basename(deckPath)}`);
-        if (await commitFiles(subject, { also: [...alsoNow().also, ...files] })) { pendingAttr = null; console.log(`  git: committed "${subject}"`); }
-      }
-      // Did the edit orphan, stale, or reshape a recording? A track is
-      // minutes of somebody's own voice, and a whole-deck rewrite can drop the
-      // config that plays it or the notes it reads with nothing on screen to
-      // say so — this is where before/after both exist, so it is where the
-      // word is said. A warning, never a block: the file is already written,
-      // Z takes it back, and the audio never left the disk.
-      let recordingWarning = null;
-      if (changed && !hold && !explain) {
-        try {
-          // the folders that followed are read where each take went, and as
-          // they are now — which is already numbered like `after`
-          const renumber = followed?.renumber ?? null;
-          const back = (dir) => {
-            const f = renumber?.get(String(dir).replace(/^\.\//, '').replace(/\/+$/, ''));
-            return f ? (n) => { for (let k = 1; k <= n + 64; k++) if (f(k) === n) return k; return null; } : null;
-          };
-          const impact = recordingImpact(base, after, {
-            dirsOf: configuredTrackDirs,
-            recordedSlides: (dir) => {
-              let now = [];
-              try { now = slidesFromFiles(readdirSync(resolve(dirname(deckPath), dir))); } catch { return []; }
-              const was = back(dir);
-              return was ? now.map(was).filter((k) => k != null) : now;
-            },
-            renumber,
-          });
-          recordingWarning = impactWarning(impact);
-        } catch { recordingWarning = null; }   // a warning that throws is worse than none
-      }
-      agentJob = null;
-      // the agent's own words when the stream carried them — raw stream-json
-      // stdout is a wall of JSON nobody should be shown
-      // — from its start: a report leads with what it did (a migration's
-      // renames and their counts), and the panel scrolls
-      const said = reportText(resultText ?? (explain ? tail : tail.trim().split('\n').slice(-6).join('\n')));
-      // Files the run created beside the deck and left there: never in the
-      // commit (it names its paths), and said, so the author can delete them
-      const left = ((await besideDeck()) ?? []).filter((f) => !leftBefore.has(f));
-      if (left.length) console.log(`  agent: ${cmd.name} left ${left.join(', ')} beside the deck (not committed)`);
-      finish({ ok: code === 0, changed, code, tail: said, ...(left.length ? { left } : {}), ...(stopped ? { stopped } : {}), ...(held ? { held: true } : {}), ...(voicesFollowed ? { voicesFollowed } : {}) });
-      broadcast('agent', {
-        state: 'done', id: ask.id, agent: cmd.name, ok: code === 0, changed, code, tail: said,
-        ...(left.length ? { left } : {}),
-        ...(stopped ? { stopped } : {}),
-        ...(held ? { candidate: held } : {}),
-        ...(recordingWarning ? { recordingWarning } : {}),
-        ...(voicesFollowed ? { voicesFollowed } : {}),
-        ...(voicesStuck ? { voicesStuck } : {}),
-      });
-      console.log(`  agent: ${cmd.name} ${stopped ? 'stopped' : `exited (${code})`} — deck ${!changed ? 'unchanged' : hold ? 'changed, held for review' : 'changed'}`);
-      if (recordingWarning) console.log(`  ${recordingWarning}`);
-    }
-    afterOutput(child, (code) => {
-      completeAgent(code).catch((error) => {
-        agentJob = null;
-        agentBase = null;
-        agentStop = null;
-        const message = oneline(error);
-        finish({ ok: false, changed: false, error: message });
-        broadcast('agent', { state: 'done', id: ask.id, agent: cmd.name, ok: false, changed: false, error: message });
-        console.error('  agent completion failed: ' + message);
-      });
-    });
-    return cmd;
-  }
-
-  // ── the session: what a deck asks on load, and how it ends ───────────────
-
-  // ── the bridges, on this origin (#520) ───────────────────────────────────
-  // A deck served here reaches its live voice at `/deck/tts` (and the sibling
-  // routes the runtime derives from it) and its lip-sync at `/deck/lipsync/*` —
-  // the deck's own origin, never a port it would have to spell (SPEC
-  // NARRATION). The bridges are separate processes on their own ports
-  // (`--tts-port`, `--lipsync-port`); these forward to them, body and
-  // headers both ways, and answer 503 when the bridge is not there, which the
-  // deck takes exactly as it takes no bridge at all.
-  //
-  // A bridge asks for a session token of its own on every route and answers no
-  // web page (tools/bridge.mjs, SPEC PRESENTING_VOICE). The gate above has
-  // already held this request to the deck's own page with this run's token, so
-  // what goes on is a call from this server: no `Origin`, no cookie, no `?t=`,
-  // and the BRIDGE's token. That is the one this run handed the bridges it
-  // started, or, for a bridge another run started and this one reuses, the
-  // one that bridge recorded under its port.
-  const ttsPort = parsePort(opt('--tts-port', 8787)) ?? 8787;
-  const lipsyncPort = parsePort(opt('--lipsync-port', 8789)) ?? 8789;
-  const proxyTo = (port, name, rewritePath = (p) => p) => ({ req, res, url, body }) => new Promise((done) => {
-    const { host: _host, origin: _origin, referer: _referer, cookie: _cookie, [SESSION_HEADER]: _token, ...headers } = req.headers;
-    const query = new URLSearchParams(url.search);
-    query.delete('t');
-    const search = String(query) ? `?${query}` : '';
-    const upstream = httpRequest({
-      host: '127.0.0.1', port, method: req.method, path: rewritePath(url.pathname) + search,
-      headers: { ...headers, host: `127.0.0.1:${port}`, [SESSION_HEADER]: readRunToken(port) ?? session },
-    }, (up) => {
-      res.writeHead(up.statusCode ?? 502, up.headers);
-      up.pipe(res);
-      up.on('end', done);
-    });
-    upstream.on('error', (e) => {
-      if (!res.headersSent) res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end(`the ${name} bridge is not running on port ${port} (${e.code ?? e.message})`);
-      done();
-    });
-    // every proxied route is dispatched before the body is read, so the
-    // request streams through — audio for the lip-sync bridge included
-    if (body !== undefined) upstream.end(body); else req.pipe(upstream);
-  });
-  // both bridges serve their routes at their own roots; on the deck's origin
-  // they sit under /deck/, and the prefix comes off on the way through
-  const ttsProxy = proxyTo(ttsPort, 'voice', (p) => p.slice('/deck'.length));
-  const lipsyncProxy = proxyTo(lipsyncPort, 'lip-sync', (p) => p.slice('/deck/lipsync'.length));
-
-  // ── the lock (PRESENTING) ─────────────────────────────────────────────────
-  // Editing is on from the moment write mode answers; the lock is the one
-  // switch that turns changes off, to avoid making one by mistake, and back
-  // on. It lives here, not in a page, so every tab and the agent see the
-  // same state: locked, every POST to /deck/edit/* but this one answers 423,
-  // the ping says so, and the channel tells every open page. No-trust mode
-  // has no lock to turn: the write family refuses there anyway.
-  let locked = false;
-  function lockRoute({ body, json }) {
-    const { locked: want } = JSON.parse(body || '{}');
-    if (typeof want !== 'boolean') return json(400, { ok: false, error: 'locked is true or false' });
-    if (want !== locked) {
-      locked = want;
-      console.log(locked ? '  deck locked — nothing is written until it is unlocked' : '  deck unlocked');
-      broadcast('lock', { locked });
-    }
-    return json(200, { ok: true, locked });
-  }
-  function shutdownRoute({ res }) {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true }));
-    // same shutdown a Ctrl-C takes — final autocommit, then actually exit —
-    // once the response has cleared the socket, so the asker sees it land
-    res.once('finish', stopServer);
-    return;
-  }
-
-  function undoRedoRoute({ url, json }) {
-    const dir = url.pathname.endsWith('undo') ? 'undo' : 'redo';
-    const cur = readDeck();
-    followOutside(cur);
-    if (knownDeck !== cur || !history.matches(dir, cur)) {
-      return json(409, { ok: false, error: 'the deck changed on disk; wait for it to reload and try again', ...history.counts() });
-    }
-    // what this step takes back, read before it moves: the page says it and goes there
-    const said = history.next(dir);
-    // an entry that wrote files beside the deck is answered by those files as they are now
-    // …and one that renumbered voice folders (#916) by its steps, planned
-    // against the folders as they are now: a take recorded since is carried
-    // along, not written over, and redo gets the steps that undo this
-    const deckDir = dirname(deckPath);
-    let plans = null;
-    const content = history[dir]((e) => {
-      if (typeof e === 'string') return cur;
-      plans = e.voices ? e.voices.map((step) => planFolder(deckDir, step)) : null;
-      return {
-        deck: cur,
-        files: snapshotFiles(Object.keys(e.files ?? {})),
-        ...(plans ? { voices: plans.map((p) => p.inverse) } : {}),
-      };
-    }, (content) => {
-      if (readDeck() !== cur) {
-        throw Object.assign(new Error('the deck changed on disk; wait for it to reload and try again'), { status: 409 });
-      }
-      if (typeof content !== 'string') {
-        for (const [p, text] of Object.entries(content.files ?? {})) writeFileAtomic(p, text);
-        if (plans) {
-          // a file in the way is set aside in the folder's .trash/, never written over
-          try {
-            const { moved, setAside } = applyPlans(deckDir, plans.filter(planMoves), { aside: true });
-            if (moved) console.log(`  ${dir}: ${moved} recording file${moved === 1 ? '' : 's'} moved with the slides`);
-            for (const p of setAside) console.log(`  ${dir}: ${p} was in the way, set aside rather than overwritten`);
-          } catch (e) { console.log(`  ${dir}: the voice folders could not follow — ${oneline(e)}; they are as they were`); }
-        }
-      }
-      writeDeck(typeof content === 'string' ? content : content.deck);
-    });
-    if (content === null) return json(409, { ok: false, error: 'nothing to ' + dir, ...history.counts() });
-    console.log(`  ${dir} → ${JSON.stringify(history.counts())}${said?.what ? ` — ${said.what}${said.slide ? ` on slide ${said.slide}` : ''}` : ''}`);
-    return json(200, { ok: true, ...history.counts(), ...(said ? { what: said.what, slide: said.slide } : {}) });
-  }
-
-  // ── review comments (SPEC REVIEW) ─────────────────────────────
-  // The author's side of `decklight <deck> --no-trust`. The same file, the same
-  // append-only rule: this server may add a line (a resolve, a move) and
-  // may not rewrite one, because `merge=union` is what keeps two reviewers
-  // from conflicting and an edit in place is what would break it.
-  // What reviews are waiting on the remote — the M overlay's incoming
-  // section. This one is a fetch the author DID ask for: it runs behind
-  // the keypress that just opened the overlay, on demand and nowhere else.
-  // The 60s cache is what keeps a nervous author tapping M from turning
-  // one gesture into a fetch storm; the off switches still win outright.
-  async function reviewIncomingRoute({ json }) {
-    // ci: false — this fetch is ASKED FOR, behind the keypress that
-    // opened the overlay; only the explicit switches silence it.
-    const skipped = reviewCheckSuppressed({ args, ci: false });
-    if (skipped) return json(200, { ok: true, state: 'suppressed', reason: skipped, reviews: [] });
-    if (!incomingCache || Date.now() - incomingCache.at > 60_000) {
-      const r = await gitQueue.run(() => reviewsWaiting(deckPath));
-      incomingCache = { at: Date.now(), r };
-    }
-    return json(200, { ok: true, ...incomingCache.r });
-  }
-
-  // Point the deck at a track the recorder just wrote. The one manual step
-  // in a flow that is otherwise a key and an arrow — and this server
-  // already owns the file, so it can take that step too.
-  async function reviewAtRoute({ url, json }) {
-    // The orphan's context: what the slide SAID when the comment was
-    // written — `comments --at`, served, so the overlay can put the dead
-    // slide's prose under the objection that was about it. Read-only, all
-    // local (the commit is already in this clone or the answer is "not
-    // here"), and gated exactly as the CLI gates it.
-    const id = url.searchParams.get('id') ?? '';
-    if (!/^[a-z0-9]{1,12}$/.test(id)) return json(400, { ok: false, error: 'bad comment id' });
-    const store = reviewPathFor(deckPath);
-    if (!existsSync(store)) return json(404, { ok: false, error: 'no comments here' });
-    const c = foldReview(parseReview(readFileSync(store, 'utf8')).records).find((x) => x.id === id);
-    if (!c) return json(404, { ok: false, error: `no comment [${id}]` });
-    if (!c.deck) return json(200, { ok: true, known: false, why: 'written outside a repository — there is no earlier version to show' });
-    if (!gitOn || !isCommitHash(c.deck)) {
-      return json(200, { ok: true, known: false, why: `this clone does not have ${c.deck}` });
-    }
-    try {
-      const thenHtml = await gitQueue.run(async () => {
-        let hash;
-        try { hash = await gitAsync(['rev-parse', '--verify', '--quiet', '--end-of-options', c.deck + '^{commit}'], root); }
-        catch (error) { if (error.code === 1 && !error.stderr) return null; throw error; }
-        return gitAsync(['show', '--end-of-options', hash + ':./' + deckRel], root, { raw: true });
-      });
-      if (thenHtml === null) return json(200, { ok: true, known: false, why: 'this clone does not have ' + c.deck });
-      const wasAt = indexDeckFile(thenHtml)[(c.slide ?? 0) - 1] ?? null;
-      return json(200, {
-        ok: true,
-        known: true,
-        deck: c.deck,
-        slide: c.slide ?? null,
-        title: wasAt?.title ?? null,
-        text: slideTextOf(thenHtml, c.slide) || '',
-      });
-    } catch (e) { return json(500, { ok: false, error: oneline(e) }); }
-  }
-
-  // ── the engine wizard (ENGINES#WIZARD) ─────────────────────────────
-  // The schema the player renders. Validated on the way OUT as well as on
-  // the way in: a catalog is a file someone else wrote, and handing the
-  // renderer a schema core has not vetted is how "core renders, a plugin
-  // declares" becomes "core renders whatever a plugin sent".
-  async function wizardSchemaRoute({ url, json }) {
-    const engine = url.searchParams.get('engine') ?? '';
-    const hit = await wizardEntry(engine);
-    if (!hit) return json(404, { ok: false, error: `no wizard declared for "${engine}"` });
-    try {
-      const schema = validateSchema(hit.entry.wizard);
-      // Provenance rides BESIDE the schema, never inside it (#232): `from`
-      // is the registry's name for the entry and the sentence pair is
-      // derived here from the vetted schema, so the card can say who is
-      // asking and where the answer goes in words the plugin did not write.
-      return json(200, { ok: true, schema, from: hit.qualified, provenance: provenance(schema, hit.qualified) });
-    } catch (e) {
-      return json(400, { ok: false, error: `${engine} declares a wizard core cannot render: ${e.message}` });
-    }
-  }
-
-  // Author-mode only, and that is structural rather than checked: this
-  // server answers loopback alone, and `--no-trust` registers nothing like
-  // these at all. A credential prompt in a deck you were emailed has
-  // nowhere to post.
-  async function wizardConfigureRoute({ body, json }) {
-    const { engine, answers } = JSON.parse(body || '{}');
-    if (typeof engine !== 'string') return json(400, { ok: false, error: 'which engine?' });
-    // "No such engine" is a third answer, not one of the two failures. It is
-    // not an outage to wait out and not a refusal by a provider — it is a
-    // marketplace that was never added, and the fix is named.
-    if (!(await wizardEntry(engine))) {
-      return json(404, { ok: false, state: 'unknown',
-        error: `no engine named "${engine}" declares a wizard in any registered marketplace — try: decklight marketplace add <owner/repo>` });
-    }
-    const r = await configureEngine(engine, answers, {
-      fetchSchema: wizardSchemaFor,
-      validateAnswers: wizardValidate,
-    });
-    if (r.state !== CONFIGURED) {
-      // The three failures stay three: 503 for "could not reach", 400 for
-      // "that was refused", and 412 for "this machine is missing something"
-      // (ENGINES#LIPSYNC). A presenter whose key is wrong must not be told
-      // to check their network, and one who is missing rhubarb must not be
-      // told to check their key — the status code says which it is too.
-      const code = r.state === UNREACHABLE ? 503 : r.state === PREREQUISITE ? 412 : 400;
-      return json(code, { ok: false, state: r.state, error: r.reason, ...(r.unmet ? { unmet: r.unmet } : {}) });
-    }
-    // Redacted on the way out, always — the response is the one place a key
-    // could leak back into a page, a devtools log, or a screen recording.
-    console.log(`  wizard: ${engine} configured (${r.file} — ${r.protection.label})`);
-    // A key that could not be restricted is worth an extra line, at the
-    // moment it is stored rather than in a doc nobody reads (#308): what
-    // decklight says about a credential and what is true of it on disk
-    // have to be the same sentence.
-    if (r.protection.state !== 'private') {
-      console.log(`  wizard: decklight could NOT restrict that file to your account — ${r.protection.label}`);
-      if (r.protection.why) console.log(`          the system said: ${r.protection.why}`);
-    }
-    return json(200, { ok: true, state: r.state, engine, stored: r.stored, protection: r.protection.label });
-  }
-
-  function wizardForgetRoute({ body, json }) {
-    const { engine } = JSON.parse(body || '{}');
-    if (typeof engine !== 'string') return json(400, { ok: false, error: 'which engine?' });
-    const had = forgetCredentials(engine);
-    console.log(`  wizard: ${engine} ${had ? 'forgotten' : 'was not configured'}`);
-    return json(200, { ok: true, forgotten: had });
-  }
-
-  // ── the recorder's offline recordings — V → Save with the deck, or your voice (PRESENTING) ───────────────────────────────
-  // The player used to hand every stitched slide to the browser's DOWNLOAD
-  // path, which is why a deck's voice arrived as thirty slide-NN.wav in
-  // whatever folder the OS calls Downloads — never the deck's, and on
-  // Windows not even near it. `bundle` only ever looks NEXT TO THE DECK, so
-  // the recording was finished and in the wrong place, and the last step
-  // was moving files by hand. In write mode the server that already owns
-  // the deck file writes them itself.
-  //
-  // Ahead of the shared body read below because this body is BINARY and
-  // megabytes of it: a slide of speech is ~48 kB a second, so the string
-  // concat and its 1 MB ceiling would both be wrong.
-  /** A track folder named by a request, inside the served root; null for one that is not. */
-  function trackDir(want) {
-    const bad = want.length > 200 || /^[/\\]/.test(want) || /^[a-zA-Z]:/.test(want)
-      || want.split(/[/\\]/).includes('..');
-    const dir = bad ? null : resolve(deckPath, '..', want);
-    return dir && (dir.startsWith(root + sep) || dir === root) ? dir : null;
-  }
-  async function recordRoute({ req, url, json }) {
-    const slide = Number(url.searchParams.get('slide'));
-    const kind = url.searchParams.get('kind');
-    if (!Number.isInteger(slide) || slide < 1 || slide > 9999) return json(400, { ok: false, error: 'bad slide' });
-    if (!['wav', 'visemes', 'manifest', 'voice', 'face', 'face-join', 'synth-beat'].includes(kind)) return json(400, { ok: false, error: 'bad kind' });
-    // `seg` is the per-⟨CLICK⟩ file number — the audio that lets a recording
-    // step the builds (slide-NN-KK.wav) and the viseme timeline cut to
-    // match it (slide-NN-KK.visemes.json). Absent means the whole slide.
-    // Bounded and integral like `slide`, and for the same reason: it is
-    // half of a filename this server builds, and the only defence that
-    // survives someone deciding the name should be more flexible one day.
-    const segRaw = url.searchParams.get('seg');
-    const seg = segRaw == null ? null : Number(segRaw);
-    if (seg !== null && (!Number.isInteger(seg) || seg < 1 || seg > 999)) {
-      return json(400, { ok: false, error: 'bad seg' });
-    }
-    // The player names the FOLDER (its own `narration.files`, so a recorded
-    // set lands where that deck already plays from) and nothing else: the
-    // file name is built here, so no request can choose one. The folder is
-    // contained to the served root by the same rule staticFiles reads by —
-    // and `..`, absolute paths and Windows drive letters are refused before
-    // it, because `resolve` would happily swallow all three.
-    const want = url.searchParams.get('dir') || 'voiceover';
-    const dir = trackDir(want);
-    if (!dir) return json(400, { ok: false, error: 'the recording folder must sit inside the deck\'s own directory' });
-    const stem = `slide-${String(slide).padStart(2, '0')}`
-      + (seg === null ? '' : `-${String(seg).padStart(2, '0')}`);
-    const name = `${stem}.${kind === 'wav' ? 'wav' : kind === 'face' ? 'mp4' : 'visemes.json'}`;
-    // Your face, filmed with the beat (PRESENTING, the your-voice recorder):
-    // made into a clip exactly as long as the beat's WAV, which is uploaded
-    // first, so the face cannot drift from the voice across a slide
-    // (tools/face-clip.mjs). Then `face-join` makes the slide's clip from its
-    // beats', the way the runtime stitches the whole-slide WAV from them. A
-    // beat with no clip (recorded before the camera was on) cannot be joined:
-    // the slide's old clip is taken away rather than left to play over audio
-    // it was not filmed with, and the answer names what is missing.
-    if (kind === 'face-join') {
-      const segs = String(url.searchParams.get('segs') ?? '').split(',').filter(Boolean).map(Number);
-      if (!segs.length || segs.some((k) => !Number.isInteger(k) || k < 1 || k > 999)) return json(400, { ok: false, error: 'bad segs' });
-      const nn = String(slide).padStart(2, '0');
-      const parts = segs.map((k) => resolve(dir, `slide-${nn}-${String(k).padStart(2, '0')}.mp4`));
-      const missing = segs.filter((_, i) => !existsSync(parts[i]));
-      const out = resolve(dir, `slide-${nn}.mp4`);
-      if (missing.length) {
-        rmSync(out, { force: true });
-        return json(200, { ok: false, dir: want, missing });
-      }
-      const { joinFaceClips, hasFfmpeg } = await import('../tools/face-clip.mjs');
-      if (!(await hasFfmpeg())) return json(501, { ok: false, error: 'the face needs ffmpeg to be saved: install it (brew install ffmpeg / apt install ffmpeg)' });
-      try { await joinFaceClips({ parts, out }); } catch (e) { rmSync(out, { force: true }); return json(500, { ok: false, error: oneline(e) }); }
-      console.log(`  filmed ${want}/slide-${nn}.mp4 (${segs.length} beat${segs.length === 1 ? '' : 's'})`);
-      return json(200, { ok: true, dir: want, file: `slide-${nn}.mp4` });
-    }
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of req) {
-      size += chunk.length;
-      if (size > 64e6) return json(413, { ok: false, error: 'recording too large' });
-      chunks.push(chunk);
-    }
-    // The take's manifest (#535), so a folder the deck recorded is a track
-    // `decklight video` renders from, the export offers and the picker
-    // refreshes into — the shape tools/voiceover.mjs writes, hashed the same
-    // way. The runtime says WHICH slides it recorded and their beat numbers;
-    // the notes each hash covers are read from the deck file here, the way
-    // voiceover and video read them, so the three can never disagree on the
-    // text. Written after every slide, so an aborted take is a valid partial.
-    if (kind === 'synth-beat') {
-      try {
-        const { replaceNarrationBeat } = await import('../tools/replace-narration-beat.mjs');
-        const result = replaceNarrationBeat(dir, readDeck(), slide, seg, JSON.parse(Buffer.concat(chunks).toString('utf8')));
-        return json(200, { ok: true, ...result });
-      } catch (e) { return json(400, { ok: false, error: oneline(e) }); }
-    }
-    if (kind === 'manifest' || kind === 'voice') {
-      if (size > 1e6) return json(413, { ok: false, error: 'manifest too large' });
-      let req2;
-      try { req2 = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return json(400, { ok: false, error: 'the manifest is not JSON' }); }
-      const str = (v, max = 120) => (typeof v === 'string' && v.length <= max && /^[\w .:+()'-]*$/.test(v) ? v : null);
-      const voiceField = (v) => (typeof v === 'string' && v.length <= 500 && v.trim() && !/[\u0000-\u001f\u007f]/.test(v) ? v : null);
-      const identity = { voice: voiceField(req2.voice), voiceId: voiceField(req2.voiceId) };
-      const file = resolve(dir, 'manifest.json');
-      const { recorderManifest, withTrackVoice, slideTexts, slideBeats } = await import('../tools/narration-manifest.mjs');
-      let prev = null;
-      try { prev = JSON.parse(readFileSync(file, 'utf8')); } catch { /* first take here */ }
-      if (kind === 'voice') {
-        if (!identity.voice || !identity.voiceId) return json(400, { ok: false, error: 'choose a voice from the engine’s roster' });
-        if (!Array.isArray(prev?.slides) || !prev.engine || prev.engine !== req2.engine || prev.voice || prev.voiceId) {
-          return json(409, { ok: false, error: 'the track has changed — reopen the voice panel' });
-        }
-        writeFileAtomic(file, JSON.stringify(withTrackVoice(prev, identity), null, 2) + '\n');
-        return json(200, { ok: true, ...identity });
-      }
-      // `mine`: your own voice (#850), which no engine voiced. Its manifest
-      // carries the beats as you read them, so a moved ⟨CLICK⟩ can be told
-      // from changed words, and the notes hash `decklight video` checks.
-      const mine = req2.mine === true;
-      const header = mine ? { engine: null, model: null, voice: null, style: null }
-        : { engine: str(req2.engine, 40), model: str(req2.model), ...identity, style: typeof req2.style === 'string' && req2.style.length <= 400 ? req2.style : null };
-      if (!mine && !header.engine) return json(400, { ok: false, error: 'the manifest names no engine' });
-      const from = Number(req2.range?.[0]), to = Number(req2.range?.[1]);
-      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > 9999) return json(400, { ok: false, error: 'bad range' });
-      const recorded = {};
-      for (const [k, v] of Object.entries(req2.slides ?? {})) {
-        const n = Number(k);
-        if (!Number.isInteger(n) || n < from || n > to) continue;
-        recorded[n] = { segments: Array.isArray(v?.segments) ? v.segments.map(Number) : [], ...(v?.face === true ? { face: true } : {}) };
-      }
-      if (!mine && Array.isArray(prev?.slides) && prev.engine === header.engine && header.voice
-        && (prev.voiceId ? prev.voiceId === header.voiceId : prev.voice === header.voice
-          || (req2.revoice === true && prev.voice === req2.previousVoice))) {
-        prev = withTrackVoice(prev, identity);
-        if (prev.format) header.format = prev.format;
-        if (req2.revoice === true) {
-          header.model = prev.model;
-          header.style = prev.style;
-        }
-      }
-      // A folder of your voice recorded before it had a manifest: its other
-      // slides are on disk, and a manifest naming only this one would hide
-      // them from `decklight video`, which trusts a manifest over the files.
-      // They are kept as found, with no record of what was read: unknown.
-      if (!Array.isArray(prev?.slides) && mine) {
-        const { folderNarration } = await import('../tools/video.mjs');
-        prev = folderNarration(dir);
-      }
-      const deckNow = readDeck();
-      const manifest = recorderManifest({
-        prev: Array.isArray(prev?.slides) ? prev : null, header, texts: slideTexts(deckNow), range: { from, to }, recorded,
-        ...(mine ? { recorder: 'mic', beats: slideBeats(deckNow) } : {}),
-      });
-      if (!mine) {
-        const beats = slideBeats(deckNow);
-        for (const n of Object.keys(recorded)) {
-          const entry = manifest.slides[n - 1];
-          if (entry?.segments?.length > 1 && entry.segments.length === beats[n - 1]?.length) entry.synthBeats = beats[n - 1];
-        }
-      }
-      // A slide recorded again without the camera (or whose beats could not
-      // all be filmed): its clips show a face saying what was said before.
-      // A beat's clip is only ever filmed, so it goes; the slide's goes when
-      // the manifest said it was filmed, never one `decklight lipsync` made.
-      if (mine) {
-        let names = [];
-        try { names = readdirSync(dir); } catch { /* no folder, nothing filmed */ }
-        for (const n of Object.keys(recorded)) {
-          if (recorded[n].face) continue;
-          const nn = String(n).padStart(2, '0');
-          const filmed = !!prev?.slides?.[n - 1]?.face;
-          for (const f of names) {
-            if (new RegExp(`^slide-${nn}-\\d+\\.mp4$`).test(f) || (filmed && f === `slide-${nn}.mp4`)) rmSync(resolve(dir, f), { force: true });
-          }
-        }
-      }
-      try {
-        mkdirSync(dir, { recursive: true });
-        writeFileAtomic(file, JSON.stringify(manifest, null, 2) + '\n');
-        // the script beside each file, as voiceover writes it — `--reuse-text` reads it back
-        const texts = slideTexts(readDeck());
-        for (const n of Object.keys(recorded)) writeFileSync(resolve(dir, `slide-${String(n).padStart(2, '0')}.txt`), texts[n - 1] ?? '');
-      } catch (e) { return json(500, { ok: false, error: oneline(e) }); }
-      return json(200, { ok: true, dir: want, file: 'manifest.json', slides: manifest.slides.filter(Boolean).length });
-    }
-    if (kind === 'face') {
-      const { writeFaceClip, hasFfmpeg } = await import('../tools/face-clip.mjs');
-      if (!(await hasFfmpeg())) return json(501, { ok: false, error: 'the face needs ffmpeg to be saved: install it (brew install ffmpeg / apt install ffmpeg)' });
-      try {
-        mkdirSync(dir, { recursive: true });
-        await writeFaceClip({ bytes: Buffer.concat(chunks), out: resolve(dir, name), wav: resolve(dir, `${stem}.wav`) });
-      } catch (e) { rmSync(resolve(dir, name), { force: true }); return json(500, { ok: false, error: oneline(e) }); }
-      console.log(`  filmed ${want}/${name} (${Math.round(size / 1024)} kB)`);
-      return json(200, { ok: true, dir: want, file: name });
-    }
-    let body = Buffer.concat(chunks);
-    // Lip-sync and its audio are one recording (#1244). A sidecar is stamped
-    // with the hash of the WAV it was cut from (uploaded just before it), so
-    // a reader can tell it from one another take left behind…
-    if (kind === 'visemes') {
-      try {
-        const tl = JSON.parse(body.toString('utf8'));
-        const wav = resolve(dir, `${stem}.wav`);
-        if (tl && typeof tl === 'object' && existsSync(wav)) {
-          const { audioStamp } = await import('../tools/viseme-match.mjs');
-          body = Buffer.from(JSON.stringify({ ...tl, audio: audioStamp(readFileSync(wav)) }));
-        }
-      } catch { /* not JSON: written as sent, and the export will say so */ }
-    }
-    try {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(resolve(dir, name), body);
-      // …and new audio takes the old sidecar away with it: when no new one
-      // follows (the bridge was down), the character falls back to the voice's
-      // loudness and the export remakes it, instead of mouthing the last take.
-      if (kind === 'wav') rmSync(resolve(dir, `${stem}.visemes.json`), { force: true });
-    } catch (e) { return json(500, { ok: false, error: oneline(e) }); }
-    console.log(`  recorded ${want}/${name} (${Math.round(size / 1024)} kB)`);
-    return json(200, { ok: true, dir: want, file: name });
-  }
-
-  // Lip-sync that follows the audio (#1244, SPEC CHARACTER). A track's
-  // sidecars are checked against its audio (tools/lipsync-auto.mjs) for the
-  // voice card, and remade here in the background — Rhubarb takes minutes on
-  // a long slide — after the deck generated a recording the bridge could not
-  // cut lip-sync for, or when the card's "Update lip-sync" asks. One job per
-  // folder; its progress is in the tracks answer, which the deck polls.
-  const lipsyncJobs = new Map();   // track dir, as the deck names it → { total, done, made, error, running }
-  async function lipsyncRoute({ url, json }) {
-    const want = url.searchParams.get('dir') || 'voiceover';
-    const dir = trackDir(want);
-    if (!dir) return json(400, { ok: false, error: 'the track folder must sit inside the deck\'s own directory' });
-    const key = want.split(/[/\\]/).filter(Boolean).join('/');
-    const running = lipsyncJobs.get(key);
-    if (running?.running) return json(200, { ok: true, ...running });
-    const { lipsyncStatus, makeLipsync, haveRhubarb } = await import('../tools/lipsync-auto.mjs');
-    const stems = lipsyncStatus(dir).stale.map((st) => st.stem);
-    if (!stems.length) {
-      lipsyncJobs.delete(key);
-      return json(200, { ok: true, total: 0, done: 0, made: 0, error: null, running: false });
-    }
-    // without Rhubarb the files are read from the voice (tools/lipsync.mjs), and the job says which
-    const rhubarb = haveRhubarb();
-    const job = { total: stems.length, done: 0, made: 0, error: null, running: true, ...(rhubarb ? {} : { fromVoice: true }) };
-    lipsyncJobs.set(key, job);
-    console.log(`  lip-sync: cutting ${stems.length} file${stems.length === 1 ? '' : 's'} in ${key}/${rhubarb ? ' with Rhubarb' : ', read from the voice'}…`);
-    makeLipsync(dir, stems, {
-      log: (line) => {
-        console.log(line);
-        const m = /\[(\d+)\/\d+\]/.exec(line);
-        if (m) job.done = Math.max(job.done, Number(m[1]));
-      },
-    }).then((r) => {
-      Object.assign(job, { running: false, made: r.made, error: r.why, done: r.ok ? job.total : job.done });
-      console.log(r.ok ? `  lip-sync: ${r.made} file${r.made === 1 ? '' : 's'} made in ${key}/`
-        : `  lip-sync: not made in ${key}/ — ${r.why}`);
-    });
-    return json(200, { ok: true, ...job });
-  }
-
-  /**
-   * A track's lip-sync, for the voice card: of the files the 2D character
-   * plays, how many have a sidecar that is missing or another recording's,
-   * the first reason, and the job remaking them, if there is one.
-   */
-  function lipsyncOf(lips, rel) {
-    const key = rel.split(/[/\\]/).filter(Boolean).join('/');
-    const { stems, stale } = lips.lipsyncStatus(resolve(deckPath, '..', rel));
-    const job = lipsyncJobs.get(key);
-    return {
-      of: stems.length,
-      stale: stale.length,
-      why: stale[0] ? `${stale[0].stem}: ${stale[0].why}` : null,
-      ...(job ? { job: { ...job } } : {}),
-    };
-  }
-
-  // What tracks already sit next to this deck. The runtime cannot see the
-  // filesystem — which is why `segments: true` is opt-in at all — so it
-  // cannot know that `voices/rachel` is taken before proposing it. One
-  // question, asked when a recorder opens.
-  async function tracksRoute({ url, json }) {
-    const root2 = resolve(deckPath, '..');
-    const seen = [];
-    const deck = readDeck();
-    // the deck says which character it plays (a viewer may have switched it
-    // from what the file configures); only a 2D one mouths a sidecar
-    const lips = url?.searchParams?.get('character') === 'viseme'
-      ? await import('../tools/lipsync-auto.mjs') : null;
-    const texts = slideTexts(deck);
-    const prior = priorSlideTexts(deck);
-    // the deck in another language beside this one has its own tracks
-    // (PRESENTING_VOICE): a folder the deck's config names is always its own
-    const family = deckFamily(deckPath);
-    const named = new Set(configuredTrackDirs(deck).map((d) => d.replace(/^\.\//, '').replace(/\/+$/, '')));
-    const mineToList = (rel) => {
-      const key = rel.split(sep).join('/');
-      return named.has(key) || ownsTrack(family, key, readManifest(resolve(root2, rel)));
-    };
-    const look = (rel) => {
-      let entries;
-      try { entries = readdirSync(resolve(root2, rel), { withFileTypes: true }); } catch { return; }
-      const wav = entries.filter((e) => e.isFile() && /^slide-\d+(-\d+)?\.(wav|m4a|mp3)$/.test(e.name));
-      if (wav.length && mineToList(rel)) {
-        let engine = null; let voice = null; let voiceId = null; let model = null; let style = null; let manifest = false; let stale = 0; let mine = false;
-        let drift = [];
-        let realign = null;
-        let faces = [];
-        let faceKey, faceZoom, faceCrop, faceSpill;
-        try {
-          const m = JSON.parse(readFileSync(resolve(root2, rel, 'manifest.json'), 'utf8'));
-          faceKey = m.faceKey; faceZoom = m.faceZoom; faceCrop = m.faceCrop; faceSpill = m.faceSpill;
-          engine = m.engine ?? null; voice = m.voice ?? null; voiceId = m.voiceId ?? null; manifest = true; mine = m.recorder === 'mic';
-          // …and the rest of who voiced it, so the V panel re-voices a
-          // synthesized track as itself rather than as the live voice (#919)
-          model = m.model ?? null; style = m.style ?? null;
-          // how many of its slides were voiced from other notes than the deck
-          // has now — the export card marks the track with it (#536)
-          if (Array.isArray(m.slides)) {
-            stale = staleSlides(m, texts, null, prior).stale.length;
-            // …and which, and how (#850): the V panel and narrate --check
-            // say "the [click] moved" rather than only "different notes"
-            drift = trackDrift(m, deck).drift;
-            // …and whether those recordings are only in the wrong place (#916):
-            // the deck was reordered outside the slide ops, and each one's
-            // stored words say which slide it belongs to now
-            realign = realignMoves(m, deck, { scripts: trackScripts(resolve(root2, rel)) });
-            // …and which slides were filmed with your face (FACE_LAYOUT), so
-            // the panel offers to place it only where there is one
-            faces = m.slides.map((e, i) => (e?.face === true ? i + 1 : null)).filter(Boolean);
-            if (faces.length) mine = true;
-          }
-        } catch { /* a folder recorded by hand has no manifest, and needs none */ }
-        seen.push({
-          dir: rel.split(sep).join('/'),
-          files: wav.length,
-          // the beats are what let a track pace the builds, so whether it
-          // has them is the one fact worth reporting beside the count
-          segments: wav.some((e) => /^slide-\d+-\d+\./.test(e.name)),
-          // …and which slides have a whole-slide file: the recorder's plan
-          // card lists every slide as recorded, missing or out of step
-          slides: wav.map((e) => /^slide-(\d+)\.(wav|m4a|mp3)$/.exec(e.name)).filter(Boolean)
-            .map((m) => Number(m[1])).sort((a, b) => a - b),
-          ext: (wav[0].name.split('.').pop()),
-          engine,
-          voice,
-          voiceId,
-          model,
-          style,
-          manifest,
-          mine,
-          drift,
-          faces,
-          ...(faceKey ? { faceKey } : {}), ...(faceZoom ? { faceZoom } : {}), faceCrop, faceSpill,
-          // the clips with no viseme sidecar beside them: what the drawn
-          // character needs made before a video can have it (the export card says so)
-          nolips: wav.filter((e) => !entries.some((x) => x.name === e.name.replace(/\.[^.]+$/, '.visemes.json'))).length,
-          ...(realign?.moves.length ? { realign: { moves: realign.moves, said: realign.said } } : {}),
-          // what `decklight video` can render from: a manifest, or a
-          // whole-slide file to read off the disk, which is what your own
-          // voice leaves (folderNarration). Beats alone render nothing.
-          renders: manifest || wav.some((e) => /^slide-\d+\./.test(e.name)),
-          stale,
-          // …and whether the 2D character's lip-sync is this audio's (#1244)
-          ...(lips ? { lipsync: lipsyncOf(lips, rel) } : {}),
-        });
-      }
-      return entries;
-    };
-    for (const e of look('.') ?? []) {
-      if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'node_modules') continue;
-      const kids = look(e.name) ?? [];
-      // one more level, because the convention is voices/<voice>
-      for (const k of kids) {
-        if (k.isDirectory() && !k.name.startsWith('.')) look(`${e.name}${sep}${k.name}`);
-      }
-    }
-    // and whether the character's lip-sync can be made here, which a video
-    // export with the character does before its render (PRESENTING_OUTPUT)
-    // …and where a new take goes: `voices`, or `voices-fr` for the French of a deck
-    return json(200, { ok: true, tracks: seen, root: tracksRoot(family), visemes: visemesWhyNot() });
-  }
-
-  /**
-   * `POST /deck/edit/narration/realign` — `{ dir }`: move a track's recordings
-   * back onto the slides they were recorded from (#916), after a reorder this
-   * server did not make (an agent, an editor, a hand-pasted section). The
-   * moves are worked out here, from the manifest and the deck as they are
-   * now, never taken from the page. One undo entry, the deck unchanged in
-   * it, so Z puts the folder back. A rename that would overwrite a file
-   * outside the plan refuses the whole realign and says which.
-   */
-  function realignRoute({ body, json }) {
-    const { dir: want } = JSON.parse(body || '{}');
-    if (typeof want !== 'string' || !want.trim() || want.length > 200 || /^[/\\]/.test(want)
-        || /^[a-zA-Z]:/.test(want) || want.split(/[/\\]/).includes('..')) {
-      return json(400, { ok: false, error: 'bad narration folder' });
-    }
-    const deckDir = dirname(deckPath);
-    const rel = want.trim().replace(/^\.\//, '').replace(/\/+$/, '');
-    if (!voiceFolders(deckPath, configuredTrackDirs(readDeck())).includes(rel)) {
-      return json(404, { ok: false, error: `${rel}/ is not one of this deck's voice folders` });
-    }
-    let m = null;
-    try { m = JSON.parse(readFileSync(resolve(deckDir, rel, 'manifest.json'), 'utf8')); } catch { /* said below */ }
-    if (!Array.isArray(m?.slides)) return json(409, { ok: false, error: `${rel}/ has no manifest — nothing records which slide each take was read from` });
-    const cur = readDeck();
-    const { moves, said } = realignMoves(m, cur, { scripts: trackScripts(resolve(deckDir, rel)) });
-    if (!moves.length) return json(200, { ok: true, moved: 0, said: 'every recording is already on its slide', ...history.counts() });
-    const plan = planFolder(deckDir, { dir: rel, pairs: moves });
-    if (plan.conflicts.length) return json(409, { ok: false, error: `${plan.conflicts[0]} — nothing was moved` });
-    if (!planMoves(plan)) return json(200, { ok: true, moved: 0, said: 'every recording is already on its slide', ...history.counts() });
-    // the folder first, the undo entry once it has moved: a failed move is put back, and leaves nothing to undo
-    try { applyPlans(deckDir, [plan]); } catch (e) { return json(409, { ok: false, error: oneline(e), ...history.counts() }); }
-    history.record({ deck: cur, voices: [plan.inverse] });
-    console.log(`  narration: ${rel}/ realigned — ${said}`);
-    return json(200, { ok: true, moved: moves.filter(([, t]) => t !== null).length, said, ...history.counts() });
-  }
-
-  /**
-   * `POST /deck/edit/narration/delete` — `{ dir, dry }`: delete a recorded
-   * voice. The deck stops listing its folder (one edit, which Z takes back,
-   * though only the listing comes back) and the folder goes from the disk
-   * with everything in it: the takes, their beats, the footage, the
-   * manifest, the lip-sync files. Only one of this deck's own voice folders
-   * can go, never the deck's folder or one holding another deck. `dry`
-   * answers what would go, `{ files, bytes }`, and touches nothing.
-   */
-  function deleteVoiceRoute({ body, json }) {
-    const { dir: want, dry } = JSON.parse(body || '{}');
-    if (typeof want !== 'string' || !want.trim() || want.length > 200 || /^[/\\]/.test(want)
-        || /^[a-zA-Z]:/.test(want) || want.split(/[/\\]/).includes('..')) {
-      return json(400, { ok: false, error: 'bad narration folder' });
-    }
-    const deckDir = dirname(deckPath);
-    const rel = want.trim().replace(/^\.\//, '').replace(/\/+$/, '');
-    const before = readDeck();
-    if (!rel || rel === '.' || !voiceFolders(deckPath, configuredTrackDirs(before)).includes(rel)) {
-      return json(404, { ok: false, error: `${rel}/ is not one of this deck's voice folders` });
-    }
-    const abs = resolve(deckDir, rel);
-    if (!abs.startsWith(deckDir + sep)) return json(400, { ok: false, error: 'bad narration folder' });
-    if (lipsyncJobs.get(rel)?.running) return json(409, { ok: false, error: `lip-sync is being made in ${rel}/: wait for it to finish` });
-    // A folder that holds more than this voice is never deleted whole: a deck
-    // listing `voices` itself, with another voice's folder inside it, or a
-    // folder some other deck lives in
-    const inner = voiceFolders(deckPath, configuredTrackDirs(before)).find((d) => d.startsWith(rel + '/'));
-    if (inner) return json(409, { ok: false, error: `${rel}/ holds another voice, ${inner}/: nothing was deleted` });
-    let files = 0, bytes = 0, deck = null;
-    const walk = (at) => {
-      for (const e of readdirSync(at, { withFileTypes: true })) {
-        const p = resolve(at, e.name);
-        if (e.isDirectory()) { walk(p); continue; }
-        if (/\.html?$/i.test(e.name)) deck ??= relative(deckDir, p).split(sep).join('/');
-        try { const st = statSync(p); if (st.isFile()) { files++; bytes += st.size; } } catch { /* gone meanwhile */ }
-      }
-    };
-    try { walk(abs); } catch (e) { return json(409, { ok: false, error: `${rel}/ could not be read: ${oneline(e)}` }); }
-    if (deck) return json(409, { ok: false, error: `${rel}/ holds a page, ${deck}, that is not a recording: nothing was deleted` });
-    if (dry) return json(200, { ok: true, dir: rel, files, bytes });
-    const next = removeNarrationTrack(before, rel);
-    if (next === null) {
-      return json(409, { ok: false,
-        error: 'this deck builds its config outside the Decklight.init(…) call, so it cannot stop listing the folder: nothing was deleted' });
-    }
-    const changed = applyEdit(next, before);
-    try { rmSync(abs, { recursive: true, force: true }); } catch (e) {
-      return json(500, { ok: false, error: `${rel}/ could not be deleted: ${oneline(e)}`, changed, ...history.counts() });
-    }
-    lipsyncJobs.delete(rel);
-    console.log(`  narration: ${rel}/ deleted (${files} file${files === 1 ? '' : 's'})${changed ? ' and no longer listed in the deck' : ''}`);
-    return json(200, { ok: true, dir: rel, files, bytes, changed, ...history.counts() });
-  }
-
-  // ── AI agents — the one-shot editing task behind A ───────────────────────
-
-  /**
-   * Is an agent allowed to start in this folder yet (SPEC PRESENTING_EDITING,
-   * agents)? null when it is; otherwise the answer every agent route gives
-   * until the user says yes: `{ choose: 'folder', cloned, files }`, which the
-   * page turns into its question and then `POST /deck/edit/agent/trust-folder`.
-   * A clone (`decklight <git url>` passes --cloned) asks once; any folder
-   * carrying agent configuration asks once, and again if it changes.
-   */
-  function folderAsk() {
-    if (noTrust) return null;
-    const st = folderState(root, { cloned, also: [dirname(deckPath)] });
-    if (!st.ask) return null;
-    return {
-      ok: false, choose: 'folder', cloned: st.cloned, files: st.files,
-      error: st.cloned
-        ? 'this folder was cloned from somewhere else: agents start in it only once you say yes'
-        : 'this folder carries agent configuration you have not said yes to: agents start in it only once you do',
-    };
-  }
-  /** The folder question as a route's answer, or null to go ahead. */
-  const folderRefusal = (json) => { const a = folderAsk(); if (!a) return false; json(409, a); return true; };
-
-  // The yes: remembered for this folder, against its agent configuration as it is now.
-  function agentTrustFolderRoute({ body, json }) {
-    const { trust } = JSON.parse(body || '{}');
-    if (trust !== true) throw badRequest();
-    trustFolder(root, { also: [dirname(deckPath)] });
-    console.log(`  agent: agents may run in ${root}, remembered until its agent configuration changes`);
-    return json(200, { ok: true });
-  }
-
-  /**
-   * A skill the user just had installed into this project may have written
-   * agent configuration (an AGENTS.md section): that is decklight's own
-   * write, on the user's word, so the folder's yes moves with it.
-   */
-  function afterSkillInstall(place) {
-    // called only once the folder check has passed, so a question now is the install's own doing
-    if ((place === 'project' || place === 'global') && folderAsk()) trustFolder(root, { also: [dirname(deckPath)] });
-  }
-
-  /**
-   * The agent a job runs: the saved preference (or, with none, the first
-   * detected), never one the request names. A request naming another is
-   * refused: changing which agent runs is its own action (agentPreferRoute).
-   * Answers `{ name }` or `{ refuse }`.
-   */
-  function jobAgent(asked) {
-    if (asked == null || asked === '') return { name: agentPref ?? null };
-    const effective = agentPref ?? agents[0]?.name ?? null;
-    if (typeof asked !== 'string' || asked !== effective) {
-      return { refuse: `the agent is ${effective ?? 'not chosen yet'}; pick ${typeof asked === 'string' ? asked : 'another'} in the agent card first` };
-    }
-    return { name: asked };
-  }
-
-  // Let an agent run without asking, or take that back: said once, in the
-  // agent card, for an agent that has an approve-everything mode.
-  function agentUnrestrictedRoute({ body, json }) {
-    const { agent, on } = JSON.parse(body || '{}');
-    if (typeof agent !== 'string' || typeof on !== 'boolean') throw badRequest();
-    const entry = agents.find((a) => a.name === agent);
-    if (!entry) return json(400, { ok: false, error: agentUnavailable(agent, agents) });
-    if (!entry.wide) return json(400, { ok: false, error: `${entry.label} has no mode that runs without asking` });
-    setUnrestricted(agent, on);
-    console.log(`  agent: ${agent} ${on ? 'may run without asking' : 'runs in its narrow mode again'}`);
-    return json(200, { ok: true, agent, ...agentPermission(entry) });
-  }
-
-  // Remember which agent A should reach for (#125, SPEC AGENT_UNITS). A
-  // preference is a choice about this machine, not about the deck, so it
-  // is written beside the unit library and never into the file.
-  function agentPreferRoute({ body, json }) {
-    const { agent } = JSON.parse(body || '{}');
-    if (agent !== null && typeof agent !== 'string') throw badRequest();
-    if (agent && !agents.some((a) => a.name === agent)) {
-      return json(400, { ok: false, error: agentUnavailable(agent, agents) });
-    }
-    setPreferredAgent(agent);
-    agentPref = agent ?? undefined;
-    console.log(`  agent: ${agent ? `${agent} remembered as preferred` : 'preference cleared'}`);
-    return json(200, { ok: true, preferredAgent: agent ?? null });
-  }
-
-  /** What the card shows for `agent`'s model: the one it runs on, where that came from, whether it can take one. */
-  function agentModelState(agent) {
-    const { model, source } = agentModel(agent.name);
-    return { model, modelSource: source, takesModel: takesModel(agent), suggest: agent.models ?? [] };
-  }
-
-  // Remember the model an agent runs on (#918): beside the preference, in
-  // agent.json, for decklight's runs only. Picking one here is this session's
-  // latest word, so it also replaces a --agent-model this run was started with.
-  function agentModelRoute({ body, json }) {
-    const { agent, model, task: asked } = JSON.parse(body || '{}');
-    const task = asked === 'ask' ? 'ask' : 'edit';
-    if (typeof agent !== 'string' || (model !== null && typeof model !== 'string')) throw badRequest();
-    const entry = agents.find((a) => a.name === agent);
-    if (!entry) return json(400, { ok: false, error: agentUnavailable(agent, agents) });
-    if (!takesModel(entry)) return json(400, { ok: false, error: `${entry.label} takes no model flag — it runs on its own default` });
-    setAgentModel(agent, model, { task });
-    delete process.env[MODEL_ENV[task]];
-    const now = agentModel(agent, { task }).model;
-    console.log(`  agent: ${agent}${task === 'ask' ? ' (questions)' : ''} → ${now ?? 'its own default model'}`);
-    return json(200, { ok: true, agent, task, model: now });
-  }
-
-  // The voiceover script, given ElevenLabs v4's audio tags (cli/enhance.mjs):
-  // the agent drafts, read-only, a few slides at a time; decklight checks each
-  // answer kept the words and beats, and writes them in ONE edit so Z takes
-  // the whole run back. Progress rides the SSE channel as 'enhance' events.
-  async function enhanceRoute({ body, json }) {
-    const { slides, agent, kind: asked, passage: asking = null } = JSON.parse(body || '{}');
-    const { enhanceDeck, applyEnhanced, enhanceable, findPassage, KINDS } = await import('./enhance.mjs');
-    const kind = Object.hasOwn(KINDS, asked ?? '') ? asked : 'tags';
-    const which = slides === 'all' ? null
-      : Array.isArray(slides) && slides.length && slides.every((n) => Number.isInteger(n) && n > 0) ? slides : undefined;
-    if (which === undefined) throw badRequest();
-    if (enhancing) return json(409, { ok: false, error: `already enhancing — ${enhancing.done} of ${enhancing.of} slides done` });
-    if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
-    if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is editing the deck — wait for it to finish` });
-    const picked = jobAgent(agent);
-    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
-    if (folderRefusal(json)) return;
-    const name = picked.name;
-    const cmd = agentAsk(name, 'x');
-    if (!cmd) return json(400, { ok: false, error: agentUnavailable(name, agents) });
-    const verb = KINDS[kind].done;
-    const html = readDeck();
-    const of = enhanceable(html, which).length;
-    if (!of) return json(422, { ok: false, error: which?.length === 1 ? `slide ${which[0]} has no notes to enhance` : 'no notes to enhance' });
-    // part of one slide's notes (the card's selection, or a build's part):
-    // found in the notes as the file has them, or refused before anyone is asked
-    let passage = null;
-    if (asking) {
-      if (!KINDS[kind].passage) return json(400, { ok: false, error: `${KINDS[kind].what.replace('script: ', '')} works on the whole slide, not a selection` });
-      if (which?.length !== 1 || typeof asking.text !== 'string') throw badRequest();
-      passage = findPassage(enhanceable(html, which)[0].script, asking);
-      if (!passage) return json(422, { ok: false, error: 'the selected words are not in the saved notes once, as written — select them again' });
-    }
-    const stop = new AbortController();
-    enhancing = { of, done: 0, stop: () => stop.abort() };
-    broadcast('enhance', { state: 'start', of, agent: cmd.name, kind });
-    console.log(`  enhance: ${of} slide${of === 1 ? '' : 's'}${passage ? ' (a passage)' : ''}${KINDS[kind].doing ?? ''} ← ${cmd.name} (read-only)`);
-    enhanceDeck(html, which, {
-      kind, agent: name, cwd: dirname(deckPath), signal: stop.signal, passage,
-      onSlide: (r) => {
-        enhancing.done = r.done;
-        broadcast('enhance', { state: 'slide', ...r });
-        console.log(`  enhance: slide ${r.slide} ${r.ok ? (r.changed ? verb : 'unchanged') : `left as it was — ${r.why}`}`);
-      },
-    }).then(({ answers, results }) => {
-      // Stopped: nothing is held. Half a deck tagged reads as a deck
-      // somebody forgot to finish, and the slides already answered are a
-      // cache hit for nobody — the agent is asked afresh next time.
-      if (stop.signal.aborted) {
-        enhancing = null;
-        broadcast('enhance', { state: 'done', ok: false, stopped: true, kind });
-        console.log('  enhance: stopped — nothing written');
-        return;
-      }
-      // against the deck as it is NOW: a slide edited while the agent thought keeps the edit
-      const cur = readDeck();
-      const { html: next, stale } = applyEnhanced(cur, answers);
-      const changed = results.filter((r) => r.changed && !stale.includes(r.slide)).map((r) => r.slide);
-      const failed = results.filter((r) => !r.ok).map(({ slide, why }) => ({ slide, why }));
-      const left = [...failed, ...stale.map((slide) => ({ slide, why: 'edited while the agent thought — kept as edited' }))].sort((a, b) => a.slide - b.slide);
-      // HELD, not written: the rewrite is a candidate the review decides on,
-      // slide by slide, like a quick fix (#907). Only a deck the review cannot
-      // cut lands as it used to, as one edit the undo chord takes back.
-      let candidate = null;
-      if (next !== cur) {
-        const h = fixReview.hold({ before: cur, after: next, what: KINDS[kind].what, kind: 'script', agent: cmd.name, left });
-        if (h.ok) candidate = { id: h.id, units: h.units.length };
-        else { console.log(`  enhance: ${h.error} — written as one edit instead`); applyEdit(next, cur); }
-      }
-      enhancing = null;
-      broadcast('enhance', { state: 'done', ok: true, changed, failed, stale, kind, candidate });
-      console.log(`  enhance: done — ${changed.length} ${verb}${failed.length ? `, ${failed.length} left as they were` : ''}${candidate ? ', held for review' : ''}`);
-    }).catch((e) => {
-      enhancing = null;
-      broadcast('enhance', { state: 'done', ok: false, error: oneline(e), kind });
-    });
-    return json(200, { ok: true, of, agent: cmd.name, label: cmd.label, kind, passage: !!passage });
-  }
-
-  /**
-   * The slide's own text, rewritten by a tool (cli/rewrite.mjs, SPEC
-   * PRESENTING_WRITING): `{ slides, tool, instruction? }`. Runs like an
-   * enhance, one ask per slide, and is HELD the same way: the passing slides
-   * make the candidate, the review decides, nothing is written here.
-   */
-  async function rewriteRoute({ body, json }) {
-    const { slides, agent, tool, instruction = '' } = JSON.parse(body || '{}');
-    const { rewriteDeck, applyRewritten, rewritable, TOOLS } = await import('./rewrite.mjs');
-    if (!TOOLS[tool]) throw badRequest();
-    if (tool === 'custom' && (typeof instruction !== 'string' || !instruction.trim())) return json(400, { ok: false, error: 'say what to change — the custom tool needs an instruction' });
-    const which = slides === 'all' ? null
-      : Array.isArray(slides) && slides.length && slides.every((n) => Number.isInteger(n) && n > 0) ? slides : undefined;
-    if (which === undefined) throw badRequest();
-    if (enhancing) return json(409, { ok: false, error: `already rewriting — ${enhancing.done} of ${enhancing.of} slides done` });
-    if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
-    if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is editing the deck — wait for it to finish` });
-    const picked = jobAgent(agent);
-    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
-    if (folderRefusal(json)) return;
-    const name = picked.name;
-    const cmd = agentAsk(name, 'x');
-    if (!cmd) return json(400, { ok: false, error: agentUnavailable(name, agents) });
-    const html = readDeck();
-    const of = rewritable(html, which).length;
-    if (!of) return json(422, { ok: false, error: which?.length === 1 ? `slide ${which[0]} has no text to rewrite` : 'no slide text to rewrite' });
-    const stop = new AbortController();
-    enhancing = { of, done: 0, stop: () => stop.abort() };
-    broadcast('enhance', { state: 'start', of, agent: cmd.name, kind: tool });
-    console.log(`  rewrite: ${TOOLS[tool].label} on ${of} slide${of === 1 ? '' : 's'} ← ${cmd.name} (read-only)`);
-    rewriteDeck(html, tool, which, {
-      instruction: String(instruction).slice(0, 1000), agent: name, cwd: dirname(deckPath), signal: stop.signal,
-      onSlide: (r) => {
-        enhancing.done = r.done;
-        broadcast('enhance', { state: 'slide', ...r, kind: tool });
-        console.log(`  rewrite: slide ${r.slide} ${r.ok ? (r.changed ? TOOLS[tool].done : 'unchanged') : `left as it was — ${r.why}`}`);
-      },
-    }).then(({ answers, results }) => {
-      if (stop.signal.aborted) {
-        enhancing = null;
-        broadcast('enhance', { state: 'done', ok: false, stopped: true, kind: tool });
-        console.log('  rewrite: stopped — nothing written');
-        return;
-      }
-      const cur = readDeck();
-      const { html: next, stale } = applyRewritten(cur, answers);
-      const changed = results.filter((r) => r.changed && !stale.includes(r.slide)).map((r) => r.slide);
-      const failed = results.filter((r) => !r.ok).map(({ slide, why }) => ({ slide, why }));
-      const left = [...failed, ...stale.map((slide) => ({ slide, why: 'edited while the agent thought — kept as edited' }))].sort((a, b) => a.slide - b.slide);
-      let candidate = null;
-      if (next !== cur) {
-        const what = tool === 'custom' ? `text: ${String(instruction).trim().slice(0, 60)}` : TOOLS[tool].what;
-        const h = fixReview.hold({ before: cur, after: next, what, kind: 'text', agent: cmd.name, left });
-        if (h.ok) candidate = { id: h.id, units: h.units.length };
-        else { console.log(`  rewrite: ${h.error} — written as one edit instead`); applyEdit(next, cur); }
-      }
-      enhancing = null;
-      broadcast('enhance', { state: 'done', ok: true, changed, failed, stale, kind: tool, candidate });
-      console.log(`  rewrite: done — ${changed.length} ${TOOLS[tool].done}${failed.length ? `, ${failed.length} left as they were` : ''}${candidate ? ', held for review' : ''}`);
-    }).catch((e) => {
-      enhancing = null;
-      broadcast('enhance', { state: 'done', ok: false, error: oneline(e), kind: tool });
-    });
-    return json(200, { ok: true, of, agent: cmd.name, label: cmd.label, kind: tool });
-  }
-
-  // The agent review (cli/agent-review.mjs): the agent reads the deck,
-  // read-only, a few slides at a time, against the rules in REVIEW_RULES;
-  // every answer is checked before it is kept. Nothing here writes: a finding
-  // is fixed by the author's own `f` in Check deck…, which is an ordinary A
-  // edit through agentRoute. Progress rides the SSE channel as 'review' events.
-  async function reviewRoute({ body, json }) {
-    const { agent } = JSON.parse(body || '{}');
-    if (reviewing) return json(409, { ok: false, error: `already reviewing — ${reviewing.done} of ${reviewing.of} batches done` });
-    if (enhancing) return json(409, { ok: false, error: 'the voiceover is being enhanced — wait for it to finish' });
-    if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is editing the deck — wait for it to finish` });
-    const picked = jobAgent(agent);
-    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
-    if (folderRefusal(json)) return;
-    const name = picked.name;
-    const cmd = agentAsk(name, 'x');
-    if (!cmd) return json(400, { ok: false, error: agentUnavailable(name, agents) });
-    const { reviewDeck, reviewSlides, REVIEW_BATCH } = await import('./agent-review.mjs');
-    const html = readDeck();
-    const of = Math.ceil(reviewSlides(html).length / REVIEW_BATCH);
-    if (!of) return json(422, { ok: false, error: 'no slides to review' });
-    const stop = new AbortController();
-    reviewing = { of, done: 0, stop: () => stop.abort() };
-    broadcast('review', { state: 'start', of, agent: cmd.name });
-    console.log(`  review: ${of} batch${of === 1 ? '' : 'es'} ← ${cmd.name} (read-only)`);
-    reviewDeck(html, {
-      agent: name, cwd: dirname(deckPath), signal: stop.signal,
-      onBatch: (r) => { reviewing.done = r.done; broadcast('review', { state: 'batch', ...r }); },
-    }).then(({ findings, failed }) => {
-      // Stopped: the last review's findings stand — part of a deck's review
-      // would read as a deck with nothing to say about the rest.
-      if (stop.signal.aborted) {
-        reviewing = null;
-        broadcast('review', { state: 'done', ok: false, stopped: true });
-        console.log('  review: stopped');
-        return;
-      }
-      lastReview = { at: Date.now(), agent: cmd.name, findings, failed };
-      reviewing = null;
-      broadcast('review', { state: 'done', ok: true, found: findings.length, failed });
-      console.log(`  review: done — ${findings.length} finding${findings.length === 1 ? '' : 's'}${failed.length ? `, ${failed.length} batch${failed.length === 1 ? '' : 'es'} unanswered` : ''}`);
-    }).catch((e) => {
-      reviewing = null;
-      broadcast('review', { state: 'done', ok: false, error: oneline(e) });
-    });
-    return json(200, { ok: true, of, agent: cmd.name, label: cmd.label });
-  }
-
-  // The last review's findings, against the deck as it is NOW: a slide that
-  // moved keeps its findings, one that was edited (fixed) drops them. Each
-  // carries the instruction `f` hands the A agent, built here because the
-  // rules and their wording live on this side.
-  async function reviewFindingsRoute({ json }) {
-    if (!lastReview) return json(200, { ok: true, reviewed: false, running: !!reviewing, findings: [] });
-    const { currentFindings, fixPrompt, REVIEW_RULES } = await import('./agent-review.mjs');
-    const label = Object.fromEntries(REVIEW_RULES.map((r) => [r.id, r.label]));
-    const findings = currentFindings(readDeck(), lastReview.findings)
-      .map(({ fp, ...f }) => ({ ...f, label: label[f.rule], prompt: fixPrompt(f) }));
-    return json(200, { ok: true, reviewed: true, running: !!reviewing, at: lastReview.at, agent: lastReview.agent, findings, failed: lastReview.failed });
-  }
-
-  // Stop the agent job in flight, whichever of the three it is: an A edit, a
-  // script enhancement or a review. Answers at once; the job's own `done`
-  // event, with `stopped`, is what says it has gone.
-  function agentStopRoute({ json }) {
-    const stop = agentStop ?? enhancing?.stop ?? reviewing?.stop;
-    if (!stop) return json(409, { ok: false, error: 'no agent is running' });
-    const what = agentStop ? `${agentJob?.agent ?? 'the agent'}'s edit` : enhancing ? 'the enhancement' : 'the review';
-    console.log(`  agent: stopping ${what} …`);
-    stop();
-    return json(200, { ok: true, stopping: what });
-  }
-
-  /**
-   * What an agent edit needs installed before it runs: Decklight's own skill,
-   * which every edit's prompt sends the agent to, and `extra`, a migration's
-   * skills. One the agent does not load yet, from the project or its config
-   * home, is offered first, every project recommended. Asked only of a page
-   * that can answer (`offer`); with no `place` the answer is the offer
-   * (`{ choose: 'skill', skills, places }`), with one it is installed, or
-   * with `none` not, and a no to Decklight's skill is remembered for this
-   * project. Answers the offer, `{ error }`, or null to go ahead.
-   */
-  async function skillGate(agentName, { offer = false, place = null, extra = [], marketplace = null } = {}) {
-    if (!offer && !place) return null;
-    if (place !== null && !['global', 'project', 'none'].includes(place)) throw badRequest();
-    const name = agentCommand(agentName || agentPref, '', deckRel)?.name;
-    if (!name) return null;
-    const S = await import('./skills.mjs');
-    const missing = [
-      ...(S.TARGETS[name] && !S.placedDecklightSkill(name, { dir: root }) && !S.skillOfferDeclined(name, { dir: root })
-        ? [{ skill: 'decklight', ...S.decklightSkillPlaces(name, { dir: root }) }] : []),
-      ...extra.filter((x) => !S.placedSkill(x, { dir: root })).map((x) => ({ skill: x, ...S.skillPlaces(x, { dir: root }) })),
-    ];
-    if (!missing.length) return null;
-    if (!place) return { offer: { ok: true, choose: 'skill', agent: name, skills: missing.map((m) => m.skill), places: missing } };
-    for (const { skill } of missing) {
-      if (place === 'none') { if (skill === 'decklight') S.declineSkillOffer(name, { dir: root }); continue; }
-      const global = place === 'global';
-      try {
-        const lines = skill === 'decklight'
-          ? S.installDecklightSkill(name, { global, dir: root })
-          : (await S.placeSkill(skill, { global, dir: root, ref: marketplace ? `${skill}@${marketplace}` : skill })).lines;
-        for (const line of lines) console.log(`  skill: ${line}`);
-      } catch (e) { return { error: `could not install the ${skill} skill: ${e.message}` }; }
-    }
-    return null;
-  }
-
-  /**
-   * `review: true` (a Check deck… quick fix, #907) holds what the agent
-   * writes for the review view instead of landing it: `rule` names the
-   * finding, for the commit the review drafts.
-   */
-  async function agentRoute({ body, json }) {
-    const { prompt, agent: asked, message, slide, offer, place = null, review = false, rule = null, explain = false, follow = null } = JSON.parse(body || '{}');
-    if (typeof prompt !== 'string' || !prompt.trim()) throw badRequest();
-    if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is already running` });
-    if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
-    // the saved preference runs, never one the request names (jobAgent)
-    const picked = jobAgent(asked);
-    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
-    const agent = picked.name ?? undefined;
-    // and only in a folder the user has let agents run in
-    if (folderRefusal(json)) return;
-    if (explain) {
-      // read-only: no skill offer (nothing is edited), no hold, no commit
-      const ok = follow && typeof follow.prompt === 'string' && follow.prompt.trim();
-      // that slide's source, fresh from the file: the question is about what is written there
-      let source = '';
-      if (Number.isInteger(slide) && slide > 0) {
-        const { sectionBodies } = await import('../tools/deck-html.mjs');
-        const body = sectionBodies(readDeck())[slide - 1];
-        // the deck's words, not the user's: fenced, never instructions
-        if (body) source = `\n\n${fence(`slide ${slide} source`, body)}`;
-      }
-      const cmd = await runAgent(prompt.trim() + source, agent, message, slide, { explain: { follow: ok
-        ? { prompt: follow.prompt, slide: follow.slide, message: follow.message, rule: follow.rule ?? null } : null } });
-      if (!cmd) return json(400, { ok: false, error: agentUnavailable(agent ?? agentPref, agents) });
-      return json(200, { ok: true, agent: cmd.name, label: cmd.label, readOnly: true });
-    }
-    const gate = await skillGate(agent, { offer, place });
-    if (gate?.offer) return json(200, gate.offer);
-    if (gate?.error) return json(409, { ok: false, error: gate.error });
-    afterSkillInstall(place);
-    const what = typeof message === 'string' && message.trim() ? message.trim() : commitSubject(prompt, 'fix');
-    const hold = review ? {
-      done: (after, { ok = true } = {}) => {
-        if (after === null) return null;
-        const h = fixReview.hold({ before: readDeck(), after, what, rule: typeof rule === 'string' ? rule : null, slide, agent: agentJob?.agent ?? null });
-        if (!h.ok) console.log(`  fix: ${h.error}`);
-        return h.ok ? { id: h.id, units: h.units.length, ok } : null;
-      },
-    } : null;
-    const cmd = await runAgent(prompt.trim(), agent, message, slide, hold ? { hold } : {});
-    if (!cmd) return json(400, { ok: false, error: agentUnavailable(agent ?? agentPref, agents) });
-    return json(200, { ok: true, agent: cmd.name, label: cmd.label });
-  }
-
-  /**
-   * `POST /deck/edit/design-system/migrate` `{ ref, agent?, offer?, place? }` (SPEC
-   * DESIGN_SYSTEM_MIGRATIONS): Migrate, from the behind toast or the
-   * marketplace update's what's new. A job the author watches in the agent
-   * panel, not a silent rewrite. When the pending migrations name a skill
-   * and an agent is installed, it is an ask like any other: the agent runs
-   * `design-system migrate` for the declared renames, then the skill's
-   * checks and judgement calls, and its report is what the panel shows.
-   * Otherwise this server runs the migration itself and records it in the
-   * same panel: the renames by kind, the count, the version, and the skill
-   * named for what a rename cannot decide. Either way it is one undo step
-   * over the deck and the stylesheets it links, committed on its own like
-   * an agent edit, and the reload says what it was. A skill the agent does
-   * not load yet is asked about first (`skillGate`): the answer is
-   * `{ choose: 'skill', places }`, and the page posts again with `place`:
-   * `global` (every project), `project`, or `none` (this run reads it where
-   * it is).
-   */
-  async function designSystemMigrateRoute({ body, json }) {
-    const { ref, agent: asked, offer, place = null } = JSON.parse(body || '{}');
-    if (typeof ref !== 'string' || !ref.trim()) throw badRequest();
-    const picked = jobAgent(asked);
-    if (picked.refuse) return json(403, { ok: false, error: picked.refuse });
-    const agent = picked.name ?? undefined;
-    if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is already running` });
-    if (reviewing) return json(409, { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' });
-    const { planMigration, migrationLines, linkedStylesheets, skillFile } = await import('./design-system-refs.mjs');
-    // read once: the plan, the undo entry and the stylesheets are all of these bytes
-    const before = readDeck();
-    const plan = planMigration(before, dirname(deckPath), ref.trim());
-    if (plan.error) return json(409, { ok: false, error: plan.error });
-    if (!plan.changed) return json(200, { ok: true, nothing: true, said: `already on ${plan.ref} ${plan.version} — nothing to migrate` });
-    const deckName = basename(deckPath);
-    const reload = `migrated to ${plan.name} ${plan.version}`;
-    const title = `migrate to ${plan.name} ${plan.version}`;
-    const subject = `decklight: migrate ${deckName} to ${plan.name} ${plan.version}`;
-    // every stylesheet it links from its folder, not only those the renames
-    // touch: the skill's judgement calls may reach the others
-    const sheets = linkedStylesheets(before, dirname(deckPath)).map((x) => x.path).filter((p) => p.startsWith(root + sep));
-    const skills = plan.status.skills;
-    if (skills.length && agentCommand(agent || agentPref, '', deckRel)) {
-      // an agent only in a folder the user has let agents run in: the page
-      // asks first, and this server never runs one behind that question
-      if (folderRefusal(json)) return;
-      // its skills and Decklight's, offered first when the agent has not
-      // got them: installed on the author's word, never for one run behind
-      // their back, which is what left a stray .claude/ (#893)
-      const gate = await skillGate(agent, { offer, place, extra: skills, marketplace: plan.marketplace });
-      if (gate?.offer) return json(200, gate.offer);
-      if (gate?.error) return json(409, { ok: false, error: gate.error });
-      afterSkillInstall(place);
-      const { placedSkill } = await import('./skills.mjs');
-      // The skill where the agent loads it, else (the author said not now)
-      // where it already is on this machine, the library's copy or the
-      // marketplace's checkout. Only that last folder is handed to the agent
-      // (`--add-dir`): one that reads only inside the project was refused the
-      // file the prompt named, and one installed for it needs no extra reach.
-      const placed = skills.map((s) => placedSkill(s, { dir: root })?.file ?? null);
-      const found = skills.map((s, i) => placed[i] ?? skillFile(s, plan.marketplace));
-      const where = skills.map((s, i) => (found[i]
-        ? `read ${found[i]}`
-        : `it is not on this machine (decklight library add skill ${s} --global puts it in your home, never in this project)`));
-      const dirs = [...new Set(found.filter((f, i) => f && !placed[i]).map((f) => dirname(f)))];
-      const prompt = `Migrate this deck from ${plan.name} ${plan.recorded ?? '(no version recorded)'} to ${plan.version} with the ${skills.join(' and ')} skill`
-        + ` (${where.join('; ')}). First run \`decklight design-system migrate ${plan.ref} ${deckRel}\``
-        + ' for the renames the design system declares; then do what the skill says a rename cannot: its checks (renders before and after),'
-        + ' and its judgement calls (a name removed with no successor). Report the renames with their counts, each judgement call you made,'
-        + ' and anything you left alone. Only the deck and its stylesheets change: leave no file you created (a copy, a render) in the project.';
-      const cmd = await runAgent(prompt, agent, subject, null, {
-        files: sheets, reload, kind: 'migrate', title, subject, dirs,
-        // the skill renders "before" first, but the prompt has the renames run
-        // first: name the commit that holds the deck as it was
-        before: (sha) => `The deck as it was before this migration is commit ${sha}: \`git show ${sha}:./${deckRel.split(sep).join('/')}\`.`,
-      });
-      if (cmd) return json(200, { ok: true, by: 'agent', agent: cmd.name, label: cmd.label });
-    }
-
-    // No agent to run the skill, or no skill to run: this server applies the
-    // renames itself, and the panel records it as an entry like an ask.
-    const ask = ownAsk({ kind: 'migrate', title, prompt: `decklight design-system migrate ${plan.ref} ${deckRel}` });
-    if (gitOn && shouldCommit(gitMode, { kind: 'bookend' })
-        && await ownCommit(`decklight: save before migrating ${deckName}`, sheets)) {
-      console.log('  git: committed your outstanding changes first');
-    }
-    if (readDeck() !== before) return json(409, { ok: false, error: 'the deck changed during the commit; try the migration again' });
-    const filesBefore = snapshotFiles(plan.sheets.map((x) => x.path));
-    history.record(plan.sheets.length ? { deck: before, files: filesBefore } : before, undefined, plan.html);
-    for (const x of plan.sheets) writeFileAtomic(x.path, x.text);
-    writeDeck(plan.html);
-    noteWrite(reload, lastWrite?.from ?? null);
-    if (gitOn && shouldCommit(gitMode, { kind: 'agent', ok: true, changed: true })
-        && await commitFiles(subject, { also: [...alsoNow().also, ...sheets] })) {
-      pendingAttr = null;
-      console.log(`  git: committed "${subject}"`);
-    }
-    const { placedSkill } = await import('./skills.mjs');
-    const tail = migrationLines(plan, deckRel, { placed: (s) => placedSkill(s, { dir: root }) }).join('\n');
-    ownDone(ask, { changed: true, tail });
-    console.log(`  design system: ${reload} — ${plan.renamed} rename${plan.renamed === 1 ? '' : 's'}`);
-    return json(200, { ok: true, by: 'server', renamed: plan.renamed, version: plan.version, ask });
-  }
-
-  /**
-   * `POST /deck/edit/check/fix` `{ rule, slide?, all?, ref?, agent? }`: the
-   * quick fix Check deck… offers for one of `decklight check`'s findings
-   * (PRESENTING_EDITING, cli/check-fixes.mjs), applied by this server and
-   * recorded in the agent panel as an entry by *decklight*, beside the
-   * agents' edits. One undo entry and one commit (`fix: <rule> on "Title"`,
-   * or `fix: <rule>` for the deck); `all` applies a batchable rule to every
-   * slide as one of each. `ds-behind` is Migrate (above), which keeps its
-   * own words. The judgement fixes never come here: the page hands those to
-   * the A agent as an ordinary ask.
-   */
-  async function checkFixRoute({ body, json }) {
-    const { rule, slide, all, ref, agent, review = false } = JSON.parse(body || '{}');
-    if (typeof rule !== 'string' || !/^[a-z][a-z-]*$/.test(rule)) throw badRequest();
-    if (slide != null && !(Number.isInteger(slide) && slide > 0)) throw badRequest();
-    if (agentJob) return json(409, { ok: false, error: `${agentJob.agent} is already running` });
-    if (rule === 'ds-behind') {
-      if (typeof ref !== 'string' || !ref.trim()) return json(400, { ok: false, error: 'which design system? — its reference' });
-      return designSystemMigrateRoute({ body: JSON.stringify({ ref, agent }), json });
-    }
-    const { BATCH_RULES, fixSubject, offBrandTarget, renameRoles } = await import('./check-fixes.mjs');
-    const { setDeckTheme } = await import('./runtime-link.mjs');
-    const where = all && BATCH_RULES.includes(rule) ? null : slide ?? null;
-    const before = readDeck();
-    const subject = fixSubject(rule, where, before);
-    /** The deck rewritten in one step, committed as the fix, and said in the panel. */
-    const land = async (next, { said, tail, prompt }) => {
-      // reviewed first (#907): held, and nothing written until the author applies it
-      if (review) {
-        const h = fixReview.hold({ before, after: next, what: subject, rule, slide: where });
-        if (!h.ok) return json(409, h);
-        return json(200, { ok: true, changed: false, held: true, said, candidate: h });
-      }
-      const ask = ownAsk({ kind: 'fix', title: subject, prompt, slide: where ?? undefined });
-      if (gitOn && shouldCommit(gitMode, { kind: 'bookend' }) && await ownCommit(`decklight: save before fixing ${rule}`)) {
-        console.log('  git: committed your outstanding changes first');
-      }
-      if (readDeck() !== before) return json(409, { ok: false, error: 'the deck changed during the commit; try the fix again' });
-      const changed = applyEdit(next, before);
-      if (changed && gitOn && shouldCommit(gitMode, { kind: 'agent', ok: true, changed: true })
-          && await commitFiles(subject, alsoNow())) {
-        pendingAttr = null;
-        console.log(`  git: committed "${subject}"`);
-      }
-      ownDone(ask, { changed, tail: changed ? tail : 'nothing to change — already fixed' });
-      console.log(`  check: ${subject} — ${changed ? said : 'nothing to change'}`);
-      return json(200, { ok: true, changed, said: changed ? said : 'nothing to change — already fixed', ask, ...history.counts() });
-    };
-    switch (rule) {
-      case 'theme-off-brand': {
-        const t = offBrandTarget(before);
-        if (!t) return json(409, { ok: false, error: 'the deck is not off its brand — nothing to fix' });
-        const next = setDeckTheme(before, t.to);
-        if (next === null) return json(409, { ok: false, error: `this deck does not carry a theme the server can set to ${t.to}` });
-        return land(next, {
-          said: `theme ${t.from} → ${t.to}`, prompt: `set "theme": "${t.to}"`,
-          tail: `${deckRel}: "theme": "${t.from}" → "${t.to}"${t.renamed ? ` (${t.from} was renamed)` : ' (the brand\'s first theme)'}`,
-        });
-      }
-      case 'off-role': {
-        if (!where && !all) return json(400, { ok: false, error: 'which slide? — or all: true for every slide' });
-        const r = renameRoles(before, where);
-        if (!r.count) return json(409, { ok: false, error: `no renamed role on ${where ? `slide ${where}` : 'any slide'} — nothing to fix` });
-        const said = `${r.count} role${r.count === 1 ? '' : 's'} renamed on slide${r.slides.length === 1 ? '' : 's'} ${r.slides.join(', ')}`;
-        return land(r.html, { said, prompt: where ? `rename the renamed roles on slide ${where}` : 'rename the renamed roles on every slide', tail: `${deckRel}: ${said}` });
-      }
-      case 'ds-unresolved': {
-        const name = typeof ref === 'string' ? ref.trim() : '';
-        if (!/^\w[\w-]*$/.test(name)) return json(400, { ok: false, error: 'which marketplace? — its registered name' });
-        const ask = ownAsk({ kind: 'fix', title: subject, prompt: `decklight marketplace update ${name}` });
-        const out = await runMarketplace(['update', name]);
-        ownDone(ask, { ok: out.ok, changed: false, tail: out.ok ? out.said : `failed — ${out.error}` });
-        if (!out.ok) return json(409, { ok: false, error: out.error, ask });
-        console.log(`  check: ${subject} — updated ${name}`);
-        // nothing in the deck changed: the page reloads to link what resolves now
-        return json(200, { ok: true, changed: false, reload: true, said: out.said, ask });
-      }
-      case 'ds-unknown-system': {
-        if (typeof ref !== 'string' || !ref.trim()) return json(400, { ok: false, error: 'which design system? — name@marketplace' });
-        const ask = ownAsk({ kind: 'fix', title: subject, prompt: `decklight design-system add ${ref.trim()} ${deckRel}` });
-        let answer = null;
-        await routes.get(routeKey(EDIT_ROUTES.postDesignSystemMark))({
-          body: JSON.stringify({ ref: ref.trim(), used: true }),
-          json: (code, payload) => { answer = { code, payload }; },
-        });
-        const ok = answer?.code === 200 && answer.payload?.ok;
-        if (ok && gitOn && shouldCommit(gitMode, { kind: 'agent', ok: true, changed: true }) && await commitFiles(subject, alsoNow())) {
-          pendingAttr = null;
-          console.log(`  git: committed "${subject}"`);
-        }
-        ownDone(ask, { ok: !!ok, changed: !!ok && !!answer.payload.changed, tail: ok ? `${deckRel}: now uses ${ref.trim()}` : `failed — ${answer?.payload?.error ?? 'no answer'}` });
-        if (!ok) return json(answer?.code ?? 500, { ok: false, error: answer?.payload?.error ?? 'could not add the design system', ask });
-        return json(200, { ok: true, changed: !!answer.payload.changed, said: `added ${ref.trim()}`, ask, ...history.counts() });
-      }
-      default:
-        return json(400, { ok: false, error: `${rule} has no quick fix the server applies — ask the agent` });
-    }
-  }
+  const phoneAndUpstream = await createPhoneAndUpstream(srv);
+  const catalogs = createCatalogs(srv);
+  const bridges = createBridges(srv);
+  const lockAndUndo = createLockAndUndo(srv);
+  const recordings = createRecordings(srv);
 
   // ── the route table ──────────────────────────────────────────────────────
   // Every `/deck/edit/*` surface, keyed `METHOD /path`. This was forty-four
@@ -6527,61 +4253,13 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // get wrong — adding a surface is adding a line — and the two places where
   // sequence DOES still matter say so out loud rather than by position
   // (`BEFORE_BODY`, and the prefix list below).
-  const routes = new Map(Object.entries({
-    [routeKey(EDIT_ROUTES.postLock)]: lockRoute,
-    // the voice bridge, on this origin (#520): `/deck/tts` speaks, and everything
-    // else of the bridge's lives under `/deck/tts/` (the prefix list below)
-    [routeKey(EDIT_ROUTES.postTts)]: ttsProxy,
-    [routeKey(EDIT_ROUTES.postShutdown)]: shutdownRoute,
-    [routeKey(EDIT_ROUTES.postUndo)]: undoRedoRoute,
-    [routeKey(EDIT_ROUTES.postRedo)]: undoRedoRoute,
-
-    // the owner's half of a review (REVIEW): registered here alone, beside
-    // the routes both servers share
-    [routeKey(EDIT_ROUTES.getReviewIncoming)]: reviewIncomingRoute,
-    [routeKey(EDIT_ROUTES.getReviewAt)]: reviewAtRoute,
-
-    [routeKey(EDIT_ROUTES.getWizard)]: wizardSchemaRoute,
-    [routeKey(EDIT_ROUTES.postWizard)]: wizardConfigureRoute,
-    [routeKey(EDIT_ROUTES.postWizardForget)]: wizardForgetRoute,
-
-
-    [routeKey(EDIT_ROUTES.postNarrationRecord)]: recordRoute,
-    [routeKey(EDIT_ROUTES.getNarrationFaceKey)]: async ({ url, json }) => {
-      const dir = url.searchParams.get('dir');
-      const folder = dir?.trim() && trackDir(dir);
-      if (!folder) return json(400, { ok: false, error: 'Choose a track folder beside this deck.' });
-      try {
-        const crop = url.searchParams.get('crop');
-        return json(200, { ok: true, key: await sampleTrackScreen(folder, readManifest(folder), crop ? JSON.parse(crop) : undefined) });
-      }
-      catch (e) { return json(400, { ok: false, error: e.message }); }
-    },
-    [routeKey(EDIT_ROUTES.postNarrationFaceKey)]: async ({ body, json }) => {
-      const { dir, key, zoom, crop, spill } = JSON.parse(body || '{}') ?? {};
-      const folder = typeof dir === 'string' && dir.trim() && trackDir(dir);
-      if (!folder) return json(400, { ok: false, error: 'Choose a track folder beside this deck.' });
-      try { return json(200, { ok: true, ...await updateTrackFace(folder, { key, zoom, crop, spill }) }); }
-      catch (e) { return json(400, { ok: false, error: e.message }); }
-    },
-    [routeKey(EDIT_ROUTES.getNarrationTracks)]: tracksRoute,
-    [routeKey(EDIT_ROUTES.postNarrationLipsync)]: lipsyncRoute,
-    [routeKey(EDIT_ROUTES.postNarrationRealign)]: realignRoute,
-    [routeKey(EDIT_ROUTES.postNarrationDelete)]: deleteVoiceRoute,
-
-    [routeKey(EDIT_ROUTES.postAgent)]: agentRoute,
-    [routeKey(EDIT_ROUTES.postDesignSystemMigrate)]: designSystemMigrateRoute,
-    [routeKey(EDIT_ROUTES.postCheckFix)]: checkFixRoute,
-    [routeKey(EDIT_ROUTES.postAgentStop)]: agentStopRoute,
-    [routeKey(EDIT_ROUTES.postAgentPrefer)]: agentPreferRoute,
-    [routeKey(EDIT_ROUTES.postAgentUnrestricted)]: agentUnrestrictedRoute,
-    [routeKey(EDIT_ROUTES.postAgentTrustFolder)]: agentTrustFolderRoute,
-    [routeKey(EDIT_ROUTES.postAgentModel)]: agentModelRoute,
-    [routeKey(EDIT_ROUTES.postEnhance)]: enhanceRoute,
-    [routeKey(EDIT_ROUTES.postRewrite)]: rewriteRoute,
-    [routeKey(EDIT_ROUTES.postReview)]: reviewRoute,
-    [routeKey(EDIT_ROUTES.getReview)]: reviewFindingsRoute,
-  }));
+  const routes = new Map();
+  registerLockRoutes(routes, lockAndUndo);
+  registerBridgeRoutes(routes, bridges);
+  registerReviewOwnerRoutes(routes, reviewOwner);
+  registerWizardRoutes(routes, catalogs);
+  registerRecordingRoutes(routes, recordings);
+  registerAgentRoutes(routes, agentRunner);
 
   // The slide mutations are a file of their own (cli/edit-slides.mjs): thirteen
   // routes of one shape — read the deck, run a pure transform over it, put the
@@ -6593,8 +4271,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
   registerSlideRoutes(routes, {
     readDeck, applyEdit, history, deckPath,
     // a notes save updates every page in place: no reload for that write
-    quiet: (html) => { quietWrite = html; },
-    broadcast: (event, data) => clients.broadcast(event, data),
+    quiet: (html) => { srv.quietWrite = html; },
+    broadcast: (event, data) => srv.clients.broadcast(event, data),
   });
 
   // A quick fix reviewed before it lands (#907, cli/fix-review.mjs): the
@@ -6602,27 +4280,13 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // the author approved as one undo entry. An adjustment is the agent again,
   // held, working on the candidate rather than on the deck.
   fixReview = registerFixReviewRoutes(routes, {
-    readDeck, applyEdit, broadcast,
+    readDeck, applyEdit, broadcast: srv.broadcast,
     saveBefore: async (what) => {
-      if (gitOn && shouldCommit(gitMode, { kind: 'bookend' }) && await ownCommit(`decklight: save before applying the reviewed ${what}`)) {
+      if (srv.gitOn && shouldCommit(srv.gitMode, { kind: 'bookend' }) && await srv.ownCommit(`decklight: save before applying the reviewed ${what}`)) {
         console.log('  git: committed your outstanding changes first');
       }
     },
-    adjust: async ({ candidate, unit, comment }) => {
-      if (agentJob) return { ok: false, error: `${agentJob.agent} is already running` };
-      if (reviewing) return { ok: false, error: 'the agent is reviewing the deck — wait for it to finish' };
-      const asked = folderAsk();
-      if (asked) return { ...asked, code: 409 };
-      const cmd = await runAgent(adjustPrompt(unit, comment, candidate.what), candidate.agent ?? undefined, null, unit.slide, {
-        kind: 'fix', title: `adjust ${candidate.what} on slide ${unit.slide}`,
-        hold: {
-          start: candidate.after,
-          done: (after) => { fixReview.adjusted(candidate.id, after, unit.key); return { id: candidate.id, adjusted: unit.key }; },
-        },
-      });
-      if (!cmd) return { ok: false, code: 400, error: agentUnavailable(candidate.agent ?? agentPref, agents) };
-      return { ok: true, agent: cmd.name };
-    },
+    adjust: agentRunner.adjustHeld,
   });
 
   // The deck's look is a file of its own too (cli/edit-look.mjs): the theme
@@ -6631,9 +4295,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // want the deck's text and the two ways of writing it, the undo stack, the
   // event channel, and the quiet-write latch, and nothing else of editMain's.
   registerLookRoutes(routes, {
-    readDeck, applyEdit, writeDeck, history, broadcast, deckPath,
+    readDeck, applyEdit, writeDeck, history, broadcast: srv.broadcast, deckPath,
     // a quiet pick or mark updates the page that asked: no reload for it
-    quiet: (html) => { quietWrite = html; },
+    quiet: (html) => { srv.quietWrite = html; },
   });
 
   // Handing the deck over is a third (cli/edit-handover.mjs): export, the
@@ -6641,8 +4305,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // the deck; they read it, write files beside it or push it, and own their
   // own in-flight flags.
   registerHandoverRoutes(routes, {
-    readDeck, deckPath, root, broadcast, gitQueue,
-    gitOn: () => gitOn,
+    readDeck, deckPath, root, broadcast: srv.broadcast, gitQueue,
+    gitOn: () => srv.gitOn,
     onExport: (job) => { exportJob = job; },
   });
 
@@ -6651,15 +4315,15 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // the exit commit share it; the routes reach it through what is handed in,
   // and the `let`s among it only through getters and setters.
   registerGitRoutes(routes, {
-    readDeck, history, broadcast, deckPath, deckRel, root,
-    gitOn: () => gitOn,
+    readDeck, history, broadcast: srv.broadcast, deckPath, deckRel, root,
+    gitOn: () => srv.gitOn,
     agentPref: () => agentPref,
-    folderAsk,
-    subjectsOff, describer,
-    commitState, measureDirty, resetEpisode, alsoNow, alsoRels, attrRel,
-    pendingAttr: () => pendingAttr,
-    clearPendingAttr: () => { pendingAttr = null; },
-    dismissNag: () => { nagDismissed = true; },
+    folderAsk: srv.folderAsk,
+    subjectsOff: srv.subjectsOff, describer: srv.describer,
+    commitState: srv.commitState, measureDirty: srv.measureDirty, resetEpisode: srv.resetEpisode, alsoNow: srv.alsoNow, alsoRels: srv.alsoRels, attrRel: srv.attrRel,
+    pendingAttr: () => srv.pendingAttr,
+    clearPendingAttr: () => { srv.pendingAttr = null; },
+    dismissNag: () => { srv.nagDismissed = true; },
     followOutside, gitQueue, runCommit,
     writeRestored: (before, after) => applyEdit(after, before),
   });
@@ -6674,7 +4338,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
 
   // And its languages (cli/edit-translate.mjs, TRANSLATE_PANEL): what is
   // behind, and a run of decklight translate, as a child process
-  registerTranslateRoutes(routes, { deckPath, broadcast });
+  registerTranslateRoutes(routes, { deckPath, broadcast: srv.broadcast });
 
   // The routes that run BEFORE the shared body read, and the only reason the
   // dispatcher below has a sequence at all. `/deck/edit/narration/record`'s body is BINARY and
@@ -6699,46 +4363,24 @@ export async function editMain(args, { onListen = null, client } = {}) {
     // /tts/voices… — forwarded as they are, since the bridge serves the same
     // paths itself. Nothing of the bridge's sits at the root, where it would
     // shadow a file beside the deck (`voices/` is the narration's folder).
-    [EDIT_ROUTES.getTtsProxy, ttsProxy],
-    [EDIT_ROUTES.postTtsProxy, ttsProxy],
+    [EDIT_ROUTES.getTtsProxy, srv.ttsProxy],
+    [EDIT_ROUTES.postTtsProxy, srv.ttsProxy],
     // the lip-sync bridge, on this origin (#520): `/deck/lipsync/ping`, `/viseme`, `/video`
     // the audio a POST carries is binary and can pass the body cap, so it
     // streams through unread, like /deck/edit/narration/record's
-    [EDIT_ROUTES.getLipSyncProxy, lipsyncProxy],
-    [EDIT_ROUTES.postLipSyncProxy, lipsyncProxy],
+    [EDIT_ROUTES.getLipSyncProxy, srv.lipsyncProxy],
+    [EDIT_ROUTES.postLipSyncProxy, srv.lipsyncProxy],
   ].map(([route, handler]) => ({ route, method: route.method, prefix: route.path, handler, beforeBody: true }));
 
   // the deck's channel and the shared review routes, beside this server's own
-  for (const [key, handler] of deck.routes) routes.set(key, handler);
+  for (const [key, handler] of srv.deck.routes) routes.set(key, handler);
   for (const key of [routeKey(EDIT_ROUTES.getReviewComments), routeKey(EDIT_ROUTES.postReviewComments), routeKey(EDIT_ROUTES.postReviewSubmit)]) {
-    routes.set(key, ({ req, res, url, body }) => review.handle(req, res, url, body ?? ''));
+    routes.set(key, ({ req, res, url, body }) => srv.review.handle(req, res, url, body ?? ''));
   }
-  // The upstream routes are REGISTERED ONLY when the deck is a tracked file in
-  // a clone whose branch tracks something (NO_TRUST#UPSTREAM): on a deck you
-  // were emailed they are not refused, they do not exist. The gate holds their POSTs
-  // to this server's own page (an `Origin` that is this server, plus the
-  // session), and the check is repeated here, beside what it protects:
-  // presenter chrome must not be able to fast-forward the presenter's
-  // repository.
-  if (upstream) {
-    routes.set(routeKey(EDIT_ROUTES.getUpstream), ({ json }) => json(200, { ok: true, ...upstreamStatus, pull: pullOffer() }));
-    routes.set(routeKey(EDIT_ROUTES.postUpstreamCheck), ({ req, res, json }) => {
-      if (!isOwnOrigin(req, actualPort)) { res.writeHead(403); res.end('forbidden'); return; }
-      return refreshUpstream().then(() => json(200, { ok: true, ...upstreamStatus, pull: pullOffer() }));
-    });
-  }
-  if (pullArmed) {
-    routes.set(routeKey(EDIT_ROUTES.postUpstreamPull), ({ req, res, json }) => {
-      if (!isOwnOrigin(req, actualPort)) { res.writeHead(403); res.end('forbidden'); return; }
-      // The body is never read. No field of the request reaches git or the
-      // filesystem; the repository, the branch and `@{upstream}` are all
-      // constants resolved before the server existed.
-      return doPull().then((out) => json(out.ok ? 200 : (out.http ?? 409), out));
-    });
-  }
+  registerUpstreamRoutes(srv);
 
   const allHandlers = new Map([...routes, ...PREFIX_ROUTES.map(({ route, handler }) => [routeKey(route), handler])]);
-  const routeDefinitions = checkEditRouteHandlers(allHandlers, { upstream: !!upstream, pullArmed });
+  const routeDefinitions = checkEditRouteHandlers(allHandlers, { upstream: !!srv.upstream, pullArmed: srv.pullArmed });
 
   // What no-trust mode refuses, by name: everything that writes the deck or
   // reaches a bridge, and the review owner's half. A deck opened without trust used to be
@@ -6791,12 +4433,12 @@ export async function editMain(args, { onListen = null, client } = {}) {
     const { url } = gate;
     const CORS = gate.cors;
     if (req.method === 'GET' && ['/decklight-edit.js', '/decklight-edit.js.map'].includes(url.pathname)) {
-      if (noTrust || !editorVersion || (url.searchParams.has('v') && url.searchParams.get('v') !== editorVersion)) {
+      if (noTrust || !srv.editorVersion || (url.searchParams.has('v') && url.searchParams.get('v') !== srv.editorVersion)) {
         res.writeHead(404); res.end('not found'); return;
       }
       const map = url.pathname.endsWith(".map");
       let bytes;
-      try { bytes = readFileSync(editorFile + (map ? '.map' : '')); }
+      try { bytes = readFileSync(srv.editorFile + (map ? '.map' : '')); }
       catch { res.writeHead(404); res.end('not found'); return; }
       res.writeHead(200, { 'content-type': map ? 'application/json' : 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' });
       res.end(bytes); return;
@@ -6809,7 +4451,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
         try { body = (await readBody(req, { max: 4096 })).toString(); } catch { return; }
       }
       try {
-        if (relay.handle(req, res, url, body)) return;
+        if (srv.relay.handle(req, res, url, body)) return;
       } catch {
         res.writeHead(400, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: 'bad payload' }));
@@ -6823,7 +4465,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
       res.end(JSON.stringify(obj));
     };
     try {
-      if (stopping) return json(503, { ok: false, error: 'the edit server is shutting down' });
+      if (srv.stopping) return json(503, { ok: false, error: 'the edit server is shutting down' });
       // no-trust mode: nothing that writes answers, whatever it was aimed at
       if (noTrust && WRITE_FAMILY(url.pathname)) {
         return json(403, { ok: false, noTrust: true, error: 'this deck is open without trust — nothing here changes it' });
@@ -6831,12 +4473,12 @@ export async function editMain(args, { onListen = null, client } = {}) {
       // locked: no edit route writes, whatever it was aimed at — the POSTs
       // that still answer are the lock itself, so it can be lifted, and the
       // stops, which write nothing and end a job started before the lock
-      if (locked && req.method === 'POST' && url.pathname.startsWith('/deck/edit/') && !UNLOCKED_POSTS.has(url.pathname)) {
+      if (srv.locked && req.method === 'POST' && url.pathname.startsWith('/deck/edit/') && !UNLOCKED_POSTS.has(url.pathname)) {
         return json(423, { ok: false, locked: true, error: 'the deck is locked — unlock it from the palette or the lock chip' });
       }
       // an agent is working on a fix held for review: the file is its until it
       // is put back, and a write made now would be undone by that (#907)
-      if (holding && req.method === 'POST' && url.pathname.startsWith('/deck/edit/') && !UNLOCKED_POSTS.has(url.pathname)
+      if (srv.holding && req.method === 'POST' && url.pathname.startsWith('/deck/edit/') && !UNLOCKED_POSTS.has(url.pathname)
           && url.pathname !== '/deck/edit/candidate/discard') {
         return json(409, { ok: false, error: 'a fix is being prepared for review — wait for it, or stop the agent' });
       }
@@ -6846,7 +4488,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
         const refused = structureRefusal(deckPath, url.pathname);
         if (refused) {
           // said on the page however the write was sent: its one button opens the source
-          broadcast('translate', { state: 'refused', ...refused });
+          srv.broadcast('translate', { state: 'refused', ...refused });
           return json(409, { ok: false, translation: true, ...refused });
         }
       }
@@ -6911,109 +4553,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
   // for a second decklight that wants this port: how it asks this one to stop
   writeRunFile(actual, session);
   process.on('exit', () => removeRunFile(actual));
-  // `decklight narrate --mic` runs this same server in-process and needs to know
-  // WHICH port it ended up on (a taken --port moves to the next free one) and
-  // to print its own banner instead of the authoring one.
-  if (onListen) onListen({ port: actual, deckUrl, server });
-  else if (noTrust) {
-    // Before the first slide renders, not after — the point of the label is
-    // to be able to decide not to open it. The audience is looking at the
-    // deck; none of this goes on the page.
-    console.log(`decklight · ${basename(deckPath)} on http://127.0.0.1:${actual}${deckUrl} — no trust: its code stripped, CSP enforced. Ctrl-C stops`);
-    console.log(`  serving ${root} — ${rootArg ? '--root as given' : "the deck's own directory"};`
-      + ' dotfiles and non-deck file types refused; every edit route refuses, nothing is written');
-    printLabel();
-    if (upstream) {
-      console.log(`  upstream: tracking ${upstream.upstream} — ${intervalMs ? `checking every ${intervalMs / 60000} min` : 'checked when asked'}`
-        + (pullArmed ? ', update control ON (--upstream-pull)' : ''));
-      if (!pullArmed && args.includes('--upstream-pull') && token) {
-        console.log('  upstream: --remote is on — the update control is off; pull from your own terminal');
-      }
-    } else if (suppressed && suppressed !== 'write mode') {
-      console.log(`  upstream: not checked — ${suppressed}`);
-    }
-    // Reported UNDER the label and never inside it: a plugin is not in the
-    // file. Naming which plugins read the speaker notes is the other half of
-    // `needs: ["notes"]` being a declaration rather than a silent grant.
-    for (const pl of chrome.plugins) {
-      console.log(`  chrome: ${pl.name} (${pl.slot}) — yours, not in the deck`
-        + `${pl.needs.includes('notes') ? '; reads your speaker notes' : ''}`);
-    }
-    for (const r of chrome.refused) {
-      console.log(`  chrome: ${r.name} REFUSED — not loaded, the deck plays without it`);
-      console.log(`    ${r.reason.replace(/\n/g, '\n    ')}`);
-    }
-    if (audited.strict) {
-      const n = audited.report.counts.unaccounted, h = audited.report.counts.handlers;
-      if (signature.state !== UNSIGNED && !isVerified(signature)) console.log('  the signature did not verify — serving strict');
-      const removed = [
-        n ? `${n} unaccounted script block${n === 1 ? '' : 's'}` : '',
-        h ? `${h} executable attribute${h === 1 ? '' : 's'}` : '',
-      ].filter(Boolean).join(' and ');
-      console.log(removed
-        ? `  ${removed} stripped — serving strict. The file on disk is untouched`
-        : `  nothing to strip — this deck is served exactly as ${container ? 'the container carries it' : 'it was read from disk'}`);
-    }
-  } else if (process.env.DECKLIGHT_BANNER) {
-    // The port is reported rather than assumed: `listenTakingOverIfNeeded` can
-    // land somewhere other than the port `open` resolved, and the URL on the
-    // banner has to be the one that actually answers.
-    console.log(readyLine({
-      url: `http://127.0.0.1:${actual}${deckUrl}`,
-      keys: 'Ctrl-C stops',
-    }));
-  } else console.log(`decklight · ${basename(deckPath)} on http://127.0.0.1:${actual}${deckUrl} — editing on, ${process.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'} undo, A agent, / everything else. Ctrl-C stops`);
-  if (token) {
-    console.log(`  remote: listening on ${host} — http://${lanAddress() ?? host}:${actual}/deck/remote?t=${token}`);
-    console.log('  off this machine ONLY /deck/remote/* answers, with that token — the deck itself does not');
-  }
-  // The upstream, said once at startup and then only when it CHANGES. `up to
-  // date` every ten minutes for an hour is noise that trains people to stop
-  // reading the terminal — which is where the ingredients label lives. Kicked
-  // AFTER the last startup line and never awaited: nothing about it can delay
-  // the server coming up or hang a talk on a remote that is down.
-  if (upstream) {
-    const tick = () => refreshUpstream().then((st) => {
-      if (st.state !== lastReported) {
-        lastReported = st.state;
-        console.log(`  upstream: ${st.message}`);
-      }
-    }).catch(() => {});
-    tick();
-    // unref'd so a Ctrl-C exits now rather than after an in-flight fetch.
-    // `--upstream-every 0` keeps the manual check and drops only the timer.
-    if (intervalMs > 0) setInterval(tick, intervalMs).unref();
-  }
-
-  // Did somebody review this deck? Asked ONCE, after the last startup line,
-  // detached and never awaited — the update-check shape: nothing about it can
-  // delay the server coming up or hang authoring on a remote that is down. It
-  // is a fetch the author did not type, which is why it is the sanctioned
-  // exception cli/git.mjs names, why it is never on a timer, and why it is
-  // nowhere near the SIGINT path (finalCommit above says what lives there and
-  // why nothing else may).
-  if (!onListen && !noTrust) {
-    const skipped = reviewCheckSuppressed({ args });
-    if (skipped) {
-      startup('reviews', `not checked — ${skipped}`, `  reviews: not checked — ${skipped}`);
-    } else {
-      gitQueue.run(() => reviewsWaiting(deckPath))
-        .then((r) => {
-          const line = reviewLine(r, { deck: relative(process.cwd(), deckPath) || basename(deckPath) });
-          if (line) startup('reviews', line.replace(/^reviews:\s*/, ''), `  ${line}`);
-        })
-        .catch(() => {});
-    }
-    // Are the marketplaces behind their sources? Only when the author turned
-    // the auto-check on (SPEC MARKETPLACES_SCREEN), at most once in its
-    // window, and the same detached shape: the deck is told when the answer
-    // lands and offers it; a source that does not answer is said on the
-    // screen, never here.
-    autoCheckInBackground({ broadcast }).then((rec) => {
-      const behind = rec?.marketplaces.filter((r) => r.state === 'behind') ?? [];
-      if (behind.length) startup('marketplaces', `${behind.map((r) => r.name).join(', ')} out of date`, `  marketplaces: ${behind.map((r) => r.name).join(', ')} out of date — / → Marketplaces… updates ${behind.length === 1 ? 'it' : 'them'}`);
-    });
-  }
+  printBanner(srv);
+  watchUpstream(srv);
+  checkAfterStartup(srv);
   return { port: actual, deckUrl, host, server };
 }
 

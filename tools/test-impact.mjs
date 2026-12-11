@@ -129,7 +129,7 @@ const RULES = [
   [/^shared\/invisible-in-print\.mjs$/, ['print-visibility-render', 'pdf-render'], 'the sentence pdf, check and the Check deck panel say about a slide that prints with a hole'],
   [/^cli\/pptx-export\.mjs$/, ['pptx-render', 'lines-render'], 'PowerPoint export, and the printed page it asks for (capture=print)'],
   [/^tools\/pptx-write\.mjs$/, ['pptx-render'], 'the file the PowerPoint export writes'],
-  [/^cli\/(edit|shot)\.mjs$/, ['shot-render'], 'the deck server, and the screenshot containment it asserts'],
+  [/^cli\/(edit|shot|edit-(agents|banner|bridges|cadence|catalogs|lock|recordings|reload|remote|review))\.mjs$/, ['shot-render'], 'the deck server and editMain\'s sections (#1152), and the screenshot containment it asserts'],
   [/^cli\/(comments|review-anchor|review-store|review-remote|review-submit)\.mjs$/, ['review-render'],
     'the CLI half of review — the harness cross-checks the browser against it'],
   [/^cli\/(units|marketplace|loader|pin)\.mjs$/, ['pin-render', 'extension-check-render'],

@@ -20,7 +20,7 @@ Baseline, counted from the code on 2026-10-12 (0.9.0), before that pass:
 | Onboarding moments for a newcomer | 15 | 2 |
 | Ways to get narration into a deck | 6 | 1 command, 1 panel |
 | Questions a first run can ask (init plus the open it spawns) | up to 11 | 1 (trust) |
-| Edit-server routes (`cli/edit.mjs`) | 81 | same, split by subsystem |
+| Edit-server routes (`cli/edit.mjs`) | 81 | ~~same, split by subsystem~~ met (#1152): `editMain` is the route table and the gates; its sections are `cli/edit-cadence.mjs`, `edit-agents.mjs`, `edit-reload.mjs`, `edit-remote.mjs`, `edit-catalogs.mjs`, `edit-bridges.mjs`, `edit-lock.mjs`, `edit-review.mjs`, `edit-recordings.mjs` and `edit-banner.mjs`, beside `edit-slides.mjs`, `edit-look.mjs`, `edit-handover.mjs`, `edit-git.mjs`, `edit-open.mjs` and `edit-translate.mjs` |
 
 ## Reviewed and kept as they are
 
