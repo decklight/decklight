@@ -32,10 +32,17 @@ export function stylesheetLinks(html) {
     const rel = (attr(t, 'rel')?.value ?? '').toLowerCase().split(/[\t\n\f\r ]+/);
     const href = attr(t, 'href')?.value;
     if (!rel.includes('stylesheet') || rel.includes('alternate') || !href) continue;
-    out.push({ start: t.start, end: t.end, tag: html.slice(t.start, t.end), href });
+    out.push({ start: t.start, end: t.end, tag: html.slice(t.start, t.end), href, media: attr(t, 'media')?.value ?? null });
   }
   return out;
 }
+
+/**
+ * The `<style>` a stylesheet link becomes. Its `media` travels with it: a
+ * `media="print"` sheet inlined bare would apply on screen.
+ */
+export const inlineStyle = (css, media = null) =>
+  `<style${media == null ? '' : ` media="${media.replace(/"/g, '&quot;')}"`}>\n${css}\n</style>`;
 
 /** The deck's theme link: the first stylesheet link whose href ends in `themes/<name>.css`. */
 export function themeLink(html) {

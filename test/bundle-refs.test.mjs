@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers.mjs';
 import {
-  formatSrcset, inlinePictureRefs, isLocalRef, parseSrcset, relativeRefs, stylesheetLinks, themeLink,
+  formatSrcset, inlinePictureRefs, inlineStyle, isLocalRef, parseSrcset, relativeRefs, stylesheetLinks, themeLink,
 } from '../cli/bundle-refs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -133,4 +133,32 @@ test('bundle carries a srcset and an SVG <image>, and names what it leaves outsi
   assert.match(html, /<image href="data:image\/png;base64,/);
   assert.match(r.stdout, /1 relative reference\(s\) stay outside the bundle[^\n]*\n\s+appendix\.pdf/);
   assert.equal(r.stdout.match(/clip\.mp4/g)?.length, 1, 'the background video is named once, by its own notice');
+});
+
+// ── a stylesheet's media ────────────────────────────────────────────────────
+
+test('an inlined stylesheet keeps its media, and one without media gets none', () => {
+  assert.equal(inlineStyle('a{}', 'print'), '<style media="print">\na{}\n</style>');
+  assert.equal(inlineStyle('a{}'), '<style>\na{}\n</style>');
+  assert.equal(inlineStyle('a{}', 'screen and (min-width: 1px), "x"'), '<style media="screen and (min-width: 1px), &quot;x&quot;">\na{}\n</style>');
+  assert.deepEqual(stylesheetLinks('<link media=print href="p.css" rel="stylesheet"><link rel="stylesheet" href="s.css">')
+    .map((l) => l.media), ['print', null]);
+});
+
+test('bundle keeps a print stylesheet print-only', (t) => {
+  const dir = tmp('bundle-refs', t);
+  writeFileSync(path.join(dir, 'print.css'), '.print-rule { color: black }\n');
+  writeFileSync(path.join(dir, 'screen.css'), '.screen-rule { color: red }\n');
+  const file = path.join(dir, 'talk.html');
+  writeFileSync(file, '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title>'
+    + '<link href="dist/decklight.css" rel="stylesheet"><link href="themes/eclipse.css" rel="stylesheet">'
+    + '<link rel="stylesheet" href="print.css" media="print"><link rel="stylesheet" href="screen.css"></head><body>'
+    + '<div class="decklight"><section><h1>One</h1></section></div>'
+    + '<script src="dist/decklight.js"></script><script>Decklight.init({});</script></body></html>');
+  const out = path.join(dir, 'out.html');
+  const r = spawnSync(process.execPath, [CLI, 'bundle', file, '-o', out], { encoding: 'utf8', cwd: dir });
+  assert.equal(r.status, 0, r.stderr);
+  const html = readFileSync(out, 'utf8');
+  assert.match(html, /<style media="print">\n\.print-rule/);
+  assert.match(html, /<style>\n\.screen-rule/);
 });

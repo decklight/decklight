@@ -60,7 +60,7 @@ import { readManifest } from '../tools/deck-family.mjs';
 import { isMain } from '../tools/args.mjs';
 import { AUDIO_CHOICES, CODECS, estimateAudio, inlineAudio, narrationAudio, sizeLabel } from './bundle-audio.mjs';
 import { deckSections, injectBeforeBodyEnd } from '../tools/deck-html.mjs';
-import { inlinePictureRefs, relativeRefs, spliceAll, stylesheetLinks, themeLink } from './bundle-refs.mjs';
+import { inlinePictureRefs, inlineStyle, relativeRefs, spliceAll, stylesheetLinks, themeLink } from './bundle-refs.mjs';
 import { containerBounds, deckModules, pickModule, renumber, sliceManifest, sliceModule, slug } from './bundle-module.mjs';
 
 const fail = makeFail('bundle');
@@ -739,10 +739,10 @@ if (openOn) {
 
 // ------------------------------------------------- structure stylesheet(s)
 
-html = spliceAll(html, stylesheetLinks(html).flatMap(({ start, end, href }) => {
+html = spliceAll(html, stylesheetLinks(html).flatMap(({ start, end, href, media }) => {
   if (/^(https?:)?\/\//.test(href)) { notices.push(`external stylesheet kept as link: ${href}`); return []; }
   if (/themes\/[\w-]+\.css/.test(href)) return []; // already handled
-  return [{ start, end, text: `<style>\n${read(href, 'the stylesheet')}\n</style>` }];
+  return [{ start, end, text: inlineStyle(read(href, 'the stylesheet'), media) }];
 }));
 
 // -------------------------------------------------------------------- images
