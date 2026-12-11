@@ -1291,7 +1291,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     return live;
   }
 
-  // the element menu's Wire ▸ on a wire (editmode.js): its route, its arrows, Reverse
+  // the element menu's Wire ▸ on a wire (editmode-element.js): its route, its arrows, Reverse
   /** The wire a target is, when the menu offers its rows: a connector, or a line drawn by hand. */
   function wireOf(target) {
     const n = target?.node;

@@ -38,3 +38,5 @@ export function undoSaid(dir, meta) {
   if (!meta?.what) return `${verb} the last edit`;
   return `${verb}: ${meta.what}${Number.isInteger(meta.slide) ? ` on slide ${meta.slide}` : ''}`;
 }
+/** The chord that sends or saves from a panel's box, as this platform writes it (the panels' foot). */
+export const SAVE_CHORD_HINT = IS_MAC ? '⌘⏎' : 'Ctrl+Enter';
