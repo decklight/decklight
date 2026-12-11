@@ -52,8 +52,9 @@ const BARE = `<!doctype html>
 
 /**
  * A deck on disk and the bindings the handlers are given, wired as editMain
- * wires them: `writeDeck` is the one write of the file, `applyEdit` snapshots
- * onto the history and goes through it, and `quiet` and `broadcast` are
+ * wires them: `writeDeck` is the one write of the file, `applyEdit` and
+ * `writeRecorded` snapshot onto the history and go through it (the handlers
+ * are given those two, never the bare write), and `quiet` and `broadcast` are
  * recorded so a test can say which writes were in place.
  */
 function harness(t, html = DECK, extra = {}) {
@@ -71,11 +72,12 @@ function harness(t, html = DECK, extra = {}) {
     writeDeck(next);
     return true;
   };
+  const writeRecorded = (entry, said, after) => { history.record(entry, said, after); writeDeck(after); };
   const quiet = [];
   const sent = [];
   const routes = new Map();
   registerLookRoutes(routes, {
-    readDeck, applyEdit, writeDeck, history,
+    readDeck, applyEdit, writeRecorded, history,
     broadcast: (e, d) => sent.push([e, d]),
     quiet: (h) => quiet.push(h),
     deckPath: deck,

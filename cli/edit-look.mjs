@@ -40,9 +40,11 @@ import { setDeckTheme, setDeckBrandThemesOnly, setDeckConfig, setDeckTitle, deck
  *
  * `ctx` is the whole of what these handlers may touch: `readDeck()` for the
  * current file; `applyEdit()` for the routes that are one text transform;
- * `writeDeck()` and `history` for the marks, which compute the next file
- * themselves (a mark may fetch, validate and record an install first) and so
- * record the undo entry and write it in two steps of their own; `broadcast`
+ * `writeRecorded(before, said, next)` for the marks, which compute the next
+ * file themselves (a mark may fetch, validate and record an install first):
+ * the undo entry and the write, as one step that is editMain's, so a mark
+ * cannot write the deck and leave Z nothing to take back; `history` for the
+ * counts an answer carries; `broadcast`
  * for the in-place theme and brand-theme picks; and `quiet(html)`, which
  * tells the deck watcher that the next write of exactly these bytes updates
  * the page itself and must not reload it. `quiet` is a setter, not the
@@ -53,7 +55,7 @@ import { setDeckTheme, setDeckBrandThemesOnly, setDeckConfig, setDeckTitle, deck
  * one is given), kept apart because a test of the add door replaces only that.
  */
 export function registerLookRoutes(routes, {
-  readDeck, applyEdit, writeDeck, history, broadcast = () => {}, quiet = () => {},
+  readDeck, applyEdit, writeRecorded, history, broadcast = () => {}, quiet = () => {},
   deckPath = null, marketplace = runMarketplace, themeFetch = null,
   addMarketplace = (spec, ref = null) => marketplace(['add', spec, ...(ref ? ['--branch', ref] : [])]),
 }) {
@@ -303,9 +305,8 @@ export function registerLookRoutes(routes, {
     }
     const changed = html !== before;
     if (changed) {
-      history.record(before);   // Z takes it back like any other edit
       if (req.quiet === true) quiet(html);
-      writeDeck(html);
+      writeRecorded(before, undefined, html);   // Z takes it back like any other edit
       console.log(`  design system: ${on ? 'referenced' : 'dropped'} ${deckRef}`);
     }
     const pulled = plan && req.recommended !== false ? plan.items.map(({ kind, rec, ref: r2, status, why, cmd, family }) => ({ kind, rec, ref: r2, status, why, cmd, family })) : [];
@@ -343,8 +344,7 @@ export function registerLookRoutes(routes, {
     // takes the catalog's version now, as `design-system apply` does (#653)
     for (const inst of deps.plannedInstalls(plan)) recordInstall(inst);
     if (html !== before) {
-      history.record(before);
-      writeDeck(html);
+      writeRecorded(before, undefined, html);
       console.log(`  design system: applied ${look.title}'s look — ${look.phrase || 'already worn'}`);
     }
     return json(200, { ok: true, ref: hit.ref, changed: html !== before, look, ...history.counts() });
@@ -410,9 +410,8 @@ export function registerLookRoutes(routes, {
       throw e;
     }
     if (out.changed) {
-      history.record(before);
       if (req.quiet === true) quiet(out.html);
-      writeDeck(out.html);
+      writeRecorded(before, undefined, out.html);
       console.log(`  font: ${on ? 'referenced' : 'dropped'} ${deckRef}${on && req.use === true ? ' (the deck\'s default)' : ''}`);
     }
     return json(200, { ok: true, ref: deckRef, used: on, changed: out.changed, ...history.counts() });
