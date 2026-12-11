@@ -41,7 +41,7 @@ export default [
   // Existing bindings whose removal merits a separate review.
   {
     files: [
-      'cli/edit.mjs', 'src/core/editmode.js', 'src/core/engine.js',
+      'cli/edit.mjs', 'cli/edit-catalogs.mjs', 'src/core/editmode.js', 'src/core/engine.js',
       'src/core/narration.js', 'src/core/review.js', 'src/core/shapes.js',
       'shared/brand-palette.mjs',
     ],
