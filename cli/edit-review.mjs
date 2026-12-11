@@ -70,9 +70,6 @@ export function createReviewOwner(srv) {
     return json(200, { ok: true, ...srv.incomingCache.r });
   }
 
-  // Point the deck at a track the recorder just wrote. The one manual step
-  // in a flow that is otherwise a key and an arrow — and this server
-  // already owns the file, so it can take that step too.
   async function reviewAtRoute({ url, json }) {
     // The orphan's context: what the slide SAID when the comment was
     // written — `comments --at`, served, so the overlay can put the dead

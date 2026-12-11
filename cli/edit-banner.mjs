@@ -165,8 +165,8 @@ export function checkAfterStartup(srv) {
   // delay the server coming up or hang authoring on a remote that is down. It
   // is a fetch the author did not type, which is why it is the sanctioned
   // exception cli/git.mjs names, why it is never on a timer, and why it is
-  // nowhere near the SIGINT path (finalCommit above says what lives there and
-  // why nothing else may).
+  // nowhere near the SIGINT path (`stopServer`, cli/edit-cadence.mjs, says what
+  // lives there and why nothing else may).
   if (!onListen && !noTrust) {
     const skipped = reviewCheckSuppressed({ args });
     if (skipped) {
