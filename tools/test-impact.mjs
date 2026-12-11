@@ -74,7 +74,7 @@ const BROWSER = ALL.filter((h) => !LINT.includes(h));
 const RULES = [
   // ── everything the built bundle rests on ────────────────────────────────
   // Each browser harness loads dist/decklight.js, so these reach all of them.
-  [/^src\/core\/engine\.js$/, BROWSER, 'the engine every harness boots'],
+  [/^src\/core\/(engine|palette-rows)\.js$/, BROWSER, 'the engine every harness boots, and the palette rows it offers'],
   [/^src\/core\/overlay\.js$/, BROWSER, 'the overlay contract every dialog registers through'],
   [/^src\/index\.js$/, BROWSER, 'the bundle entry'],
   [/^src\/decklight\.css$/, BROWSER, 'one stylesheet, every rendered deck'],

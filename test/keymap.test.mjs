@@ -26,6 +26,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = readFileSync(path.join(here, '../src/core/engine.js'), 'utf8');
+// the palette's rows are data in their own module
+const ROWS = readFileSync(path.join(here, '../src/core/palette-rows.js'), 'utf8');
 
 /** The `case 'x': case 'X':` labels of the deck's own key switch. */
 function boundKeys() {
@@ -46,9 +48,9 @@ function boundKeys() {
 
 /** Every `{ label, hint }` the command palette offers. */
 function paletteRows() {
-  const from = SRC.indexOf('function paletteCommands(');
+  const from = ROWS.indexOf('function paletteCommands(');
   assert.ok(from > 0, 'could not find paletteCommands');
-  const body = SRC.slice(from, SRC.indexOf('\n  }', from));
+  const body = ROWS.slice(from, ROWS.indexOf('\n}', from));
   const rows = [];
   for (const m of body.matchAll(/\{\s*label:\s*(`[^`]*`|'[^']*')([^}]*?)\}/gs)) {
     // a hint may be a literal or a platform chord added to one ('K · ' + COMMIT_CHORD)
