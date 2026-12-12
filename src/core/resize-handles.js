@@ -33,7 +33,7 @@ const NAMES = { nw: 'top left', ne: 'top right', sw: 'bottom left', se: 'bottom 
 export const CORNERS = ['nw', 'ne', 'sw', 'se'];
 export const SIDES = ['w', 'e'];
 
-/** Does the slide's content run past it? The overflow guardrail's own test, on the section (engine.js checkOverflow). */
+/** Does the slide's content run past it? The overflow guardrail's own test, on the section (slide-layout.js checkOverflow). */
 export const overflows = (sec) => !!sec && sec.scrollHeight > sec.clientHeight + 2;
 
 /**

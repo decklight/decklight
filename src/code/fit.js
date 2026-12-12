@@ -16,7 +16,7 @@
 // is geometry: every in-flow box, from the host up to the section, inside its
 // parent's content box, and no block scrolling inside itself.
 //
-// It runs from checkOverflow (engine.js), so it is redone whenever the
+// It runs from checkOverflow (slide-layout.js), so it is redone whenever the
 // guardrail's watch hears the slide change shape (a theme, a webfont, a
 // resize, an edit) and for every slide in print, which is what `decklight pdf`
 // and `video` read. The slide is measured as it stands: pending builds keep

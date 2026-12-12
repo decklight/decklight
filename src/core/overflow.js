@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The overflow guardrail's WATCH — the machinery that decides *when* a slide
-// gets measured. What "overflowing" means is `checkOverflow` in engine.js and
+// gets measured. What "overflowing" means is `checkOverflow` in slide-layout.js and
 // stays there; this file is only the ears.
 //
 // Extracted from init()'s closure so it can be tested at all: every observer
@@ -199,7 +199,7 @@ export function createOverflowWatch({
 }
 
 // ── what "clipped" is, measured ─────────────────────────────────────────────
-// The guardrail's own test (checkOverflow in engine.js), the inspector's "clips
+// The guardrail's own test (checkOverflow in slide-layout.js), the inspector's "clips
 // by" and write mode's badge on the slide number all ask the same question, so
 // they share one answer: the box that overflows its own height the most.
 //

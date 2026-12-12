@@ -165,7 +165,7 @@ const openTagOf = (el) => {
  * A slide's header and content blocks the way a split layout counts them:
  * `title` and `subtitle` (raw child indices, or null), and `blocks`, the
  * indices past them, never an aside, a script, a style or the slide's
- * background (the engine's `splitContent`, read from the file).
+ * background (slide-layout.js `splitContent`, read from the file).
  */
 function slideBlocks(seg) {
   const subtitleOff = readAttrs(splitOpenTag(seg).attrs)['data-subtitle'] === 'none';

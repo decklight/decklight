@@ -2565,7 +2565,7 @@ decklight/
                  prompt), help-card.js (?: every key, and where each one answers), log-panel.js (the
                  message log and the debug feed), blackout.js (B: the screen goes dark), onboarding.js (the first-open card
                  and the editing tour) + the decidable pieces engine.js's init() no longer holds, each unit-tested without a
-                 browser: overflow.js (the guardrail's watch), playlist.js (module navigation), finder.js (the
+                 browser: overflow.js (the guardrail's watch), slide-layout.js (the pinned title, the split and the guardrail's measure, per slide), playlist.js (module navigation), finder.js (the
                  finder's index + ranking; slide-finder.js is its panel), layout.js (the L ring + its write-through), palette.js (what a typed
                  string means), palette-rows.js (the palette's commands, as data), palette-panel.js
                  (the palette itself), settings-panel.js (the Settings card), debuglog.js (the D ring buffer), overlay.js (backdrop, list selection, the

@@ -136,7 +136,7 @@ function shrinkWhole(conv, section) {
 /**
  * Size every conversation on `section`: held to the slide and scrolled to its
  * newest turn live, whole and shrunk to fit in print. Run with the overflow
- * guardrail (engine.js checkOverflow), so it follows every change of the
+ * guardrail (slide-layout.js checkOverflow), so it follows every change of the
  * slide's shape. A slide that is not laid out is left alone.
  */
 export function fitConversations(section) {
