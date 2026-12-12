@@ -41,6 +41,7 @@ import { TONES, cutNote } from '../../shared/tone-cue.mjs';
 import { clickMismatch, clickCounts, clickCountsShort, clickCause } from '../../shared/click-match.mjs';
 import { deckFetch } from './session.js';
 import { TOAST, TIMER } from './durations.js';
+import { createCaptions } from './narration-captions.js';
 
 /**
  * Should the "this deck has a voice-over" pill show on this load?
@@ -2168,88 +2169,13 @@ export function createNarration({
     else if (drivesBuilds) playRecorded();
   });
 
-  // ── closed captions (C) — SPEC PRESENTING ────────────────────────────────────────
-  // YouTube-style captions: the CURRENT notes segment (the same text the
-  // live voice speaks) in a bar at the bottom, synced to slide/step. Works
-  // with narration on or off — it's the deck's transcript, and "on" means
-  // shown: whenever no voice is speaking the bar carries the step's own text
-  // (stopNarration hands it back). Persists per deck.
-  const captionsKey = 'decklight-captions:' + location.pathname;
-  // A slide-finder or theme-picker preview is a thumbnail of wherever the
-  // cursor happens to be, not the deck being presented — so it shows no
-  // caption bar, the way the voice-over hint already keeps out of it
-  // (`hintApplies`), even though it reads the same per-deck setting as the
-  // deck behind it (#490). The setting itself is the parent's: a preview
-  // neither reads it as on nor writes it.
-  //
-  // Except where the parent says so. The history's preview is not a thumbnail
-  // but a version you are reading, and its notes are part of what changed: a
-  // parent that shows captions passes `&captions` (and a `captions` message
-  // when C flips them), and the bar carries THAT version's words.
-  const embeddedPreview = !!params?.has('embedded');
-  let captionsOn = false;
-  captionsOn = embeddedPreview ? !!params.has('captions') : readPref(captionsKey) === '1';
-  let captionEl = null;
-  function setCaption(text) {
-    if (!captionEl) return;
-    captionEl.textContent = text;
-    captionEl.classList.toggle('show', !!text);
-  }
-  function updateCaption() {
-    if (!captionEl) return;
-    // while the live voice speaks, the sentence chain owns the caption —
-    // never flash the whole segment; the next spoken sentence fills it
-    if (narrating && narrSet?.live) { setCaption(''); return; }
-    // stepSentences, not the raw segment: on the last step this is every
-    // segment the slide has no build for, and a caption that showed only the
-    // first would go quiet exactly where the voice does not (#350).
-    setCaption(captionText(notesDisplaySegs(instance.state.slide), instance.state.step,
-      buildSteps(instance.state.slide)));
-  }
-  function showCaptions() {
-    captionEl = document.createElement('div');
-    captionEl.className = 'decklight-captions';
-    captionEl.setAttribute('aria-live', 'polite');
-    paintCaptionSize();
-    root.appendChild(captionEl);
-    updateCaption();
-  }
-  // How big the captions are, per deck (PRESENTING_VOICE): four named steps,
-  // so the panel can say which one it is rather than a number nobody chose.
-  const CAPTION_SIZES = [['small', 0.8], ['medium', 1], ['large', 1.3], ['extra large', 1.65]];
-  const captionSizeKey = 'decklight-caption-size:' + location.pathname;
-  const savedSize = CAPTION_SIZES.findIndex(([name]) => name === readPref(captionSizeKey));
-  let captionSize = savedSize >= 0 ? savedSize : 1;
-  function paintCaptionSize() { captionEl?.style.setProperty('--cap-size', String(CAPTION_SIZES[captionSize][1])); }
-  function changeCaptionSize(delta) {
-    const next = Math.min(CAPTION_SIZES.length - 1, Math.max(0, captionSize + delta));
-    if (next === captionSize) return;
-    captionSize = next;
-    writePref(captionSizeKey, CAPTION_SIZES[captionSize][0]);
-    paintCaptionSize();
-    debugLog('narr', `caption size ${CAPTION_SIZES[captionSize][0]}`);
-  }
-  function toggleCaptions() {
-    if (embeddedPreview) return; // a preview has no captions to toggle, and no say over the deck's
-    captionsOn = !captionsOn;
-    writePref(captionsKey, captionsOn ? '1' : '0');
-    if (captionsOn) { showCaptions(); dismissHint(); }  // same corner — one of them goes
-    else { captionEl?.remove(); captionEl = null; }
-    toast(`captions ${captionsOn ? 'on' : 'off'}`, undefined, { aside: true });
-    debugLog('narr', `captions ${captionsOn ? 'on' : 'off'}`);
-  }
-  instance.on('slide', updateCaption);
-  instance.on('build', updateCaption);
-  if (captionsOn && !printMode) showCaptions();
-  if (embeddedPreview && typeof window !== 'undefined') {
-    window.addEventListener('message', (e) => {
-      const m = e.data && e.data.__decklightPreview;
-      if (!m || e.source !== window.parent || typeof m.captions !== 'boolean' || m.captions === captionsOn) return;
-      captionsOn = m.captions;
-      if (captionsOn) showCaptions();
-      else { captionEl?.remove(); captionEl = null; }
-    });
-  }
+  // ── closed captions (C) (narration-captions.js) ─────────────────────────────
+  const captions = createCaptions({
+    root, instance, params, printMode, toast, debugLog,
+    speaking: () => narrating && !!narrSet?.live,
+    notesDisplaySegs, buildSteps, dismissHint,
+  });
+  const { setCaption, updateCaption, toggleCaptions, changeCaptionSize, CAPTION_SIZES } = captions;
 
   // ── the voice-over hint — SPEC PRESENTING ────────────────────────────────────────
   // A deck with a recorded track tells you so, once. Until now the only
@@ -2319,7 +2245,7 @@ export function createNarration({
     capture: !!params?.has('capture'),
     openedMidTalk,
     voiceover: !!params?.has('voiceover'),
-    captionsOn,
+    captionsOn: captions.isOn(),
   })) {
     // the deck may have started speaking on its own in the meantime
     setTimeout(() => { if (!narrating) showHint(); }, HINT_AFTER);
@@ -3989,9 +3915,9 @@ export function createNarration({
         record.setAttribute('aria-expanded', String(recordMenu));
         player.append(record, Object.assign(document.createElement('span'), { className: 'nw-gap' }));
         player.append(workspaceSelect('Captions', [['off', 'Captions off'], ...CAPTION_SIZES.map(([name], i) => [String(i), 'Captions ' + name])],
-          captionsOn ? String(captionSize) : 'off', (v) => {
-            if (captionsOn !== (v !== 'off')) toggleCaptions();
-            if (v !== 'off') changeCaptionSize(Number(v) - captionSize);
+          captions.isOn() ? String(captions.sizeIndex()) : 'off', (v) => {
+            if (captions.isOn() !== (v !== 'off')) toggleCaptions();
+            if (v !== 'off') changeCaptionSize(Number(v) - captions.sizeIndex());
             renderNarr(narrView);
           }));
         player.append(workspaceSelect('Speed', [...new Set([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, narrRate])].sort((a,b) => a-b).map((v) => [String(v), v + '×']),
@@ -4161,10 +4087,10 @@ export function createNarration({
         group: OPTIONS,
         text: 'Captions',
         flavor: 'the words on screen as they are spoken · C',
-        switch: captionsOn,
+        switch: captions.isOn(),
         commit: () => { toggleCaptions(); renderNarr('tracks'); },
       });
-      if (captionsOn) {
+      if (captions.isOn()) {
         // only while there are captions to size: a control for something
         // switched off is a question with no answer on screen
         const size = (d) => { changeCaptionSize(d); renderNarr('tracks'); };
@@ -4173,8 +4099,8 @@ export function createNarration({
           text: 'Caption size',
           flavor: '← smaller · → larger',
           sub: true,
-          stepper: { value: CAPTION_SIZES[captionSize][0], less: () => size(-1), more: () => size(1) },
-          commit: () => size(captionSize === CAPTION_SIZES.length - 1 ? -captionSize : 1),
+          stepper: { value: CAPTION_SIZES[captions.sizeIndex()][0], less: () => size(-1), more: () => size(1) },
+          commit: () => size(captions.sizeIndex() === CAPTION_SIZES.length - 1 ? -captions.sizeIndex() : 1),
         });
       }
       const speed = (d) => { changeNarrRate(d); renderNarr('tracks'); };
@@ -8244,7 +8170,7 @@ export function createNarration({
       narrating,
       paused: narrPaused,
       rate: narrRate,
-      captionsOn,
+      captionsOn: captions.isOn(),
       track: narrSet,
       filmedSlides: showMyFace ? knownOf(narrSet)?.faces ?? [] : [],
       live: !!narrSet?.live,
