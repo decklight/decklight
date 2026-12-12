@@ -53,6 +53,7 @@ import { createZoom } from './zoom.js';
 import { createLayoutVariants } from './layout-variants.js';
 import { createKeys } from './keys.js';
 import { createDisplay } from './display.js';
+import { mountBrandLogo } from './brand-logo.js';
 import { slideTitle, slideBody } from './finder.js';
 import { createReview } from './review.js';
 import { createDebugLog, stashDebug, unstashDebug } from './debuglog.js';
@@ -552,35 +553,6 @@ export function init(userConfig = {}) {
   // restore BEFORE the first sync so pinned titles measure the real font
   try { fonts.restore(); } catch { /* ignore */ }
 
-  // ----- brand logo (SPEC PRESENTING) ------------------------------------------------
-  // config.logo = { onLight, onDark, src?, height?, position? }: a mark shown
-  // as chrome on every slide. onLight/onDark are the variants for light/dark
-  // canvases — the engine reads the applied theme's real background luminance
-  // and sets data-canvas on the root, so the right variant follows every
-  // theme switch, generated themes included. Refs: '#id' clones an inline
-  // element (bundle- and file://-safe), '<svg…' is raw markup, anything else
-  // is an <img> URL.
-  function logoNode(ref) {
-    if (!ref) return null;
-    if (ref.startsWith('#')) {
-      const src = document.querySelector(ref);
-      if (!src) return null;
-      const clone = src.cloneNode(true);
-      clone.removeAttribute('id');
-      clone.style.removeProperty('display');
-      return clone;
-    }
-    if (ref.trim().startsWith('<')) {
-      const tpl = document.createElement('div');
-      tpl.innerHTML = ref;
-      return tpl.firstElementChild;
-    }
-    const img = document.createElement('img');
-    img.src = ref;
-    img.alt = '';
-    return img;
-  }
-  let logoEl = null; // built after stage setup — root children move into the stage
   // the applied theme decides the canvas polarity the logo variants key off
   themes.updateCanvas();
 
@@ -603,40 +575,8 @@ export function init(userConfig = {}) {
   const display = createDisplay({ root, stage, config, printMode, deck: () => instance, runtime, toast, zoom: () => zoom });
   const { rescale, setDisplay, deckRatio } = display;
 
-  // brand logo: chrome on the root (unscaled), so it must attach AFTER the
-  // stage swallowed the deck's original children
-  if (config.logo && (config.logo.src || config.logo.onLight || config.logo.onDark)) {
-    logoEl = document.createElement('div');
-    logoEl.className = 'decklight-logo';
-    logoEl.setAttribute('data-pos', config.logo.position || 'bottom-left');
-    if (config.logo.height) logoEl.style.setProperty('--logo-h', config.logo.height + 'px');
-    for (const [key, cls] of [['src', 'on-any'], ['onLight', 'on-light'], ['onDark', 'on-dark']]) {
-      const node = logoNode(config.logo[key]);
-      if (!node) continue;
-      const wrap = document.createElement('span');
-      wrap.className = cls;
-      wrap.appendChild(node);
-      logoEl.appendChild(wrap);
-    }
-    root.appendChild(logoEl);
-  }
-
-  // hero logo: data-logo on a section prepends a larger in-flow copy of the
-  // mark above the slide's content (module openers, cover slides). Optional
-  // value = height in design px (default 96). Same on-light/on-dark variants,
-  // toggled by the root's data-canvas like the corner chrome.
-  function setupHeroLogos(sections) {
-    if (!logoEl) return;
-    sections.forEach((sec) => {
-      if (!sec.hasAttribute('data-logo') || sec.querySelector(':scope > .decklight-hero-logo')) return;
-      const hero = document.createElement('div');
-      hero.className = 'decklight-hero-logo';
-      const h = parseFloat(sec.getAttribute('data-logo'));
-      if (h) hero.style.setProperty('--hero-logo-h', h + 'px');
-      hero.innerHTML = logoEl.innerHTML;
-      sec.prepend(hero);
-    });
-  }
+  // ----- the brand logo (brand-logo.js): after the stage took the deck's children
+  const { el: logoEl, setupHeroLogos } = mountBrandLogo(root, config.logo);
 
   // ----- content pipeline --------------------------------------------------
   reportMarkdownSlides(stage);
