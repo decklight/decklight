@@ -2559,7 +2559,8 @@ decklight/
                  character, the recorders), editmode.js (the probe, the event stream, undo/redo, and the
                  assembly of the editor's modules, each a factory handed the one context editmode-context.js types:
                  editmode-commit.js, -lock.js, -reload.js, -fixes.js, -agent.js, -notes.js, -element.js, -slideops.js,
-                 -content.js, -history.js, -wizard.js, -handover.js, -rewrite.js, -publish.js), hud.js (clock, progress, ink, transcript), onboarding.js (the first-open card
+                 -content.js, -history.js, -wizard.js, -handover.js, -rewrite.js, -publish.js), hud.js (clock, progress, ink, transcript),
+                 messages.js (the toasts and the log they are kept in), onboarding.js (the first-open card
                  and the editing tour) + the decidable pieces engine.js's init() no longer holds, each unit-tested without a
                  browser: overflow.js (the guardrail's watch), playlist.js (module navigation), finder.js (the
                  finder's index + ranking), layout.js (the L ring + its write-through), palette.js (what a typed

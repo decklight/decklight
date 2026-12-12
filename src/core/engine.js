@@ -40,6 +40,7 @@ import { hasWrittenText, playWriting } from './letter-writing.js';
 import { createPlaylist } from './playlist.js';
 import { createRangePicker, rangeLabel } from './ranges.js';
 import { createChoiceCard } from './choice.js';
+import { createMessages } from './messages.js';
 import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, videoFileName } from '../../shared/video-options.mjs';
 import { buildIndex, rankMatches, slideTitle, slideBody } from './finder.js';
 import { createReview } from './review.js';
@@ -530,112 +531,10 @@ export function init(userConfig = {}) {
   const gotoModule = (delta) => moduleNav.gotoModule(delta);
   const navigateToModule = (i) => moduleNav.navigateToModule(i);
 
-  // Messages (SPEC PRESENTING): the deck talks back in the top-left corner — big enough
-  // to read from the back of a room, gone a few seconds later. Every one is also
-  // KEPT: a message that explains why the voice stopped is worthless if it faded
-  // while you were looking at the slide. `I` shows the log (see toggleMessages).
-  const MSG_KEEP = 200;   // ring buffer
-  const MSG_STACK = 4;    // visible at once — beyond that the oldest goes early
-  const msgLog = [];
-  let msgEl = null;
-  let msgListEl = null;
-  function messages() { return msgLog; }
-  // A message the log remembers but never shows. For chrome that IS its own
-  // visible surface — the narration hint pill — where a toast on top of it
-  // would say the same thing twice, in two places, at once.
-  function logOnly(msg) {
-    msgLog.push({ at: new Date(), text: String(msg) });
-    if (msgLog.length > MSG_KEEP) msgLog.shift();
-    if (msgListEl) renderMsgList();   // the log is open — keep it live
-  }
-  // Beyond MSG_STACK the oldest goes early — never a toast that asks, which
-  // stays until it is answered.
-  function trimStack() {
-    const passing = [...msgEl.children].filter((c) => !c.classList.contains('decklight-toast-ask'));
-    while (passing.length && msgEl.children.length > MSG_STACK) passing.shift().remove();
-  }
-  // Two kinds a message can be besides an ordinary one (PRESENTING_CHROME):
-  // an ASIDE, for the presenter only (clock on, a font's name, the voice's
-  // speed), drawn small and out of the way rather than large over a talk; and
-  // an ERROR, which used to look exactly like a success: its own colour, and
-  // up long enough to read. An error says so itself, by its first words;
-  // `{ error: true }` says it for one that does not.
-  const ERROR_WORDS = /^(⚠|cannot|can['’]t)|\b(could not|couldn['’]t|failed|not saved)\b/i;
-  function toast(msg, ms = 3200, { aside = false, error = ERROR_WORDS.test(String(msg)) } = {}) {
-    logOnly(msg);
-    if (printMode || captureMode) return;
-    if (!msgEl) {
-      msgEl = document.createElement('div');
-      msgEl.className = 'decklight-messages';
-      msgEl.setAttribute('role', 'status');
-      msgEl.setAttribute('aria-live', 'polite');
-      root.appendChild(msgEl);
-    }
-    const row = document.createElement('div');
-    row.className = 'decklight-toast' + (error ? ' decklight-toast-error' : aside ? ' decklight-toast-aside' : '');
-    if (error) { row.setAttribute('role', 'alert'); ms = Math.max(ms ?? 3200, 7000); }
-    row.textContent = msg;
-    msgEl.appendChild(row);
-    requestAnimationFrame(() => row.classList.add('show'));
-    trimStack();
-    const drop = () => {
-      row.classList.remove('show');
-      setTimeout(() => row.remove(), 260); // after the fade
-    };
-    setTimeout(drop, ms);
-  }
-
-  /**
-   * A toast that STAYS until it is answered: `actions` are `[label, run]`
-   * buttons, and a × dismisses it. For what the author is asked to act on
-   * (a deck behind its design system) rather than told in passing — gone
-   * in nine seconds, it was read, never acted on. `run` returning false
-   * keeps it up (the action failed and said why). `onDismiss` runs on the
-   * Dismiss button alone, for an offer that remembers being turned down.
-   * Returns `{ close }`.
-   */
-  function actionToast(msg, actions = [], { onDismiss = null } = {}) {
-    logOnly(msg);
-    if (printMode || captureMode) return { close() {} };
-    if (!msgEl) {
-      msgEl = document.createElement('div');
-      msgEl.className = 'decklight-messages';
-      root.appendChild(msgEl);
-    }
-    const row = document.createElement('div');
-    row.className = 'decklight-toast decklight-toast-ask';
-    row.setAttribute('role', 'alert');
-    const text = document.createElement('div');
-    text.className = 'toast-text';
-    text.textContent = msg;
-    const bar = document.createElement('div');
-    bar.className = 'toast-actions';
-    const close = () => {
-      row.classList.remove('show');
-      setTimeout(() => row.remove(), 260); // after the fade
-    };
-    for (const [label, run] of actions) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'toast-act';
-      b.textContent = label;
-      b.addEventListener('click', async () => {
-        b.disabled = true;
-        if ((await run()) === false) b.disabled = false; else close();
-      });
-      bar.appendChild(b);
-    }
-    const x = document.createElement('button');
-    x.type = 'button';
-    x.className = 'toast-act toast-dismiss';
-    x.textContent = 'Dismiss';
-    x.addEventListener('click', () => { close(); onDismiss?.(); });
-    bar.appendChild(x);
-    row.append(text, bar);
-    msgEl.appendChild(row);
-    requestAnimationFrame(() => row.classList.add('show'));
-    return { close };
-  }
+  // Messages (SPEC PRESENTING): toasts, and the log every one is kept in
+  // (messages.js). ` shows the log (see toggleMessages).
+  const { toast, actionToast, progressToast, logOnly, messages, showIn: showMessagesIn } =
+    createMessages({ root, quiet: printMode || captureMode });
 
   /**
    * A problem said as a POINTER to Check deck… (PRESENTING_EDITING): one
@@ -645,58 +544,6 @@ export function init(userConfig = {}) {
    */
   function problemToast(msg, select) {
     return actionToast(msg, [['Check deck…', () => { deckCheck.open(select); }]]);
-  }
-
-  /**
-   * A toast that STAYS, and rewrites itself — `{ update, done }`.
-   *
-   * For work long enough that a fixed sentence stops being true halfway
-   * through: an export rendering slide 7 of 12. One row, rewritten in place,
-   * because a toast per slide would push everything else off the screen and
-   * leave twelve near-identical lines in the message log, of which only the
-   * first and the last are worth remembering — so those two are the only ones
-   * logged.
-   */
-  function progressToast(msg, onStop = null) {
-    logOnly(msg);
-    if (printMode || captureMode) return { update() {}, done() {}, close() {} };
-    if (!msgEl) {
-      msgEl = document.createElement('div');
-      msgEl.className = 'decklight-messages';
-      root.appendChild(msgEl);
-    }
-    const row = document.createElement('div');
-    row.className = 'decklight-toast';
-    const message = document.createTextNode(msg);
-    row.append(message);
-    let stop;
-    if (onStop) {
-      row.classList.add('decklight-toast-ask');
-      stop = document.createElement('button');
-      stop.type = 'button';
-      stop.className = 'toast-act toast-dismiss';
-      stop.textContent = 'Stop';
-      stop.addEventListener('click', onStop);
-      row.append(' ', stop);
-    }
-    msgEl.appendChild(row);
-    requestAnimationFrame(() => row.classList.add('show'));
-    trimStack();
-    let over = false;
-    return {
-      update(text) { if (!over) message.nodeValue = text; },
-      close() { over = true; row.remove(); },
-      done(text, ms = 3600) {
-        over = true;
-        stop?.remove();
-        row.classList.remove('decklight-toast-ask');
-        if (text) { row.textContent = text; logOnly(text); }
-        setTimeout(() => {
-          row.classList.remove('show');
-          setTimeout(() => row.remove(), 260); // after the fade
-        }, ms);
-      },
-    };
   }
 
   // ----- onboarding (onboarding.js) -----------------------------------------
@@ -2552,14 +2399,15 @@ export function init(userConfig = {}) {
   // not tell which one explained "why the voice stopped". The element keeps
   // each view's old class (`decklight-msglog`, `decklight-debug`) and inner
   // markup, so the code that fills a view, and everything that reads one, is
-  // unchanged; `msgListEl` and `debugEl` point at the panel while it shows them.
+  // unchanged; `debugEl`, and messages.js, have the panel while it shows theirs.
   let logEl = null;
   let logView = null;   // 'messages' | 'events'
   function closeLog() {
     if (!logEl) return;
     if (logView === 'events') debug.onEntry(null);
     logEl.remove();
-    logEl = null; logView = null; debugEl = null; msgListEl = null;
+    if (logView === 'messages') showMessagesIn(null);
+    logEl = null; logView = null; debugEl = null;
   }
   function openLog(view) {
     if (logEl && logView === view) { closeLog(); return; }
@@ -2598,42 +2446,11 @@ export function init(userConfig = {}) {
         box.scrollTop = box.scrollHeight;
       });
     } else {
-      msgListEl = logEl;
-      logEl.insertAdjacentHTML('beforeend', '<div class="msg-log"></div>');
       root.appendChild(logEl);
-      renderMsgList();
+      showMessagesIn(logEl);
     }
   }
   function toggleDebug() { openLog('events'); }
-  // The message LOG (`). Messages fade after a few seconds — which is exactly
-  // when you were looking at the slide, not the corner — so every one is kept
-  // and can be read back. Reachable while presenting AND while editing notes:
-  // the reason the voice died is the one thing you always need to see.
-  function renderMsgList() {
-    const log = msgListEl?.querySelector('.msg-log');
-    if (!log) return;
-    log.innerHTML = '';
-    if (!msgLog.length) {
-      const empty = document.createElement('div');
-      empty.className = 'msg-empty';
-      empty.textContent = 'no messages yet';
-      log.appendChild(empty);
-      return;
-    }
-    msgLog.forEach(({ at, text }) => {
-      const row = document.createElement('div');
-      row.className = 'msg-row';
-      const t = document.createElement('span');
-      t.className = 'msg-time';
-      t.textContent = at.toLocaleTimeString([], { hour12: false });
-      const m = document.createElement('span');
-      m.className = 'msg-text';
-      m.textContent = text;
-      row.append(t, m);
-      log.appendChild(row);
-    });
-    log.scrollTop = log.scrollHeight;
-  }
   function toggleMessages() { openLog('messages'); }
 
   // feed the log: engine events + page errors (theme/font/narration log at
