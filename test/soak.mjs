@@ -52,6 +52,7 @@
 // so on its own banner. A green soak that quietly implied a platform had been
 // proven would be worse than not supporting it.
 
+import { keepTempRoot } from './temp-root.mjs';   // first: before anything asks for os.tmpdir()
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -2169,6 +2170,7 @@ try {
 
   if (KEEP) {
     console.log(`\n  kept: ${SPACE}\n  kept: ${MARKET}`);
+    keepTempRoot();
   } else {
     if (failed) console.log(`\n  (DECKLIGHT_SOAK_KEEP=1 keeps ${SPACE} for a post-mortem)`);
     rmSync(SPACE, { recursive: true, force: true });

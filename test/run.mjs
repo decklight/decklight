@@ -24,6 +24,7 @@
  * defined this suite: `test/*.test.mjs`, top level only.
  */
 
+import './temp-root.mjs';   // first: the run's scratch goes in one directory, removed at exit
 import { readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';

@@ -2660,6 +2660,8 @@ decklight/
                  narration/navigation/handover/sources/authoring/builds, record, review, character, pin,
                  overflow, split, strict, shot, plugin, extension-check, deckfile, pdf, pptx-render, import,
                  theme-config) + verify-shard.mjs (VERIFY_SHARD=i/n: the harnesses dealt out, for CI) +
+                 temp-root.mjs (each entry point's scratch — its children's and Chrome's too — in one temp
+                 directory, removed when the run exits) +
                  contrast.mjs and palette-rules.mjs (every shipped theme through shared/theme-check.mjs, and the house palette bar) + the two manual end-to-end scripts neither
                  blessed suite runs: soak.mjs (pack, install, walk the journey — the release gate) with its
                  soak-platform.mjs, and video-e2e.mjs (a real ffmpeg render)

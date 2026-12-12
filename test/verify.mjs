@@ -16,6 +16,7 @@
  * failed. Same coverage, same exit code, no silence.
  */
 
+import './temp-root.mjs';   // first: the run's scratch goes in one directory, removed at exit
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
