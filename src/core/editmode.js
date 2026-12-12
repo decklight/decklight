@@ -52,7 +52,7 @@ import { createWizard } from './editmode-wizard.js';
 
 /** Wire the dev-server features to a deck. */
 export function createEditMode({
-  root, config, params, printMode, toast, actionToast = null, progress, debugLog, debugReload = () => {}, overlays, instance,
+  root, config, params, printMode, toast, actionToast = null, progress, debugLog, debugReload = () => {}, overlays, instance, runtime,
   notesSegs, notesDraft = (sl) => notesSegs(sl).join('\n\n⟨CLICK⟩\n\n'), renderTheme = () => ({}), previewQuery = () => '?embedded',
   knownConcepts = () => [],
   captionsOn = () => false, toggleCaptions = null,
@@ -135,6 +135,7 @@ export function createEditMode({
     get inspectHook() { return elementMenu.inspectHook; }, set inspectHook(v) { elementMenu.inspectHook = v; },
     get inspectorOpen() { return contentEditor.inspectorOpen; }, set inspectorOpen(v) { contentEditor.inspectorOpen = v; },
     get instance() { return instance; },
+    get runtime() { return runtime; },
     get knownConcepts() { return knownConcepts; },
     get LIVE() { return slideOps.LIVE; },
     get loadReview() { return agentReview.loadReview; },
@@ -306,7 +307,7 @@ export function createEditMode({
           // The speaker view saves rehearsal timings through this (PRESENTING
           // REHEARSAL_TIMINGS); with no edit server it is undefined and the
           // timings stay in the browser instead.
-          instance.__saveTimings = async (timings) => {
+          runtime.saveTimings = async (timings) => {
             const res = await writeFetch(editBase + EDIT_ROUTES.postTimings.path, {
               method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ timings }),
             });
@@ -362,7 +363,7 @@ export function createEditMode({
           });
           // The phone remote is the server's in either mode (NO_TRUST#REMOTE):
           // with --remote, write mode gets the clicker and the QR too.
-          wireClicker(instance, base, es, j);
+          wireClicker(instance, runtime, base, es, j);
           // A notes save is not a reload: every open view of the deck gets
           // the slide's new notes and puts them in place (narration, the
           // speaker view, a notes card left open in another tab)

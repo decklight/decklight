@@ -81,7 +81,7 @@ export async function probeDeckServer({ config, toast, actionToast, debugLog }) 
   return null;
 }
 
-export function createEditorConnection({ root, config, params, printMode, captureMode, instance, overlays, toast, actionToast, debugLog, debugReload }) {
+export function createEditorConnection({ root, config, params, printMode, captureMode, instance, runtime, overlays, toast, actionToast, debugLog, debugReload }) {
   let ready = false, noTrust = false;
   let settled = Promise.resolve();
   let pending = false;
@@ -223,7 +223,7 @@ export function createEditorConnection({ root, config, params, printMode, captur
       };
       reload();
     };
-    wireClicker(instance, base, es, ping);
+    wireClicker(instance, runtime, base, es, ping);
   }
 
   function start(fixture, install) {

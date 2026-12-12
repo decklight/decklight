@@ -30,6 +30,7 @@
  * @property {string} editBase state, read live
  * @property {Function} errText
  * @property {*} instance
+ * @property {import('./runtime.js').Runtime} runtime
  * @property {Function} knownConcepts
  * @property {boolean} locked state, written from outside its owner
  * @property {Function} notesDraft

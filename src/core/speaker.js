@@ -106,13 +106,13 @@ export function speakerKeyAction({ key, shiftKey = false, altKey = false, metaKe
  * and the popup that was open finds the new one and carries on, where it
  * used to go on showing the slide from before the reload.
  */
-export function installSpeakerBridge(instance) {
+export function installSpeakerBridge(instance, runtime) {
   const deckUrl = () => {
     const u = new URL(location.href);
     u.searchParams.set('embedded', '');
     // slides swapped in place by an outside edit (editmode-reload.js): a new address,
     // so the previews load the deck again rather than show the old slides
-    if (instance._deckRev) u.searchParams.set('rev', String(instance._deckRev));
+    if (runtime.deckRev) u.searchParams.set('rev', String(runtime.deckRev));
     u.hash = '';
     return u.href;
   };
@@ -120,8 +120,8 @@ export function installSpeakerBridge(instance) {
     // the popup says which window it is, so the deck can bring it forward
     // again after a reload it did not open it in
     subscribe(cb, win = null) {
-      instance.__speakerCb = cb;
-      if (win) instance.__speakerWin = win;
+      runtime.speakerCb = cb;
+      if (win) runtime.speakerWin = win;
       instance.__onSpeakerWin?.();
     },
     /**
@@ -131,11 +131,11 @@ export function installSpeakerBridge(instance) {
      */
     async saveTimings(seconds) {
       const timings = seconds.map((s, i) => ({ slide: i + 1, seconds: Math.round(s || 0) })).filter((t) => t.seconds > 0);
-      if (instance.__saveTimings) { await instance.__saveTimings(timings); return 'deck'; }
+      if (runtime.saveTimings) { await runtime.saveTimings(timings); return 'deck'; }
       writeJson(timingsKey(), seconds.map((s) => Math.round(s || 0)));
       return 'browser';
     },
-    getState: () => speakerState(instance, deckUrl()),
+    getState: () => speakerState(instance, deckUrl(), runtime),
     // the notes' type size, kept on the deck's side: on file:// the popup's
     // own storage may be out of reach, the deck's is the one the next popup reads
     saveFontSize: (px) => { writePref(SPEAKER_FONT_KEY, px); },
@@ -152,15 +152,15 @@ export function installSpeakerBridge(instance) {
     transcript: () => instance.transcript?.data?.() ?? [],
     goto: (n) => instance.goto(n, 0, { force: true }),
   };
-  instance.__notifySpeaker = () => {
-    const w = instance.__speakerWin;
-    if (!instance.__speakerCb || !w || w.closed) return;
-    try { instance.__speakerCb(speakerState(instance, deckUrl())); } catch { /* a popup mid-close */ }
+  runtime.notifySpeaker = () => {
+    const w = runtime.speakerWin;
+    if (!runtime.speakerCb || !w || w.closed) return;
+    try { runtime.speakerCb(speakerState(instance, deckUrl(), runtime)); } catch { /* a popup mid-close */ }
   };
   return deckUrl;
 }
 
-export function openSpeakerView(instance) {
+export function openSpeakerView(instance, runtime) {
   const FEATURES = 'width=1100,height=700';
   let win = window.open('', 'decklight-speaker', FEATURES);
   if (!win) return null;
@@ -185,8 +185,8 @@ export function openSpeakerView(instance) {
   // document.write parsing runs the popup's script synchronously, so
   // assigning afterwards is a race the popup loses on http (it happened to
   // win on file://). The popup also polls as a second line of defense.
-  installSpeakerBridge(instance);
-  instance.__speakerWin = win;
+  installSpeakerBridge(instance, runtime);
+  runtime.speakerWin = win;
 
   const ar = `${instance.config.width} / ${instance.config.height}`;
   const fontPx = storedFontSize(readPref(SPEAKER_FONT_KEY), 16);
@@ -513,7 +513,7 @@ export function openSpeakerView(instance) {
   return win;
 }
 
-export function speakerState(instance, url) {
+export function speakerState(instance, url, runtime = {}) {
   const { slide, step, totalSlides } = instance.state;
   const rec = instance._records[slide - 1];
   const totalSteps = rec ? rec.groups.length : 0;
@@ -532,6 +532,6 @@ export function speakerState(instance, url) {
     // The phone-remote QR, or null when the remote is off (#39) — editmode's
     // no-trust wiring sets it from /deck/ping (NO_TRUST#REMOTE); the edit
     // server serves no /deck/remote/* at all, so a deck in write mode never offers one.
-    qr: instance.__remoteQr ?? null,
+    qr: runtime.remoteQr ?? null,
   };
 }

@@ -670,7 +670,7 @@ export function micWhy(e) {
 
 
 export function createNarration({
-  root, stage, config, params, printMode, toast, logOnly, debugLog, overlays, instance,
+  root, stage, config, params, printMode, toast, logOnly, debugLog, overlays, instance, runtime,
   openedMidTalk = false, rangePicker = null, chapters = () => [],
   syncSoundBtn, updateDebugState, downloadFromUrl, editBase = () => null,
   editReady = () => Promise.resolve(), openWriting = () => null,
@@ -6336,7 +6336,7 @@ export function createNarration({
   }
   const clip = (t, n) => (t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, '')}…` : t);
   let micList = [], micPlans = [];
-  instance.__recorder = {
+  runtime.recorder = {
     get state() { return micEl && micView === 'capture' ? micBeat : null; },
     remote(key) {
       // editing a beat, the phone does nothing: the deck must not move under the box
@@ -6348,7 +6348,7 @@ export function createNarration({
     },
     onChange: null,
   };
-  const micChanged = () => { try { instance.__recorder.onChange?.(); } catch { /* the phone is best-effort */ } };
+  const micChanged = () => { try { runtime.recorder.onChange?.(); } catch { /* the phone is best-effort */ } };
 
   function micBar(level) {
     const pct = Math.min(100, Math.round(level * 140));   // headroom, not a VU
@@ -6361,7 +6361,7 @@ export function createNarration({
    * view that usually carries it is not open while you record.
    */
   function phoneRow() {
-    const qr = instance.__remoteQr;
+    const qr = runtime.remoteQr;
     if (!qr) return '';
     return `<div class="rec-line rec-phone"><img src="${escapeHtml(qr)}" alt="QR code for the phone remote" width="96" height="96">
       <span>Scan it to record without the keyboard: the phone's <strong>next</strong> ends a beat and
@@ -7206,7 +7206,7 @@ export function createNarration({
         `<span><kbd>←</kbd> ${!bySlide && i > first ? `back to beat ${first + 1}` : nth > 1 ? 'previous slide' : 'start over'}</span>`,
         micCanEdit ? '<span><kbd>E</kbd> edit the words</span>' : '',
         '<span><kbd>Esc</kbd> finish · slides already done are kept</span>',
-        instance.__remoteQr ? '<span class="rec-keys-dim">phone: next · retake</span>' : '',
+        runtime.remoteQr ? '<span class="rec-keys-dim">phone: next · retake</span>' : '',
       ].filter(Boolean).join('');
       const keysCount = [
         '<span class="rec-keys-dim">breathe in · the key you pressed is not in the take</span>',

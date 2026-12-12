@@ -2157,7 +2157,7 @@ instance.wizard(engine)                        // open an engine's setup wizard 
 ```
 
 **A property beginning with an underscore is not API.** The instance also carries properties named with one
-or two leading underscores (`_sections`, `_inspector`, `__speakerWin` and the like). They are how the runtime's
+or two leading underscores (`_sections`, `_records`, `_scale` and the like). They are how the runtime's
 own modules reach each other; they are renamed, moved and removed without notice. A deck's script uses only
 what is listed above.
 
@@ -2550,7 +2550,8 @@ Browser code lives in `src/`. Node commands and tooling live in `cli/` and `tool
 ```
 decklight/
   SPEC.md (authoring)  PLATFORM.md (marketplace, library)  README.md  package.json
-  src/core/      engine.js (init, nav, builds, transitions, stage, chrome, input) + the features that own their own
+  src/core/      engine.js (init, nav, builds, transitions, stage, chrome, input; runtime.js types what its modules
+                 hand each other, off the public instance) + the features that own their own
                  state and keyboard: themes.js (switching, packs, generator, picker), sources.js (SLIDE_SOURCES: what a
                  slide is standing on, and its editor), inspector.js + inspect-facts.js (the I key: all about the slide
                  or the selection), narration.js (voice, captions,
