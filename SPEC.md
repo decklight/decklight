@@ -2149,7 +2149,7 @@ instance.zoom() → { k, x, y } / .setZoom(k, { at?, dx?, dy? })  // the pinch z
 instance.transcript                            // .open() / .text() / .markdown() / .data() / .download()
 instance.narration                             // .playPause() / .openPicker(view?) / .status() → { narrating, paused, rate, … }
 instance.character                             // the on-screen character (PRESENTING_VOICE): .mode, .solo, …; read without starting narration
-instance.messages() → [{ at, text }]           // every message the deck has shown; .toggleMessages() opens the log
+instance.messages() → [{ at, text }] / .toggleMessages()  // every message the deck has shown; the second opens the log
 instance.settings                              // .open() / .close() / .rows() → [{ label, value?, run? }]
 instance.showEditingTour()                     // reopen the editing tour
 instance.restore                               // .open() / .close() / .list(): the deck's history (write mode only)
