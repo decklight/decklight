@@ -5,11 +5,11 @@
 // against it.
 //
 // Only the answer, not the panel: the overlay, its live preview iframe and the
-// postMessage handshake stay in engine.js with the rest of the chrome. What
-// moved is everything that can be wrong without anything being on screen —
-// which slide a title comes from, what counts as a match, and what order the
-// results are in. That part had no test at all, because reaching it meant
-// booting a deck and typing into it.
+// postMessage handshake are slide-finder.js. What is here is everything that
+// can be wrong without anything being on screen — which slide a title comes
+// from, what counts as a match, and what order the results are in. That part
+// had no test at all, because reaching it meant booting a deck and typing into
+// it.
 //
 // ONE QUESTION, ONE ANSWER. The index carries the deck's own slides AND the
 // other modules of a playlist, because "go somewhere" should not be two
