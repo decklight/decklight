@@ -2560,7 +2560,7 @@ decklight/
                  assembly of the editor's modules, each a factory handed the one context editmode-context.js types:
                  editmode-commit.js, -lock.js, -reload.js, -fixes.js, -agent.js, -notes.js, -element.js, -slideops.js,
                  -content.js, -history.js, -wizard.js, -handover.js, -rewrite.js, -publish.js), hud.js (clock, progress, ink, transcript),
-                 messages.js (the toasts and the log they are kept in), overview.js (O: the grid, and
+                 messages.js (the toasts and the log they are kept in), html.js (markup that escapes every interpolation unless raw() vouches for it), overview.js (O: the grid, and
                  rearranging slides in it), touch-chrome.js (the ⋯ cluster, its menu, the turn-the-phone
                  prompt), help-card.js (?: every key, and where each one answers), log-panel.js (the
                  message log and the debug feed), blackout.js (B: the screen goes dark), export-cards.js (the video export's and the bundle's cards), display.js (the stage's size on this screen: the Display setting and the fit), brand-logo.js (the corner mark and a slide's hero copy), zoom.js (the pinch zoom and its chip), keys.js (the deck's own keys, when no overlay has taken one), onboarding.js (the first-open card

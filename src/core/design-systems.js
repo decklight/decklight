@@ -15,6 +15,7 @@
 
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { escapeHtml } from '../../shared/escape.mjs';
+import { html } from './html.js';
 import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './overlay.js';
 import { pageDesignSystems, setupSlideTemplates, isTemplateRef } from './design-system.js';
 import { UNDO_CHORD } from './undo-chord.js';
@@ -65,41 +66,41 @@ export function createDesignSystemsPicker({ root, base, toast, addMarketplace = 
     const c = card();
     if (!c) return;
     if (state.loading) { c.innerHTML = '<div class="narr-head">design systems</div><div class="rec-line">asking the edit server…</div>'; return; }
-    if (state.error) { c.innerHTML = `<div class="narr-head">design systems</div><div class="rec-line rec-warn">${escapeHtml(state.error)}</div><div class="rec-hint">Esc to close</div>`; return; }
+    if (state.error) { c.innerHTML = html`<div class="narr-head">design systems</div><div class="rec-line rec-warn">${state.error}</div><div class="rec-hint">Esc to close</div>`; return; }
     const { systems, stale, unfetched = [] } = state;
     const groups = new Map();
     for (const s of systems) {
       if (!groups.has(s.group)) groups.set(s.group, []);
       groups.get(s.group).push(s);
     }
-    let html = '<div class="narr-head">design systems — ● this deck uses it</div>';
+    let body = '<div class="narr-head">design systems — ● this deck uses it</div>';
     rows = [];
     for (const [group, list] of groups) {
       // a heading over one design system only repeats what its @marketplace says
-      if (list.length > 1) html += `<div class="narr-group">${escapeHtml(group)}</div>`;
+      if (list.length > 1) body += html`<div class="narr-group">${group}</div>`;
       for (const s of list) {
-        html += designSystemRow(s, rows.length, { slides: s.used ? slidesUsing(s.name) : 0 });
+        body += designSystemRow(s, rows.length, { slides: s.used ? slidesUsing(s.name) : 0 });
         rows.push(s);
       }
     }
     if (!systems.length) {
-      html += '<div class="rec-line">No registered marketplace offers a design system.</div>';
+      body += '<div class="rec-line">No registered marketplace offers a design system.</div>';
       // the door, not only the command: registering one from here brings this
       // list straight back with it (SPEC DESIGN_SYSTEMS)
       if (addMarketplace) {
         rows.push({ add: true });
-        html += `<div class="narr-row ds-row ds-add" data-i="${rows.length - 1}"><span class="narr-row-label">+ Add a marketplace…`
+        body += `<div class="narr-row ds-row ds-add" data-i="${rows.length - 1}"><span class="narr-row-label">+ Add a marketplace…`
           + ' <span class="narr-flavor">owner/repo, a git URL, or a path</span></span></div>';
-      } else html += '<div class="rec-line">decklight marketplace add &lt;owner/repo&gt;</div>';
+      } else body += '<div class="rec-line">decklight marketplace add &lt;owner/repo&gt;</div>';
     }
     // never fetched is not a fault — nothing is fetched unasked — so it is
     // said plainly, and only a cached catalog that no longer reads is a warning
-    for (const m of unfetched) html += `<div class="rec-line">${escapeHtml(m)} has not been fetched yet — decklight marketplace update ${escapeHtml(m)}</div>`;
-    for (const m of stale) html += `<div class="rec-line rec-warn">${escapeHtml(m)}'s cached catalog could not be read — decklight marketplace update ${escapeHtml(m)}</div>`;
+    for (const m of unfetched) body += html`<div class="rec-line">${m} has not been fetched yet — decklight marketplace update ${m}</div>`;
+    for (const m of stale) body += html`<div class="rec-line rec-warn">${m}'s cached catalog could not be read — decklight marketplace update ${m}</div>`;
     // what Space does is said on the selected row itself, so the footer only names the keys
-    html += systems.length ? '<div class="rec-hint">↑/↓ · Space or ⏎ · Esc closes</div>'
+    body += systems.length ? '<div class="rec-hint">↑/↓ · Space or ⏎ · Esc closes</div>'
       : `<div class="rec-hint">${addMarketplace ? '⏎ adds a marketplace · ' : ''}Esc closes</div>`;
-    c.innerHTML = html;
+    c.innerHTML = body;
     c.querySelectorAll('.ds-row').forEach((r) => {
       r.addEventListener('mouseenter', () => select(Number(r.dataset.i)));
       r.addEventListener('click', (e) => { select(Number(r.dataset.i)); toggle(e.shiftKey); });

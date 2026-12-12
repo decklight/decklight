@@ -31,6 +31,7 @@ import { withTimeout, retrying, failureReason, notSavedLine, slidesPhrase, TTS_T
 import { slideTitle, slideBody } from './finder.js';
 import { thinking } from './thinking.js';
 import { escapeHtml } from '../../shared/escape.mjs';
+import { html, raw } from './html.js';
 import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { readPref, readJson, writePref, writeJson } from './prefs.js';
 import {
@@ -5346,7 +5347,7 @@ export function createNarration({
     if (view === 'confirm') {
       const n = data.total;
       card.innerHTML = `${recTop('generate a recording', 'ai', 0)}
-        <div class="rec-line">${escapeHtml(liveCfg.voice)} · ${escapeHtml(liveCfg.tone)}${liveEngine ? ` · ${escapeHtml(engineName(liveEngine))}` : ''}</div>
+        ${html`<div class="rec-line">${liveCfg.voice} · ${liveCfg.tone}${liveEngine ? html` · ${engineName(liveEngine)}` : ''}</div>`}
         <div class="rec-line">${n} slide${n === 1 ? '' : 's'} stitched from the sentence cache — only unheard sentences synthesize</div>
         ${recRange ? `<div class="rec-line"><strong>${escapeHtml(rangeLabel(recRange))} only — everything else is left alone</strong></div>` : ''}
         ${folderRow(data.target)}
@@ -5369,11 +5370,11 @@ export function createNarration({
       // true and useless — the next command you run reads the deck's folder.
       const names = data.segmented ? 'slide-NN.wav + one slide-NN-KK.wav per [click]' : 'slide-NN.wav';
       const where = dir
-        ? `saved as ${names} in <code>${escapeHtml(dir)}/</code>, next to the deck`
+        ? html`saved as ${names} in <code>${dir}/</code>, next to the deck`
         : `saved as ${names} to your downloads — ${noServerReason()}`;
       const seg = data.segmented ? ', segments: true' : '';
       const next = dir
-        ? `Set <code>narration: { files: '${escapeHtml(dir)}', ext: 'wav'${seg} }</code> to play them back without the bridge — <code>decklight bundle</code> picks the folder up from there.`
+        ? html`Set <code>narration: { files: '${dir}', ext: 'wav'${seg} }</code> to play them back without the bridge — <code>decklight bundle</code> picks the folder up from there.`
           + (data.segmented ? ' <strong>segments</strong> is what makes them step the builds.' : '')
         : `Move them next to the deck and point <code>narration.files</code> at that folder with <code>ext: 'wav'${seg}</code> to play them back without the bridge.`;
       // the slides it did NOT save, named, with why and a way to retry them
@@ -5711,17 +5712,17 @@ export function createNarration({
     const t = target.clash;
     const mine = t && (target.why === 'refresh' || t.mine);
     const clash = t && !mine
-      ? `<div class="rec-line rec-warn">${t.files} file(s) are already in`
-        + ` <code>${escapeHtml(target.dir)}/</code>${t.voice ? ` (${escapeHtml(t.voice)})` : ''}`
+      ? html`<div class="rec-line rec-warn">${t.files} file(s) are already in`
+        + html` <code>${target.dir}/</code>${t.voice ? html` (${t.voice})` : ''}`
         + ' and will be replaced.</div>'
       : '';
     const n = mine ? (t.slides?.length ?? t.files) : 0;
     const note = mine
       ? `${n} slide${n === 1 ? '' : 's'} already there: the ones you record again are replaced, the rest kept`
       : t ? '' : 'a new folder';
-    return `<div class="rec-line rec-folder"><label>saved next to the deck in
-      <input class="rec-dir" value="${escapeHtml(target.dir)}" spellcheck="false"
-             aria-label="folder to record into"></label>${note ? `<span class="rec-folder-note">${note}</span>` : ''}</div>${clash}`;
+    return String(html`<div class="rec-line rec-folder"><label>saved next to the deck in
+      <input class="rec-dir" value="${target.dir}" spellcheck="false"
+             aria-label="folder to record into"></label>${note ? html`<span class="rec-folder-note">${note}</span>` : ''}</div>${raw(clash)}`);
   }
   function wireFolderRow(card, keep) {
     const input = card?.querySelector('.rec-dir');
