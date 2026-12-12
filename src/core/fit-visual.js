@@ -18,7 +18,7 @@
 // with text is never resized: its room is the words' too, and the guardrail
 // reports it as it would anything else that is cut.
 //
-// It runs from checkOverflow (engine.js), like data-fit code and a
+// It runs from checkOverflow (slide-layout.js), like data-fit code and a
 // conversation, so it follows every change of the slide's shape and is done
 // for every slide in print. It never waits on a frame: the headless renders
 // `decklight check` and `pdf` read never paint one.
