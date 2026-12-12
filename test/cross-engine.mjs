@@ -38,6 +38,7 @@
  * would be a green tick for nothing at all.
  */
 
+import './temp-root.mjs';   // first: the run's scratch goes in one directory, removed at exit
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

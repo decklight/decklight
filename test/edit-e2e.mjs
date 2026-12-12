@@ -28,6 +28,7 @@
  * tick for nothing.
  */
 
+import './temp-root.mjs';   // first: the run's scratch goes in one directory, removed at exit
 import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import os from 'node:os';

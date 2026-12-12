@@ -166,8 +166,9 @@ export function rmTemp(dir) {
     // outlive — `tmp(t)` runs first, so its hook runs first — and no amount of
     // retrying beats a process that is killed in the NEXT hook. On POSIX this
     // never happens (a directory unlinks out from under a live process), so a
-    // swallowed failure here is Windows holding a lock on a directory in %TEMP%
-    // that the runner discards anyway. The assertion is the test; the
+    // swallowed failure here is Windows holding a lock on a directory in the
+    // run's own temp root, which test/temp-root.mjs removes once every child
+    // has exited. The assertion is the test; the
     // housekeeping is not, and a passing test must not fail on it.
     return false;
   }
