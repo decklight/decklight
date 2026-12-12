@@ -23,7 +23,7 @@ import { setupSteps } from './steps.js';
 import { initCode, placeAllCallouts } from '../code/code.js';
 import { fitCode } from '../code/fit.js';
 import { openSpeakerView, installSpeakerBridge } from './speaker.js';
-import { activeOption, mountOverlay, focusEditorRegion, isImeKey, closeOnBackdrop, selectInList, createOverlays, typeaheadKeydown, queryInput } from './overlay.js';
+import { mountOverlay, focusEditorRegion, isImeKey, createOverlays } from './overlay.js';
 import { createThemes } from './themes.js';
 import { createNarration, narrationTracks, slideClickMatch } from './narration.js';
 import { stampClickMismatch } from '../../shared/click-match.mjs';
@@ -42,13 +42,14 @@ import { createRangePicker, rangeLabel } from './ranges.js';
 import { createChoiceCard } from './choice.js';
 import { createMessages } from './messages.js';
 import { createSlideFinder } from './slide-finder.js';
+import { createPalettePanel } from './palette-panel.js';
+import { createSettingsPanel } from './settings-panel.js';
 import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, videoFileName } from '../../shared/video-options.mjs';
 import { slideTitle, slideBody } from './finder.js';
 import { createReview } from './review.js';
 import { createDebugLog, stashDebug, unstashDebug } from './debuglog.js';
 import { createLayoutCycler, ringFor } from './layout.js';
-import { paletteRows } from './palette.js';
-import { PALETTE_CATEGORIES, paletteCommands as paletteRowsFor } from './palette-rows.js';
+import { paletteCommands as paletteRowsFor } from './palette-rows.js';
 import { createLanguages } from './languages.js';
 import { conceptSuggestions, markConceptHints } from './concept-analysis.js';
 import { setupSlideTemplates, isTemplateRef, pageDesignSystems, fileIndexOf, authoredIndex } from './design-system.js';
@@ -554,7 +555,7 @@ export function init(userConfig = {}) {
     root, printMode, params, toast, debugLog, overlays, deck: () => instance,
     // ? and / on a card: the help and the palette it names
     openHelp: () => { if (!helpEl) toggleHelp(); },
-    openPalette: () => { if (!palEl) openPalette(); },
+    openPalette: () => { if (!palette.isOpen()) openPalette(); },
   });
 
   // ----- theme switching (themes.js) ----------------------------------------
@@ -629,7 +630,11 @@ export function init(userConfig = {}) {
   // filters, Enter runs. Commands with arguments drill into their own pickers
   // (theme, font, narration, module, slide finder). Text that matches no
   // command falls back to a "search slides for …" row.
-  let palEl = null, palSel = 0, palQuery = '', palRows = [], palCommands = [], palInput = null;
+  const palette = createPalettePanel({
+    root, overlays, deck: () => instance, commands: () => paletteCommands(), chord: PALETTE_CHORD,
+    search: (text) => { openSlideFinder(); setFinderQuery(text); },
+  });
+  const { open: openPalette, render: renderPalette } = palette;
   // ── HIDDEN_SLIDES from the palette ──────────────────────────────────────
   const hasHiddenSlides = () => (instance._sections ?? []).some((s) => s.hasAttribute('data-hidden'));
   const currentHidden = () => !!instance._sections?.[instance.state.slide - 1]?.hasAttribute('data-hidden');
@@ -684,7 +689,7 @@ export function init(userConfig = {}) {
       toggleEditor, toggleFullscreen, toggleHelp, toggleInk, toggleMessages, toggleOverview,
       toggleProgress, toggleShowHidden,
       get editmode() { return editmode; },
-      get palQuery() { return palQuery; }, set palQuery(v) { palQuery = v; },
+      get palQuery() { return palette.query; }, set palQuery(v) { palette.query = v; },
       get inspector() { return inspector; },
       get addContent() { return addContent; },
       get layoutPicker() { return layoutPicker; },
@@ -701,128 +706,6 @@ export function init(userConfig = {}) {
       get deckSettings() { return deckSettings; },
     });
   }
-  function renderPalette() {
-    const card = palEl.querySelector('.pal-list');
-    card.textContent = '';
-    // With nothing typed the rows run group by group, so the groups are
-    // HEADINGS and the rows read plainly; typed, the results mix groups, and
-    // each row says its own. The prefix stays in the row either way, for a
-    // screen reader, only out of sight under a heading.
-    card.classList.toggle('pal-grouped', !palQuery);
-    // Which rows a query leaves, the inline "goto 27" argument and the
-    // search fallback all live in palette.js; the commands themselves stay
-    // here, where each one closes over what it runs.
-    const rows = paletteRows({
-      commands: palCommands,
-      query: palQuery,
-      categories: PALETTE_CATEGORIES,
-      totalSlides: instance.state.totalSlides,
-      makeGotoRow: (n, total) => ({
-        label: `Go to slide ${n} / ${total}`, hint: '⏎', run: () => instance.goto(n, 0),
-      }),
-      makeSearchRow: (text) => ({
-        label: `Search slides for “${text}”`, hint: '',
-        run: () => { openSlideFinder(); setFinderQuery(text); },
-      }),
-    });
-    palRows = rows;
-    if (palInput && palInput.value !== palQuery) palInput.value = palQuery;
-    let i = 0;
-    let lastCat = null;
-    for (const c of rows) {
-      const at = i++;
-      if (!palQuery && c.cat && c.cat !== lastCat) {
-        const head = document.createElement('div');
-        head.className = 'pal-group';
-        head.setAttribute('role', 'presentation');
-        head.textContent = c.cat;
-        card.appendChild(head);
-      }
-      lastCat = c.cat;
-      const el = document.createElement('div');
-      el.className = 'narr-row pal-row';
-      el.setAttribute('role', 'option');
-      const label = document.createElement('span');
-      // the category as a dimmer prefix, so the eye runs down the names
-      if (c.cat) {
-        const cat = document.createElement('span');
-        cat.className = 'pal-cat';
-        cat.textContent = `${c.cat}: `;
-        label.appendChild(cat);
-      }
-      label.appendChild(document.createTextNode(c.label));
-      el.appendChild(label);
-      const right = document.createElement('span');
-      right.className = 'pal-right';
-      if (c.write) {
-        const tag = document.createElement('span');
-        tag.className = 'pal-tag';
-        tag.textContent = 'write';
-        right.appendChild(tag);
-      }
-      if (c.hint) {
-        const kbd = document.createElement('span');
-        kbd.className = 'pal-kbd';
-        kbd.textContent = c.hint;
-        right.appendChild(kbd);
-      }
-      if (right.childNodes.length) el.appendChild(right);
-      el.addEventListener('mouseenter', () => selectPalRow(at));
-      el.addEventListener('click', () => { selectPalRow(at); commitPalRow(); });
-      card.appendChild(el);
-    }
-    if (!palRows.length) {
-      const none = document.createElement('div');
-      none.className = 'tp-none';
-      none.textContent = 'no matching command';
-      card.appendChild(none);
-    }
-    selectPalRow(0);
-  }
-  function selectPalRow(i) {
-    if (!palRows.length) { activeOption(palInput, null); return; }
-    const rows = palEl.querySelectorAll('.pal-row');
-    palSel = selectInList(rows, i, 'narr-sel');
-    activeOption(palInput, rows[palSel]);
-  }
-  function commitPalRow() {
-    const cmd = palRows[palSel];
-    if (!cmd) return;
-    if (!cmd.keepOpen) closePalette();
-    cmd.run();
-  }
-  function openPalette() {
-    if (palEl) return closePalette();
-    overlays.opening();
-    palQuery = '';
-    // built once per open, not once per keystroke: the list consults a dozen
-    // modules for their state and scans the deck for hidden slides, and none
-    // of that changes while the palette is up
-    palCommands = paletteCommands();
-    palEl = document.createElement('div');
-    palEl.className = 'decklight-narr decklight-palette';
-    // the chord's two meanings, said where it is used: the palette here, the link while words are selected in an edit
-    palEl.innerHTML = `<div class="narr-card"><div class="pal-list" role="listbox" aria-label="Commands"></div>`
-      + `<div class="pal-hint">${PALETTE_CHORD} or / opens this · while editing text, ${PALETTE_CHORD} links the selected words</div></div>`;
-    palInput = queryInput({
-      placeholder: 'type a command…', label: 'Command',
-      onQuery: (q) => { palQuery = q; renderPalette(); },
-      onMove: (d) => selectPalRow(palSel + d),
-      onCommit: commitPalRow,
-      onClose: closePalette,
-    });
-    palInput.classList.add('pal-input');
-    palEl.querySelector('.narr-card').prepend(palInput);
-    closeOnBackdrop(palEl, closePalette);
-    mountOverlay(root, palEl, { modal: false });
-    renderPalette();
-    palInput.focus({ preventScroll: true });
-  }
-  function closePalette() {
-    palEl?.remove();
-    palEl = null;
-    palInput = null;
-  }
 
   // settings (palette drill-in): facts about what this deck is running, and a
   // home for the knobs that will never be worth a key of their own. One row
@@ -835,7 +718,6 @@ export function init(userConfig = {}) {
   // guards its own baked constants so importing this module in a unit test
   // does not throw on a define that only exists in a bundle.
   const RUNTIME_VERSION = typeof __DECKLIGHT_VERSION__ !== 'undefined' ? __DECKLIGHT_VERSION__ : '';
-  let setEl = null, setSel = 0, setRows = [];
   /** The rows the panel shows. Exposed on the instance so a headless probe can
    *  assert the version without opening an overlay. A row with no `run` is a
    *  FACT, not a disabled command: it is shown plainly, never greyed out. */
@@ -918,68 +800,8 @@ export function init(userConfig = {}) {
     toast(ok ? `copied ${text}` : `could not copy — ${text}`, ok ? 2200 : 6000);
     return ok;
   }
-  function openSettings() {
-    if (setEl) return closeSettings();
-    overlays.opening();
-    setEl = document.createElement('div');
-    setEl.className = 'decklight-narr decklight-settings';
-    setEl.innerHTML = '<div class="narr-card" role="listbox" aria-label="Settings"></div>';
-    closeOnBackdrop(setEl, closeSettings);
-    mountOverlay(root, setEl, { label: 'Settings', dialog: () => setEl?.querySelector('.narr-card') });
-    paintSettings(0);
-  }
-  /** ⏎ or a click on row `i`: a knob switches and the panel is painted again
-   *  around it, the same row selected; anything else (the copy) is done once
-   *  the row has run, and the panel goes. A fact has nothing to run, so ⏎ on
-   *  one is an acknowledgement: it closes, rather than sitting there looking
-   *  broken. */
-  function runSetRow(i) {
-    const r = setRows[i];
-    r?.run?.();
-    if (r?.run && r.stays) paintSettings(i);
-    else closeSettings();
-  }
-  function paintSettings(sel) {
-    const card = setEl.querySelector('.narr-card');
-    card.replaceChildren();
-    const head = document.createElement('div');
-    head.className = 'narr-head';
-    // presenting preferences, kept in this browser; what the deck's file says is Deck settings…
-    head.textContent = 'Settings · this browser';
-    card.appendChild(head);
-    setRows = settingsRows();
-    setRows.forEach((r, i) => {
-      const el = document.createElement('div');
-      el.className = 'narr-row' + (r.run ? '' : ' narr-fact');
-      const label = document.createElement('span');
-      label.className = 'narr-row-label';
-      label.textContent = r.label;
-      el.appendChild(label);
-      if (r.value !== undefined) {
-        const val = document.createElement('span');
-        val.className = 'narr-flavor';
-        val.textContent = r.value;
-        el.appendChild(val);
-      }
-      if (r.hint) {
-        const hint = document.createElement('span');
-        hint.className = 'narr-flavor narr-hint';
-        hint.textContent = r.hint;
-        el.appendChild(hint);
-      }
-      el.addEventListener('mouseenter', () => selectSetRow(i));
-      if (r.run) el.addEventListener('click', () => runSetRow(i));
-      card.appendChild(el);
-    });
-    selectSetRow(Math.min(sel, setRows.length - 1));
-  }
-  function selectSetRow(i) {
-    setSel = selectInList(setEl.querySelectorAll('.narr-row'), i, 'narr-sel');
-  }
-  function closeSettings() {
-    setEl?.remove();
-    setEl = null;
-  }
+  const settingsPanel = createSettingsPanel({ root, overlays, rows: () => settingsRows() });
+  const { open: openSettings, close: closeSettings } = settingsPanel;
   themes.restoreSaved();
   themes.reportMissing();
 
@@ -2257,32 +2079,9 @@ export function init(userConfig = {}) {
   // answers isOpen(). A feature that has moved to its own module registers
   // there instead — the theme picker (createThemes, so first) and the two
   // narration dialogs (createNarration, so after this list) have.
-  overlays.register({
-    isOpen: () => !!palEl,
-    close: closePalette,
-    transient: true,
-    keydown: (e) => typeaheadKeydown(e, {
-      query: palQuery,
-      onMove: (d) => selectPalRow(palSel + d),
-      onCommit: commitPalRow,
-      onType: (ch) => { palQuery += ch; renderPalette(); },
-      // ⌫ on an empty query leaves the group, the way the back row does
-      onBackspace: () => { palQuery = palQuery.slice(0, -1); renderPalette(); },
-      onClear: () => { palQuery = ''; renderPalette(); },
-      onClose: closePalette,
-    }),
-  });
+  overlays.register({ isOpen: palette.isOpen, close: palette.close, transient: true, keydown: palette.keydown });
   overlays.register({ isOpen: fonts.isOpen, close: fonts.close, transient: true, keydown: fonts.keydown });
-  overlays.register({
-    isOpen: () => !!setEl,
-    close: closeSettings,
-    transient: true,
-    keydown: (e) => typeaheadKeydown(e, {
-      onMove: (d) => selectSetRow(setSel + d),
-      onCommit: () => runSetRow(setSel),
-      onClose: closeSettings,
-    }),
-  });
+  overlays.register({ isOpen: settingsPanel.isOpen, close: settingsPanel.close, transient: true, keydown: settingsPanel.keydown });
   overlays.register({ isOpen: finder.isOpen, close: finder.close, transient: true, keydown: finder.keydown });
   overlays.register({
     isOpen: () => !!overviewEl,
