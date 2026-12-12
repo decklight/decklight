@@ -42,7 +42,7 @@ export default [
   {
     files: [
       'cli/edit.mjs', 'src/core/editmode.js', 'src/core/engine.js',
-      'src/core/narration.js', 'src/core/review.js', 'src/core/shapes.js',
+      'src/core/narration.js', 'src/core/narration-on-screen.js', 'src/core/review.js', 'src/core/shapes.js',
       'shared/brand-palette.mjs',
     ],
     rules: { 'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none', ignoreRestSiblings: true }] },

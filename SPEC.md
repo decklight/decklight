@@ -2555,8 +2555,13 @@ decklight/
                  hand each other, off the public instance) + the features that own their own
                  state and keyboard: themes.js (switching, packs, generator, picker), sources.js (SLIDE_SOURCES: what a
                  slide is standing on, and its editor), inspector.js + inspect-facts.js (the I key: all about the slide
-                 or the selection), narration.js (voice, captions,
-                 character, the recorders; its parts in narration-*.js: narration-captions.js, the C bar; narration-hint.js, the voice-over hint; narration-recorder.js, the your-voice recorder, with its parts narration-plan-card.js, narration-mic-check.js and narration-camera.js), editmode.js (the probe, the event stream, undo/redo, and the
+                 or the selection), narration.js (the voice: its pure helpers and the assembly of its parts,
+                 each a factory handed one context object its JSDoc types: narration-live.js, the live voice and
+                 lookahead; -tracks.js, the recorded tracks; -captions.js, the C bar; -hint.js, the voice-over hint;
+                 -on-screen.js, who is on screen; -face.js, where the face sits; -studio.js, the panel's workspace;
+                 -panel.js, the V panel and N picker; -synth-recorder.js, the synthesized pass; -recorder.js, the
+                 your-voice recorder, with -plan-card.js, -mic-check.js and -camera.js; the pure -notes.js and
+                 -wav.js; tools/narration-props.mjs names their context fields for the minifier), editmode.js (the probe, the event stream, undo/redo, and the
                  assembly of the editor's modules, each a factory handed the one context editmode-context.js types:
                  editmode-commit.js, -lock.js, -reload.js, -fixes.js, -agent.js, -notes.js, -element.js, -slideops.js,
                  -content.js, -history.js, -wizard.js, -handover.js, -rewrite.js, -publish.js), hud.js (clock, progress, ink, transcript),
