@@ -43,6 +43,7 @@ import { clickMismatch, clickCounts, clickCountsShort, clickCause } from '../../
 import { deckFetch } from './session.js';
 import { TOAST, TIMER } from './durations.js';
 import { createCaptions } from './narration-captions.js';
+import { createVoiceoverHint } from './narration-hint.js';
 
 /**
  * Should the "this deck has a voice-over" pill show on this load?
@@ -2174,83 +2175,17 @@ export function createNarration({
   const captions = createCaptions({
     root, instance, params, printMode, toast, debugLog,
     speaking: () => narrating && !!narrSet?.live,
-    notesDisplaySegs, buildSteps, dismissHint,
+    notesDisplaySegs, buildSteps, dismissHint: () => dismissHint(),
   });
   const { setCaption, updateCaption, toggleCaptions, changeCaptionSize, CAPTION_SIZES } = captions;
 
-  // ── the voice-over hint — SPEC PRESENTING ────────────────────────────────────────
-  // A deck with a recorded track tells you so, once. Until now the only
-  // proactive surface was the touch sound button, which CSS shows on
-  // `pointer: coarse` alone — so a viewer on a laptop could only discover the
-  // voice by pressing a key nobody had mentioned, or by the author writing the
-  // hint into a slide by hand (demo/intro.html does exactly that). The pill
-  // fades in bottom-center, fades out on its own, and never comes back once
-  // the voice has been used here — per deck path, the same shape as every
-  // other narration preference.
-  const HINT_TEXT = '🔊 this deck has a voice-over — click to hear it, V for the voices';
-  const HINT_AFTER = 900;    // let the slide land first; the pill is an aside
-  const HINT_FOR = 12000;    // read it twice over, then it leaves
-  const narrUsedKey = 'decklight-narr-used:' + location.pathname;
-  let narrUsed = false;
-  narrUsed = readPref(narrUsedKey) === '1';
-  let hintEl = null;
-  function dismissHint() {
-    if (!hintEl) return;
-    const el = hintEl;
-    hintEl = null;
-    el.classList.remove('show');
-    setTimeout(() => el.remove(), TIMER.fade);   // after the fade
-  }
-  /** The voice has been heard on this deck: retire the hint, now and later. */
-  function narrationUsedHere() {
-    dismissHint();
-    if (narrUsed) return;
-    narrUsed = true;
-    writePref(narrUsedKey, '1');
-  }
-  function showHint() {
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = 'decklight-narr-hint';
-    // the text carries a bare "V"; the accessible name spells out what it does
-    el.setAttribute('aria-label', 'Play this deck’s voice-over');
-    const kbd = document.createElement('kbd');
-    kbd.textContent = 'V';
-    el.append('🔊 this deck has a voice-over — click to hear it, ', kbd, ' for the voices');
-    // Clicking is itself the user gesture, so the audio that follows is not
-    // subject to the autoplay policy the ?voiceover arm exists to satisfy.
-    // And clicking is CHOOSING, like the touch sound button: the deck's own
-    // voice plays, where the plain toggle said "no voice chosen" to the one
-    // person who had just asked for it.
-    el.addEventListener('click', () => { dismissHint(); playDefaultVoice(); });
-    hintEl = el;
-    root.appendChild(el);
-    // Reading a layout property flushes the pending style with opacity:0, which
-    // is what gives the transition something to start FROM. The toasts nearby
-    // do this with requestAnimationFrame, but a frame is not owed to us — in a
-    // background tab, or a headless render, rAF may never run and the pill
-    // would sit at opacity 0 forever: mounted, correct, and invisible.
-    void el.offsetWidth;
-    el.classList.add('show');
-    // no toast: the pill is already on screen saying this. The log keeps it so
-    // a viewer who looked away can still find out (I).
-    logOnly?.(HINT_TEXT);
-    debugLog('narr', 'voice-over hint shown');
-    setTimeout(dismissHint, HINT_FOR);
-  }
-  if (hintApplies({
+  // ── the voice-over hint (narration-hint.js) ─────────────────────────────────
+  const { dismissHint, narrationUsedHere } = createVoiceoverHint({
+    root, params, printMode, openedMidTalk, logOnly, debugLog, playDefaultVoice,
     hasTracks: narrSets.length > 0,
-    used: narrUsed,
-    printMode,
-    embedded: !!params?.has('embedded'),
-    capture: !!params?.has('capture'),
-    openedMidTalk,
-    voiceover: !!params?.has('voiceover'),
     captionsOn: captions.isOn(),
-  })) {
-    // the deck may have started speaking on its own in the meantime
-    setTimeout(() => { if (!narrating) showHint(); }, HINT_AFTER);
-  }
+    speaking: () => narrating,
+  });
 
   // N: narration picker — tracks → live voices → tones → custom tone
   let narrEl = null, narrSel = 0, narrView = 'tracks', narrRows = [], liveDraft = null;
