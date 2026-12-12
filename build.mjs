@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { parseDescribe, versionLine } from './cli/util.mjs';
+import { narrationProps } from './tools/narration-props.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const playerPath = resolve(here, 'src/terminal/player.mjs');
@@ -119,9 +120,14 @@ try {
 // panel and `decklight --version` can never spell one build two ways.
 const versionStamp = versionLine(runtimeVersion, buildInfo).replace(/^decklight /, '');
 
+// The narration's parts share one context object each (#1149). esbuild keeps
+// property names whole, so their names are listed for it to shorten: see
+// tools/narration-props.mjs for which names qualify and why that is safe.
+const mangled = narrationProps(here);
 const browserBuild = {
   bundle: true,
   minify: true,
+  ...(mangled.length && { mangleProps: new RegExp(`^(?:${mangled.join('|')})$`) }),
   sourcemap: true,
   format: 'iife',
   banner: { js: `/*! Decklight v${runtimeVersion} — Copyright 2026 Gilles Philippart — SPDX-License-Identifier: Apache-2.0 · ${versionStamp} */` },
