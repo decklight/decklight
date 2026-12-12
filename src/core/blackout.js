@@ -3,7 +3,7 @@
 
 // Blackout (B, PRESENTING): the screen goes black, for the room to look at the
 // speaker. The overlay and the voice that pauses with it; which keys bring it
-// back is the engine's keyboard (onKey).
+// back is the deck's keyboard (keys.js onKey).
 
 /**
  * @param {object} o

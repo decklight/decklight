@@ -25,7 +25,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SRC = readFileSync(path.join(here, '../src/core/engine.js'), 'utf8');
+// the deck's own keys, the onKey handler, in their own module
+const SRC = readFileSync(path.join(here, '../src/core/keys.js'), 'utf8');
 // the palette's rows are data in their own module
 const ROWS = readFileSync(path.join(here, '../src/core/palette-rows.js'), 'utf8');
 // …and the ? help card in its own
