@@ -23,7 +23,7 @@ import { setupSteps } from './steps.js';
 import { initCode, placeAllCallouts } from '../code/code.js';
 import { fitCode } from '../code/fit.js';
 import { openSpeakerView, installSpeakerBridge } from './speaker.js';
-import { mountOverlay, focusEditorRegion, isImeKey, createOverlays } from './overlay.js';
+import { focusEditorRegion, isImeKey, createOverlays } from './overlay.js';
 import { createThemes } from './themes.js';
 import { createNarration, narrationTracks, slideClickMatch } from './narration.js';
 import { stampClickMismatch } from '../../shared/click-match.mjs';
@@ -46,6 +46,9 @@ import { createPalettePanel } from './palette-panel.js';
 import { createSettingsPanel } from './settings-panel.js';
 import { createTouchChrome } from './touch-chrome.js';
 import { createOverview } from './overview.js';
+import { createBlackout } from './blackout.js';
+import { createLogPanel } from './log-panel.js';
+import { createHelpCard } from './help-card.js';
 import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, videoFileName } from '../../shared/video-options.mjs';
 import { slideTitle, slideBody } from './finder.js';
 import { createReview } from './review.js';
@@ -60,7 +63,7 @@ import { createBleed } from './bleed.js';
 import { readPref, readJson, writePref, writeJson } from './prefs.js';
 import { markDensity } from './density.js';
 import { createDeckCheck } from './deckcheck.js';
-import { IS_MAC, UNDO_CHORD, REDO_CHORD } from './undo-chord.js';
+import { IS_MAC } from './undo-chord.js';
 import { deckFetch } from './session.js';
 
 // The chords the palette names beside a row (and beside its letter, when it
@@ -480,7 +483,6 @@ export function init(userConfig = {}) {
     seed: stashed?.entries ?? [],
     first: stashed && { kind: 'reload', msg: `↻ reloaded — ${stashed.reason ?? 'by the browser (⌘R, or a navigation)'}` },
   });
-  let debugEl = null;
   const debugLog = (kind, msg) => debug.log(kind, msg);
   // …and this page stashes on its way out: told why (the server's reload
   // message, through editmode) or not (⌘R, a navigation).
@@ -556,7 +558,7 @@ export function init(userConfig = {}) {
   const onboarding = createOnboarding({
     root, printMode, params, toast, debugLog, overlays, deck: () => instance,
     // ? and / on a card: the help and the palette it names
-    openHelp: () => { if (!helpEl) toggleHelp(); },
+    openHelp: () => { if (!help.isOpen()) toggleHelp(); },
     openPalette: () => { if (!palette.isOpen()) openPalette(); },
   });
 
@@ -1639,30 +1641,9 @@ export function init(userConfig = {}) {
   const overview = createOverview({ root, config, deck: () => instance, runtime, editmode: () => editmode });
   const { toggle: toggleOverview } = overview;
 
-  // ----- blackout (B) --------------------------------------------------------
-  // B, or a clicker's black-screen button (it sends .). The voice pauses with
-  // the screen and takes up again with it: a black screen that keeps talking
-  // has not held the room. Any key or a click brings it back (onKey).
-  let blackoutEl = null;
-  let blackoutPausedVoice = false;
-  function toggleBlackout() {
-    if (blackoutEl) {
-      blackoutEl.remove();
-      blackoutEl = null;
-      if (blackoutPausedVoice && narration.status().paused) narration.playPause();
-      blackoutPausedVoice = false;
-      return;
-    }
-    blackoutEl = document.createElement('div');
-    blackoutEl.className = 'decklight-blackout';
-    blackoutEl.addEventListener('click', (e) => { e.stopPropagation(); toggleBlackout(); });
-    root.appendChild(blackoutEl);
-    const n = narration.status();
-    blackoutPausedVoice = !!n.narrating && !n.paused;
-    if (blackoutPausedVoice) narration.playPause();
-  }
-
-  let helpEl = null;
+  // ----- blackout (B), the log panel (` and D), the help card (?) ----------
+  const blackout = createBlackout({ root, narration: () => narration });
+  const { toggle: toggleBlackout } = blackout;
   // ----- debug log window (D) — UI over the ring buffer declared up top -----
   function debugStateLine() {
     const rec = instance._records?.[instance.state.slide - 1];
@@ -1677,80 +1658,8 @@ export function init(userConfig = {}) {
       + (n.rate !== 1 ? ` · ${n.rate}×` : '')
       + (n.spend > 0 ? ` · tts ~$${n.spend.toFixed(4)}` : '');
   }
-  function appendDebugRow(e) {
-    const row = document.createElement('div');
-    row.className = 'dbg-row dbg-' + e.kind + (e.prev ? ' dbg-prev' : '');
-    for (const [cls, text] of [['dbg-t', e.t], ['dbg-k', e.kind], ['dbg-m', e.msg]]) {
-      const span = document.createElement('span');
-      span.className = cls;
-      span.textContent = text;
-      row.appendChild(span);
-    }
-    debugEl.querySelector('.dbg-log').appendChild(row);
-  }
-  function updateDebugState() {
-    const el = debugEl?.querySelector('.dbg-state');
-    if (el) el.textContent = debugStateLine();
-  }
-  // ONE log panel, two tabs (ROADMAP section 2): Messages (what the deck told
-  // you, `) and Events (the debug stream, the palette's Help: Debug log). They
-  // were two panels in two corners, either or both open, and a newcomer could
-  // not tell which one explained "why the voice stopped". The element keeps
-  // each view's old class (`decklight-msglog`, `decklight-debug`) and inner
-  // markup, so the code that fills a view, and everything that reads one, is
-  // unchanged; `debugEl`, and messages.js, have the panel while it shows theirs.
-  let logEl = null;
-  let logView = null;   // 'messages' | 'events'
-  function closeLog() {
-    if (!logEl) return;
-    if (logView === 'events') debug.onEntry(null);
-    logEl.remove();
-    if (logView === 'messages') showMessagesIn(null);
-    logEl = null; logView = null; debugEl = null;
-  }
-  function openLog(view) {
-    if (logEl && logView === view) { closeLog(); return; }
-    closeLog();
-    logEl = document.createElement('div');
-    logView = view;
-    logEl.className = 'decklight-log ' + (view === 'events' ? 'decklight-debug' : 'decklight-msglog');
-    const tabs = document.createElement('div');
-    tabs.className = 'log-tabs';
-    for (const [v, label] of [['messages', 'messages'], ['events', 'events']]) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'log-tab' + (v === view ? ' log-tab-on' : '');
-      b.textContent = label;
-      if (v !== view) b.addEventListener('click', (e) => { e.stopPropagation(); openLog(v); });
-      tabs.appendChild(b);
-    }
-    const hint = document.createElement('span');
-    hint.className = 'log-hint';
-    hint.innerHTML = '<kbd title="the tilde key">&#96;</kbd> · Esc closes';
-    tabs.appendChild(hint);
-    logEl.appendChild(tabs);
-    if (view === 'events') {
-      debugEl = logEl;
-      logEl.insertAdjacentHTML('beforeend', '<div class="dbg-state"></div><div class="dbg-log"></div>');
-      root.appendChild(logEl);
-      debug.entries.forEach(appendDebugRow);
-      updateDebugState();
-      const log = logEl.querySelector('.dbg-log');
-      log.scrollTop = log.scrollHeight;
-      // From here the buffer feeds the panel directly; closing detaches it.
-      debug.onEntry((entry) => {
-        appendDebugRow(entry);
-        updateDebugState();
-        const box = debugEl.querySelector('.dbg-log');
-        box.scrollTop = box.scrollHeight;
-      });
-    } else {
-      root.appendChild(logEl);
-      showMessagesIn(logEl);
-    }
-  }
-  function toggleDebug() { openLog('events'); }
-  function toggleMessages() { openLog('messages'); }
+  const logPanel = createLogPanel({ root, debug, showMessagesIn, stateLine: () => debugStateLine() });
+  const { toggleDebug, toggleMessages, updateDebugState } = logPanel;
 
   // feed the log: engine events + page errors (theme/font/narration log at
   // their call sites). The panel is passive chrome — keys keep driving the
@@ -1760,74 +1669,11 @@ export function init(userConfig = {}) {
   instance.on('build', (e) => { debugLog('build', `slide ${e.slide} step ${e.index}/${e.total} (${e.direction})`); updateDebugState(); });
   window.addEventListener('error', (e) => debugLog('error', String(e.message)));
 
-  function toggleHelp() {
-    if (helpEl) { helpEl.remove(); helpEl = null; return; }
-    helpEl = document.createElement('div');
-    helpEl.className = 'decklight-help';
-    // Short groups, in the order a talk needs them (PRESENTING_CHROME):
-    // getting around, presenting, the look, the voice, and writing, which is
-    // listed only where the deck can be written. One line a key, and the
-    // chords spelled the way this machine spells them.
-    const enter = IS_MAC ? '⏎' : 'Enter';
-    const presentChord = IS_MAC ? '⌘⏎' : 'Ctrl+Enter';
-    const group = (title, rows) => `<div class="help-group"><h4>${title}</h4><table>${rows}</table></div>`;
-    helpEl.innerHTML = `<div class="help-card" role="dialog" aria-label="Keyboard"><h3>Keyboard</h3><div class="help-groups">
-      ${group('Navigate', `
-      <tr><td>→ / PageDown / click</td><td>next (a click selects in write mode)</td></tr>
-      <tr><td>← / PageUp</td><td>back</td></tr>
-      <tr><td>⇧→ / ⇧←</td><td>next / previous slide, skipping builds</td></tr>
-      <tr><td>Home / End</td><td>first / last slide</td></tr>
-      <tr><td>O</td><td>overview</td></tr>
-      <tr><td>G</td><td>find a slide</td></tr>
-      <tr><td>/ · ${PALETTE_CHORD}</td><td>every command (while editing text, ${PALETTE_CHORD} links the selected words)</td></tr>
-      <tr><td>&#96;</td><td>the messages so far</td></tr>
-      <tr><td>?</td><td>this help</td></tr>`)}
-      ${group('Present', `
-      <tr><td>S</td><td>speaker view: notes, next slide, timer (in write mode, the notes card)</td></tr>
-      <tr><td>${SPEAKER_CHORD}</td><td>speaker view, in write mode too</td></tr>
-      <tr><td>F / ${presentChord}</td><td>fullscreen (${presentChord} outside write mode)</td></tr>
-      <tr><td>⇧F</td><td>the arrows and the slide number in fullscreen and the speaker view</td></tr>
-      <tr><td>B / .</td><td>black screen; any key brings the slide back</td></tr>
-      <tr><td>W</td><td>pen (⌫ clears)</td></tr>
-      <tr><td>⇧W</td><td>laser pointer</td></tr>
-      <tr><td>pinch · 0</td><td>zoom the slide · fit it again</td></tr>
-      <tr><td>M</td><td>comments</td></tr>
-      <tr><td>⇧M</td><td>leave a comment on this slide</td></tr>`)}
-      ${group('Look', `
-      <tr><td>T</td><td>themes</td></tr>
-      <tr><td>[ / ]</td><td>fonts</td></tr>
-      ${!editbar ? '<tr><td>E</td><td>how to open the deck for editing</td></tr>' : ''}
-      <tr><td>I</td><td>inspector: this slide, or the selected element</td></tr>${IS_MAC ? `
-      <tr><td>⌃T</td><td>generate a theme</td></tr>
-      <tr><td>⌃⇧T</td><td>save the generated theme</td></tr>` : ''}`)}
-      ${group('Voice', `
-      <tr><td>⎵</td><td>pause / resume the voice while it speaks, else next</td></tr>
-      <tr><td>V</td><td>narration: voice, track, recording, speed</td></tr>
-      <tr><td>C</td><td>captions</td></tr>
-      <tr><td>&lt; / &gt;</td><td>voice speed</td></tr>`)}
-      ${editmode.available() ? group('Write', `
-      <tr><td>${UNDO_CHORD} / ${REDO_CHORD}</td><td>undo / redo</td></tr>
-      <tr><td>A</td><td>ask an AI agent to edit the deck</td></tr>
-      <tr><td>K</td><td>commit (${COMMIT_CHORD} while typing)</td></tr>
-      <tr><td>H</td><td>history: every version, ${enter} restores one</td></tr>
-      <tr><td>D</td><td>show / hide the steps still to come, to step a slide as the audience sees it</td></tr>
-      <tr><td>${IS_MAC ? '⌘C · ⌘X · ⌘V' : 'Ctrl+C · Ctrl+X · Ctrl+V'}</td><td>copy · cut · paste the selected element, here or in another deck</td></tr>
-      <tr><td>${IS_MAC ? '⌥⌘C / ⌥⌘V' : 'Ctrl+Alt+C / V'}</td><td>copy / paste a shape's style</td></tr>
-      <tr class="help-ctx"><td>${enter} · ⌫ · ${IS_MAC ? '⌘D' : 'Ctrl+D'} · Esc</td><td>on a selected element: edit · remove · duplicate · let go</td></tr>
-      <tr class="help-ctx"><td>${IS_MAC ? '⌃⇧↑ / ⌃⇧↓' : 'Ctrl+Shift+↑ / ↓'}</td><td>on a selected element: move it up / down (or drag its ⋯)</td></tr>
-      <tr class="help-ctx"><td>${enter} · ⇧${enter} · Esc</td><td>while editing text: keep · new line · cancel</td></tr>
-      <tr class="help-ctx"><td>${enter} · ⇥ · ${IS_MAC ? '⌃⇧↑ / ⌃⇧↓' : 'Ctrl+Shift+↑ / ↓'}</td><td>while typing in a bullet: new point · indent · move it up or down</td></tr>
-      <tr class="help-ctx"><td>${IS_MAC ? '⌘B · ⌘I · ⌘E · ⌘K' : 'Ctrl+B · Ctrl+I · Ctrl+E · Ctrl+K'}</td><td>while editing text: bold · italic · code · link the selected words (${PALETTE_CHORD} is the palette everywhere else)</td></tr>
-      <tr class="help-ctx"><td>${IS_MAC ? '⌘⇧H · ⌘⇧X' : 'Ctrl+Shift+H · Ctrl+Shift+X'}</td><td>while editing text: highlight · strike through the selected words (superscript and subscript are on the pill above them)</td></tr>
-      <tr class="help-ctx"><td>N · D · ⌫ · ${IS_MAC ? '⌘C · ⌘V' : 'Ctrl+C · Ctrl+V'}</td><td>in the overview: new slide · duplicate · delete · copy · paste after it</td></tr>
-      <tr class="help-ctx"><td>E</td><td>in the inspector: edit this slide's sources</td></tr>
-      <tr class="help-ctx"><td>Tab / ⇧Tab</td><td>while drawing a connector: next / previous route</td></tr>
-      <tr class="help-ctx"><td>F6 / ⇧F6</td><td>move focus between the slide and open editor panels</td></tr>
-      <tr class="help-ctx"><td>⇧-click Layout</td><td>on the bar: the layout before</td></tr>`) : ''}
-      </div></div>`;
-    helpEl.addEventListener('click', toggleHelp);
-    mountOverlay(root, helpEl);
-  }
+  const help = createHelpCard({
+    root, chords: { palette: PALETTE_CHORD, speaker: SPEAKER_CHORD, commit: COMMIT_CHORD },
+    editmode: () => editmode, editbar: () => editbar,
+  });
+  const { toggle: toggleHelp } = help;
 
   // ----- input -------------------------------------------------------------
   // Every overlay's keyboard, in one readable priority list. Each entry says
@@ -1899,14 +1745,14 @@ export function init(userConfig = {}) {
     // Blackout HOLDS the room (PRESENTING_NAVIGATION): any key ends it and
     // does nothing else, so the → that brings the screen back does not also
     // move the deck on underneath. ⌘/Ctrl chords are the browser's and pass.
-    if (blackoutEl && !e.metaKey && !e.ctrlKey && !['Shift', 'Alt', 'Control', 'Meta', 'CapsLock'].includes(e.key)) {
+    if (blackout.isOn() && !e.metaKey && !e.ctrlKey && !['Shift', 'Alt', 'Control', 'Meta', 'CapsLock'].includes(e.key)) {
       toggleBlackout();
       e.preventDefault();
       return;
     }
     // Help is a modal card: the deck does not move behind it. ? and Esc close
     // it; every other key is left to the card (its own scrolling) and to nothing else.
-    if (helpEl && !e.metaKey && !e.ctrlKey) {
+    if (help.isOpen() && !e.metaKey && !e.ctrlKey) {
       if (e.key === '?' || e.key === 'Escape') { toggleHelp(); e.preventDefault(); }
       return;
     }
@@ -2104,8 +1950,8 @@ export function init(userConfig = {}) {
         if (overview.isOpen()) toggleOverview();
         // the two panels that are not overlays (they take no keys of their
         // own) still close on Esc, like every other panel
-        else if (helpEl) toggleHelp();
-        else if (logEl) closeLog();   // the log panel, on either tab
+        else if (help.isOpen()) toggleHelp();
+        else if (logPanel.isOpen()) logPanel.close();   // the log panel, on either tab
         break;
       case '0': if (zoom.k !== 1) resetZoom(); else return; break;
       default: return;
@@ -2129,7 +1975,7 @@ export function init(userConfig = {}) {
     const sec = e.target?.closest?.('section');
     if (!sec || !sec.closest('.decklight-stage') || sec.closest('.decklight-overview')) return;
     if (e.target.closest(OWN_CLICKS)) return;
-    if (editmode.elementEditOn() || overlays.active() || overview.isOpen() || helpEl || blackoutEl) return;
+    if (editmode.elementEditOn() || overlays.active() || overview.isOpen() || help.isOpen() || blackout.isOn()) return;
     if (hud.annotator?.active || zoom.k !== 1) return;
     if (String(window.getSelection?.() ?? '').trim()) return;
     instance.next();
@@ -2141,7 +1987,7 @@ export function init(userConfig = {}) {
     if (touchX == null || zoom.k !== 1) return;   // a zoomed slide is panned, not turned
     // A swipe inside a picker, a panel or a card scrolls THAT; it never turns
     // the slide behind it (PRESENTING_NAVIGATION).
-    if (overlays.active() || overview.isOpen() || helpEl || touch.menuOpen()
+    if (overlays.active() || overview.isOpen() || help.isOpen() || touch.menuOpen()
       || e.target?.closest?.('.decklight-narr, .decklight-welcome, .decklight-help, .decklight-overview, .decklight-touch-menu')) { touchX = null; return; }
     const dx = e.changedTouches[0].clientX - touchX;
     if (Math.abs(dx) > 40) (dx < 0 ? instance.next() : instance.prev());
