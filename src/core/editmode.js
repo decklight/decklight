@@ -715,7 +715,7 @@ export function createEditMode({
     // ONE feature. Restoring is something you do FROM the history, not a
     // separate thing with its own overlay, its own list and its own name for a
     // commit — which is what it was, and the two had already started to differ.
-    // `restore` stays as a name so `R` and anything holding a reference keep
+    // `restore` stays as a name so anything holding a reference keeps
     // working; it opens the history, because that is where restoring lives now.
     // ONE KEY, and it answers the question that is live where you pressed it.
     // Authoring, that is "what have I changed, and what is unpushed". Presenting

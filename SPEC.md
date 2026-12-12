@@ -2123,7 +2123,10 @@ here.
 ```js
 Decklight.init(config?) → instance   // no argument: the options come from the data-decklight-config block (DECK_ANATOMY); a deck with no init call boots itself
 instance.next() / .prev() / .goto(slide, step)
-instance.on('slide'|'build'|'ready', fn)
+instance.nextSlide() / .prevSlide()            // ⇧→ / ⇧←: a whole slide, whatever builds are left
+instance.on('slide'|'build'|'ready', fn) → instance
+instance.off(type, fn) → instance              // stop calling fn for that event
+instance.root / .stage / .config               // the deck's element, its slide container, the options it booted with
 Decklight.registerBuildProvider(el, provider)   // available pre- and post-init
 instance.state → { slide, step, totalSlides }
 instance.sync()                                // re-scan DOM (for dynamic decks)
@@ -2138,6 +2141,19 @@ instance.toggleNarration()                     // V programmatically
 instance.annotate                              // ink: .toggle() / .laser() / .clear() / .stroke(points)
 instance.showWelcome()                         // reopen the first-run welcome card
 instance.saveGeneratedTheme(name?)             // ⌃⇧T; a name argument skips the prompt
+instance.refreshSlide(section, opts?)          // re-run one slide's passes after its DOM changed (sync() for one slide)
+instance.check() → [{ level, rule, slide, title, message }]   // what `decklight check` finds in the open deck
+instance.toggleClock()                         // the palette's Clock row; remembered per deck
+instance.toggleProgress()                      // the palette's Progress bar row; remembered per deck
+instance.zoom() → { k, x, y } / .setZoom(k, { at?, dx?, dy? })  // the pinch zoom: factor and pan
+instance.transcript                            // .open() / .text() / .markdown() / .data() / .download()
+instance.narration                             // .playPause() / .openPicker(view?) / .status() → { narrating, paused, rate, … }
+instance.character                             // the on-screen character (PRESENTING_VOICE): .mode, .solo, …; read without starting narration
+instance.messages() → [{ at, text }]           // every message the deck has shown; .toggleMessages() opens the log
+instance.settings                              // .open() / .close() / .rows() → [{ label, value?, run? }]
+instance.showEditingTour()                     // reopen the editing tour
+instance.restore                               // .open() / .close() / .list(): the deck's history (write mode only)
+instance.wizard(engine)                        // open an engine's setup wizard (ENGINES#WIZARD); write mode only
 ```
 
 **A property beginning with an underscore is not API.** The instance also carries properties named with one

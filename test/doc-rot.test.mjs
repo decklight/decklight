@@ -251,3 +251,34 @@ test('restoring stays two steps — no path writes the deck without arming first
     `commitRestore is referenced ${calls} times, expected 3 — its definition, the`
     + ' armed ⏎, and the confirm button. A new caller must go through armRestore.');
 });
+
+test('every public name on the instance is in JS_API', () => {
+  // JS_API is what a deck's script may use, and every name the runtime sets
+  // on the instance without an underscore is one a script can reach. `off`,
+  // `check`, `wizard`, `transcript`, `toggleProgress` and `toggleClock` were
+  // set and listed nowhere (#1164). A name added here is either documented
+  // there or underscored, which says it is not API (JS_API).
+  const spec = fs.readFileSync(path.join(srcDir, '../SPEC.md'), 'utf8');
+  const at = spec.indexOf('## JS_API');
+  assert.ok(at > 0, 'SPEC.md has no JS_API section');
+  const api = spec.slice(at, spec.indexOf('\n## ', at + 1));
+  const names = new Map();   // name → the file that sets it
+  const add = (name, file) => { if (!names.has(name)) names.set(name, file); };
+  for (const [file, text] of files) {
+    for (const m of text.matchAll(/\binstance\.([A-Za-z]\w*)\s*=[^=]/g)) add(m[1], file);
+  }
+  // …and the members the engine writes into the instance's own literal
+  const engine = fs.readFileSync(path.join(srcDir, 'core/engine.js'), 'utf8');
+  const lit = engine.indexOf('const instance = {');
+  assert.ok(lit > 0, 'engine.js no longer builds the instance as a literal');
+  const body = engine.slice(lit, engine.indexOf('\n  };', lit));
+  for (const m of body.matchAll(/^ {4}([A-Za-z]\w*)\s*[(,:]/gm)) add(m[1], 'core/engine.js');
+  for (const m of body.matchAll(/^ {4}((?:[A-Za-z]\w*, )+[A-Za-z]\w*),$/gm)) {
+    for (const n of m[1].split(', ')) add(n, 'core/engine.js');
+  }
+  assert.ok(names.size > 30, `only ${names.size} names found — the patterns have stopped matching`);
+  const missing = [...names]
+    .filter(([name]) => !new RegExp(`\\.${name}\\b`).test(api))
+    .map(([name, file]) => `${name} (${file})`);
+  assert.deepEqual(missing, [], `set on the instance and missing from JS_API: ${missing.join(', ')}`);
+});
