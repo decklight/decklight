@@ -746,7 +746,8 @@ if (prompt.startsWith('Edit the Decklight deck file')) {
     await page.keyboard.press('Escape'); await wait(200);
     await page.keyboard.press(`${MOD}+z`); await wait(1800);
     check('diagram', 'one undo puts both back', wire() === joined, wire());
-    await page.goto(diagram.url + '#/1/0'); await wait(1500);
+    // ?decklight-test: the travel check below reads the runtime's driver (src/core/runtime.js)
+    await page.goto(diagram.url + '?decklight-test#/1/0'); await wait(1500);
     await page.keyboard.press('Escape'); await wait(200);
     const w = await page.locator(`${ACTIVE} svg [data-from]`).boundingBox();
     await page.mouse.click(w.x + w.width / 2, w.y + w.height / 2, { button: 'right' }); await wait(400);
@@ -786,7 +787,8 @@ if (prompt.startsWith('Edit the Decklight deck file')) {
     const shown = await page.evaluate(() => {
       const d = document.querySelector('.decklight').__decklight;
       const g = document.querySelector('.decklight-stage > section.active g[data-build="travel"]');
-      return { step: d.state.step, steps: d._records[d.state.slide - 1].groups.length, tok: !!d._travel.tokenOf(g) };
+      const travel = window.Decklight.__runtime(d.root).travel;
+      return { step: d.state.step, steps: d._records[d.state.slide - 1].groups.length, tok: !!travel.tokenOf(g) };
     });
     check('diagram', '… on a click of its own, the slide stepped to it, its token drawn', shown.step === 1 && shown.steps === 1 && shown.tok, JSON.stringify(shown));
     // the whole diagram duplicated from its canvas by ⌘D: a second diagram, its node names its own

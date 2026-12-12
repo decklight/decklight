@@ -48,7 +48,46 @@
  * @property {() => void} [afterSync] after `sync()`: the bleed is measured again. Set by engine.js
  * @property {() => void} [reportToParent] after a move, an embedded deck tells the page around it
  *   where it is. Set by engine.js, only when embedded
+ * @property {() => void} [onSpeakerWin] the deck learned which window the speaker view is (a popup
+ *   that subscribed after a reload). Set by engine.js, called by speaker.js
+ * @property {() => void} [reflow] fit the stage again now: what the resize observer runs, for a
+ *   change that is not a resize (a docked panel's gutter). Set by engine.js; called by every docked
+ *   panel, and by tools/video.mjs after it sizes the deck
+ * @property {() => void} [redrawSteps] number a run's steps again from the slides as they are now.
+ *   Set by engine.js; called by it and by slide-settings.js
+ * @property {*} [slideMedia] the slides' video and audio driver. Set by engine.js; options-tab.js tells it
+ *   a clip's ask changed
+ * @property {*} [figures] the counting figures' driver (`start`, `stop`, `finish`, `running`, `tick`).
+ *   Set by engine.js; read by it and by options-tab.js
+ * @property {*} [travel] the travelling tokens' driver (`tick`, `running`, `finish`, `tokenOf`). Set by
+ *   engine.js
+ * @property {*} [deckCheck] the deck check (deckcheck.js). Set by engine.js
+ *
+ * The editor's tools, set when the editor installs (editor-tools.js, install-editor.js):
+ * @property {*} [clipboard] the deck's own clipboard; the overview holds a slide on it. Read by engine.js
+ * @property {*} [addContent] Add (add-content.js)
+ * @property {*} [blockResize] resizing a block (block-resize.js)
+ * @property {*} [deckSettings] Deck settings (deck-settings.js)
+ * @property {*} [pictures] pictures and backgrounds (pictures.js)
+ * @property {*} [shapes] the shapes editor (shapes.js). several.js reads it
+ * @property {*} [canvas] the free canvas (canvas.js)
+ * @property {*} [inspector] the inspector (inspector.js)
+ * @property {*} [buildEdit] a build changed in place (build-edit.js)
+ * @property {*} [fixReview] a fix's review, before and after (fixreview.js)
+ * @property {() => *} [selection] what is selected
+ * @property {() => Array<*>} [selectionAll] everything selected, the primary first
+ * @property {(node: Element, opts?: object) => void} [selectNode] select a node inside a block, as the
+ *   breadcrumb does
+ *
+ * The fields with no reader in src/ are there for the render harnesses and tools/video.mjs, which
+ * reach this object through `Decklight.__runtime(root)` (below).
  */
+
+// THE TEST HOOK. `Decklight.__runtime(root)` hands a harness this object for
+// the deck on `root`, and is null unless the page was loaded with
+// `?decklight-test`, or with `?capture` (a render by decklight's own tools,
+// tools/video.mjs among them). A deck's script cannot come to depend on it:
+// it does not choose the address its deck is opened at.
 
 // The window globals the speaker view uses are not here and cannot be: the
 // popup is another window, and a window reaches another only through its

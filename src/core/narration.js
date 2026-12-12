@@ -2332,7 +2332,7 @@ export function createNarration({
   const placementEdits = new Map();
   const footageEdits = new Map();
   const workspaceDock = createDock({
-    root, getEl: () => workspaceTab ? narrEl : null, reflow: () => instance._reflow?.(),
+    root, getEl: () => workspaceTab ? narrEl : null, reflow: () => runtime.reflow?.(),
     name: 'Narration', narrowBottom: true, open: () => openNarrPicker('workspace'), close: () => closeNarrPicker(), tab: false,
   });
   const resizeWorkspace = () => workspaceDock.reserveGutter();

@@ -2159,7 +2159,8 @@ instance.wizard(engine)                        // open an engine's setup wizard 
 **A property beginning with an underscore is not API.** The instance also carries properties named with one
 or two leading underscores (`_sections`, `_records`, `_scale` and the like). They are how the runtime's
 own modules reach each other; they are renamed, moved and removed without notice. A deck's script uses only
-what is listed above.
+what is listed above. The same goes for `Decklight.__runtime(root)`: it hands the render harnesses the runtime's
+internals (`src/core/runtime.js`), and answers null unless the page was loaded with `?decklight-test` or `?capture`.
 
 ## DECK_IMPORT · Importing an existing deck
 

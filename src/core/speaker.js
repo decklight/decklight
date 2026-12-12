@@ -122,7 +122,7 @@ export function installSpeakerBridge(instance, runtime) {
     subscribe(cb, win = null) {
       runtime.speakerCb = cb;
       if (win) runtime.speakerWin = win;
-      instance.__onSpeakerWin?.();
+      runtime.onSpeakerWin?.();
     },
     /**
      * The rehearsal's result, onto the deck: into the file through the author

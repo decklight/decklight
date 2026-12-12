@@ -53,8 +53,9 @@ const KEYFRAMES = `
  */
 const PANEL_PROBE = `if (!/[?&]print/.test(location.search)) setTimeout(() => {
   const inst = document.querySelector('.decklight').__decklight;
-  inst._deckCheck.open();
-  inst._deckCheck.readPrint().then(() => {
+  const deckCheck = Decklight.__runtime(inst.root).deckCheck;   // loaded with ?decklight-test
+  deckCheck.open();
+  deckCheck.readPrint().then(() => {
     const kf = document.getElementById('kf1');
     const rows = inst.check().filter((f) => f.rule === 'invisible-in-print');
     document.getElementById('test-sink').textContent = 'DECKLIGHT-PRINTVIS-RESULTS ' + JSON.stringify({
@@ -62,7 +63,7 @@ const PANEL_PROBE = `if (!/[?&]print/.test(location.search)) setTimeout(() => {
       kf1: getComputedStyle(kf).opacity,
       kfState: kf.getAnimations().map((a) => a.playState),
       frames: document.querySelectorAll('iframe').length,
-      open: inst._deckCheck.isOpen(),
+      open: deckCheck.isOpen(),
     });
   });
 }, 300);`;
@@ -184,7 +185,7 @@ const kf = deck('keyframes', KEYFRAMES);
 // ---- the Check deck panel: it judges the print view, and leaves the stage be ----
 let panelSaid = '';
 {
-  const r = probe(`${urlOf(deck('panel', KEYFRAMES + SLOW, { panel: true }))}#/2/0`);
+  const r = probe(`${urlOf(deck('panel', KEYFRAMES + SLOW, { panel: true }))}?decklight-test#/2/0`);
   check('panel: open', r.open === true, `open=${r.open}`);
   check('panel: invisible-in-print on slide 3 only', r.rows.length === 1 && r.rows[0].slide === 3,
     JSON.stringify(r.rows.map((f) => f.slide)));

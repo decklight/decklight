@@ -61,7 +61,7 @@ const running = only.length ? only : MODES;
 const started = Date.now();
 for (const mode of running) {
   const r = resultsFrom(
-    dumpDom(`file://${page}?mode=${mode}`, { fileAccess: true, budget: 30000, quietStderr: true, who: 'engine-render' }),
+    dumpDom(`file://${page}?mode=${mode}&decklight-test`, { fileAccess: true, budget: 30000, quietStderr: true, who: 'engine-render' }),
     'ENGINE', `mode=${mode}`);
   const ok = r.PASS === true;
   if (!ok) bad++;

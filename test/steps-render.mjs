@@ -111,7 +111,7 @@ setTimeout(() => {
     out.inserted = { added: read(4), next: read(5), last: read(8) };
     // a slide regrouped in place (the Slide tab's Step): its run is drawn again
     secs()[4].setAttribute('data-step', 'Tools');
-    deck._redrawSteps();
+    Decklight.__runtime(deck.root).redrawSteps();
     out.regrouped = read(5);
     deck.sync();
     out.resynced = secs().map((s) => s.querySelectorAll('.decklight-steps').length).join('');
@@ -133,8 +133,11 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(66)} ${detail}`);
 };
+// the page reads the runtime's drivers through Decklight.__runtime, which
+// answers only a page loaded with ?decklight-test (src/core/runtime.js)
+const testFlag = (query) => { const [q, hash] = query.split('#'); return `${q ? `${q}&` : '?'}decklight-test${hash != null ? `#${hash}` : ''}`; };
 const run = (file, query) => resultsFrom(
-  dumpDom(`file://${file}${query}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'steps-render' }), 'STEPS', query);
+  dumpDom(`file://${file}${testFlag(query)}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'steps-render' }), 'STEPS', query);
 const GROUPS = 'Foundation,Fresh context,Tools,The agent';
 
 for (const theme of ['porcelain', 'aurora']) {

@@ -80,7 +80,7 @@ export function createAgentChip(ctx) {
  * @param {import('./editmode-context.js').EditContext} ctx
  */
 export function createAgentPanel(ctx) {
-  const { cannot, choiceCard, debugLog, instance, root, toast, writeFetch } = ctx;
+  const { cannot, choiceCard, debugLog, instance, root, runtime, toast, writeFetch } = ctx;
   // The two typing cards — the agent ask and the notes editor — sit BESIDE
   // the slide like the content editor (dock.js): float, or docked to an edge
   // with the stage reflowing away from the gutter, each remembered per deck
@@ -129,7 +129,7 @@ export function createAgentPanel(ctx) {
   holdDraft(() => ((agentEl ? agentText() : agentKept).trim() ? 'your message to the agent' : null));
   const agentDock = createDock({
     root,
-    reflow: () => instance._reflow?.(),
+    reflow: () => runtime.reflow?.(),
     getEl: () => agentEl,
     closeLabel: 'close (esc)',
     name: 'Agent',

@@ -1235,7 +1235,7 @@ const stepProbe = (width, height) => `<script>
     // --dump-dom uses the browser's window size. CDP captures the requested
     // viewport. Lay out the probe at that same viewport before reading boxes.
     var root = document.querySelector('.decklight');
-    if (root) { root.style.width = '${width}px'; root.style.height = '${height}px'; d?._reflow?.(); }
+    if (root) { root.style.width = '${width}px'; root.style.height = '${height}px'; window.Decklight?.__runtime?.(root)?.reflow?.(); }
     try {
       for (var i = 1; i <= d.state.totalSlides; i++) { d.goto(i, ${LAST_STEP}); out.push(d.state.step); }
     } catch (e) { out = ['err', String(e && e.message)]; }

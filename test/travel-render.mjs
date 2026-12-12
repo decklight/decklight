@@ -10,7 +10,7 @@
  * (a chip with `data-label`, a concept's fill with `data-concept`).
  *
  * A headless render never paints a frame, so the trip is driven here by its
- * own clock (`deck._travel.tick`): the end state of every step is put on the
+ * own clock (the runtime's `travel.tick`): the end state of every step is put on the
  * page at once (nothing shown, or the token at the end with `stay`), and a
  * frame moves the token on its way there. Arrival fades it, leaves it, or
  * pulses the node it reaches; a repeating token goes again until the next
@@ -69,7 +69,7 @@ window.matchMedia = (q) => (/reduced-motion/.test(q) ? { matches: false, media: 
 <script src="${path.join(root, 'dist/decklight.js')}"></script>
 <script>
 const deck = Decklight.init({ hash: true, transition: 'none' });
-const T = deck._travel;
+const T = Decklight.__runtime(deck.root).travel;
 // diagram ids are namespaced at init (SVG_DIAGRAMS): found by their ending
 const $ = (id) => document.getElementById(id) ?? document.querySelector('[id$="-' + id + '"]');
 const tok = (id) => T.tokenOf($(id));
@@ -79,7 +79,7 @@ const tripOf = (id) => T.running().find((r) => r.el === $(id));
 const out = { url: location.search };
 setTimeout(() => {
   try {
-  if (!location.search) {
+  if (!/[?&](print|capture)/.test(location.search)) {
     out.steps = deck._records[1].groups.length;
     deck.goto(2, 0);
     out.made = ['t1', 't2', 't3', 't4'].map((id) => !!tok(id));
@@ -161,8 +161,11 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(66)} ${detail}`);
 };
+// the page reads the runtime's drivers through Decklight.__runtime, which
+// answers only a page loaded with ?decklight-test (src/core/runtime.js)
+const testFlag = (query) => { const [q, hash] = query.split('#'); return `${q ? `${q}&` : '?'}decklight-test${hash != null ? `#${hash}` : ''}`; };
 const run = (file, query) => resultsFrom(
-  dumpDom(`file://${file}${query}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'travel-render' }), 'TRAVEL', query);
+  dumpDom(`file://${file}${testFlag(query)}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'travel-render' }), 'TRAVEL', query);
 const near = (a, b, d = 1.5) => !!a && !!b && Math.abs(a.x - b.x) <= d && Math.abs(a.y - b.y) <= d;
 const j = (v) => JSON.stringify(v);
 

@@ -10,7 +10,7 @@
 // rescan. The build resolves 'virtual:terminal' to it (or to a stub when
 // absent) so the core builds and runs before/without the terminal subsystem.
 
-import { init as engineInit, registerBuildProvider } from './core/engine.js';
+import { init as engineInit, registerBuildProvider, runtimeOf } from './core/engine.js';
 import * as terminal from 'virtual:terminal';
 
 // The runtime's version, and it must equal package.json's — build.mjs refuses
@@ -20,6 +20,9 @@ import * as terminal from 'virtual:terminal';
 // a bundled deck. A release bumps both, and the build is what makes sure of it.
 export const version = '0.11.0';
 export { registerBuildProvider };
+// the render harnesses' way to the runtime's internals; null unless the page
+// was loaded with ?decklight-test or ?capture (src/core/runtime.js). Not API.
+export { runtimeOf as __runtime };
 
 /**
  * The terminal subsystem's entry point, or null when there is not one.

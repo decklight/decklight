@@ -99,6 +99,14 @@ const PINNABLE_CONTENT = 'ul, ol, svg, pre, table, .terminal, img, .columns';
 
 let activeInstance = null;
 
+/** Each deck's runtime (runtime.js), for the test hook only, and only when the page asked for it. */
+const runtimes = new WeakMap();
+/**
+ * The runtime of the deck on `root`, or null: the render harnesses' and
+ * tools/video.mjs's way in (`Decklight.__runtime`, runtime.js). Not API.
+ */
+export const runtimeOf = (root) => runtimes.get(root) ?? null;
+
 export function registerBuildProvider(el, provider) {
   registerProvider(el, provider);
   // Post-init registration (async widgets, e.g. terminal casts): rescan the
@@ -431,6 +439,7 @@ export function init(userConfig = {}) {
   // what this deck's modules hand each other, off the public instance (runtime.js)
   /** @type {import('./runtime.js').Runtime} */
   const runtime = {};
+  const exposeRuntime = params.has('decklight-test') || params.has('capture');
   const config = { ...DEFAULTS, ...userConfig };
   if (params.has('embedded')) config.controls = false;
   const printMode = params.has('print');
@@ -737,7 +746,7 @@ export function init(userConfig = {}) {
   }
   const sources = createSources({
     root, overlays, toast,
-    reflow: () => instance._reflow?.(),
+    reflow: () => runtime.reflow?.(),
     // the same two accessors the layout cycler takes, for the same reason:
     // this is built before `instance` exists and only ever reads it from a
     // keystroke
@@ -1085,7 +1094,7 @@ export function init(userConfig = {}) {
       if (!r.ok) throw new Error(String(r.status));
     } catch (e) { toast(`could not ${hidden ? 'hide' : 'unhide'} slide ${slide} — ${e.message}`); return; }
     sec.toggleAttribute('data-hidden', hidden);
-    instance._redrawSteps?.();   // a run counts the slides shown: renumbered (DECK_ANATOMY)
+    runtime.redrawSteps?.();   // a run counts the slides shown: renumbered (DECK_ANATOMY)
     toast(hidden ? `slide ${slide} hidden — the audience will not see it (?all shows it)` : `slide ${slide} shown again`);
     if (hidden && !showHidden && instance.state.slide === slide) {
       const to = instance._visibleFrom(slide + 1, +1) ?? instance._visibleFrom(slide - 1, -1);
@@ -1530,7 +1539,7 @@ export function init(userConfig = {}) {
     displayFill = !!fill;
     writePref(DISPLAY_KEY, displayFill ? 'fill' : null);
     root.toggleAttribute('data-display-fill', displayFill);
-    instance._reflow?.();
+    runtime.reflow?.();
     toast(displayFill ? 'display: fills the screen' : `display: ${deckRatio()}`, 2200);
   }
   root.toggleAttribute('data-display-fill', displayFill);
@@ -2295,7 +2304,7 @@ export function init(userConfig = {}) {
   // subscribes (speaker.js), cleared by a once-a-second look at `closed`,
   // which a window's opener can read whatever origin the popup ended up on.
   let speakerPoll = 0;
-  instance.__onSpeakerWin = function syncSpeakerOpen() {
+  runtime.onSpeakerWin = function syncSpeakerOpen() {
     const w = runtime.speakerWin;
     const open = !!w && !w.closed;
     root.classList.toggle('speaker-open', open);
@@ -2330,7 +2339,7 @@ export function init(userConfig = {}) {
     const cells = overviewEl.querySelectorAll('.ov-cell');
     ovSel = Math.max(0, Math.min(i, cells.length - 1));
     // its source read now, so ⌘C on it can answer at once (clipboard.js)
-    if (editmode.elementEditOn?.()) instance._clipboard?.holdSlide?.(ovSel + 1);
+    if (editmode.elementEditOn?.()) runtime.clipboard?.holdSlide?.(ovSel + 1);
     cells.forEach((c, j) => { c.classList.toggle('ov-selected', j === ovSel); c.setAttribute('aria-selected', String(j === ovSel)); });
     cells[ovSel]?.scrollIntoView({ block: 'nearest' });
   }
@@ -2430,7 +2439,7 @@ export function init(userConfig = {}) {
     });
   }
   function toggleOverview() {
-    instance._figures?.finish();   // a value mid-count is cloned as written, never half-way
+    runtime.figures?.finish();   // a value mid-count is cloned as written, never half-way
     finishTravel();                // a token mid-trip is cloned where its step leaves it
     if (overviewEl) {
       window.removeEventListener('resize', layoutOverview);
@@ -3229,13 +3238,13 @@ export function init(userConfig = {}) {
   }
   // Docked overlays call this after changing a `--dock-*` var: it is the same
   // refit the ResizeObserver runs, but a var change is not a resize.
-  instance._reflow = () => { if (!printMode) rescale(); };
+  runtime.reflow = () => { if (!printMode) rescale(); };
   instance.refreshSlide = refreshSlide;
   // A slide op made in place (editmode-slideops.js): not in a deck of chapters, whose
   // outline is built once; and an overview that is open is drawn again.
   runtime.slideOpsInPlace = () => !hasMarkersDOM && !playlist;
   // a slide's group changed in place (the Slide tab's Step): its run is numbered and drawn again
-  instance._redrawSteps = () => { instance._steps = setupSteps(instance._sections); };
+  runtime.redrawSteps = () => { instance._steps = setupSteps(instance._sections); };
   runtime.afterSlideOp = () => {
     try { sessionStorage.removeItem(OVERVIEW_OPEN_KEY); } catch { /* nothing kept */ }
     if (overviewEl) { toggleOverview(); toggleOverview(); }
@@ -3335,7 +3344,7 @@ export function init(userConfig = {}) {
     live: !printMode && (!captureMode || liveCapture) && !params.has('embedded'),
   });
   adoptSlideMedia = slideMediaDriver.adopt;
-  instance._slideMedia = slideMediaDriver;   // the Options tab tells it a clip's ask changed
+  runtime.slideMedia = slideMediaDriver;   // the Options tab tells it a clip's ask changed
   slideMediaDriver.adopt();
   instance.on('slide', slideMediaDriver.sync);
 
@@ -3347,10 +3356,10 @@ export function init(userConfig = {}) {
     current: () => instance._sections[instance.state.slide - 1],
     live: !printMode && (!captureMode || liveCapture) && !params.has('embedded'),
   });
-  instance._figures = figures;
+  runtime.figures = figures;
   // a token along a wire (BUILD_ENTRANCES, travel.js): coloured by the deck's concepts; its clock, for a harness
   configureTravel({ concepts: () => config.concepts ?? {} });
-  instance._travel = { tick: travelTick, running: travelling, finish: finishTravel, tokenOf };
+  runtime.travel = { tick: travelTick, running: travelling, finish: finishTravel, tokenOf };
   // the slide a deck opens on (a load, a deep link) is not an arrival: its values stand as written
   let figuresArrive = false;
   instance.on('slide', (e) => figures.arrive(figuresArrive ? e : {}, instance.state.step));
@@ -3473,6 +3482,7 @@ export function init(userConfig = {}) {
   const review = createReview({
     root,
     params,
+    runtime,
     overlays,
     instance,
     toast,
@@ -3706,7 +3716,7 @@ export function init(userConfig = {}) {
     try { return overflowingLabels(sec).map((x) => x.text.textContent); } finally { if (hidden) sec.classList.remove('pin-measure'); }
   }
   const deckCheck = createDeckCheck({
-    root, overlays, toast, instance: () => instance,
+    root, overlays, toast, instance: () => instance, runtime,
     goto: (n) => instance.goto(n, 0),
     measureOverflow,
     labelOverflows,
@@ -3727,7 +3737,7 @@ export function init(userConfig = {}) {
   });
   for (const ev of ['decklight:theme', 'decklight:concepts', 'decklight:layout']) root.addEventListener(ev, () => deckCheck.refresh());
   instance.check = () => deckCheck.check();
-  instance._deckCheck = deckCheck;
+  runtime.deckCheck = deckCheck;
   const fixture = editorFixture();
   access.start(fixture, installEditor);
 
@@ -3840,6 +3850,7 @@ export function init(userConfig = {}) {
     // this is the one that must not depend on another frame ever arriving.)
     watchOverflow(instance._sections);
     root.__decklight = instance;
+    if (exposeRuntime) runtimes.set(root, runtime);
     activeInstance = instance;
     instance._emit('ready', { slides: instance.state.totalSlides, print: true });
     return instance;
@@ -3882,6 +3893,7 @@ export function init(userConfig = {}) {
   figuresArrive = true;
 
   root.__decklight = instance;
+  if (exposeRuntime) runtimes.set(root, runtime);
   activeInstance = instance;
   instance._emit('ready', { slides: instance.state.totalSlides });
   // Last, and after `ready`: the welcome card is the only chrome
