@@ -2566,7 +2566,7 @@ decklight/
                  message log and the debug feed), blackout.js (B: the screen goes dark), export-cards.js (the video export's and the bundle's cards), zoom.js (the pinch zoom and its chip), onboarding.js (the first-open card
                  and the editing tour) + the decidable pieces engine.js's init() no longer holds, each unit-tested without a
                  browser: overflow.js (the guardrail's watch), slide-layout.js (the pinned title, the split and the guardrail's measure, per slide), playlist.js (module navigation), finder.js (the
-                 finder's index + ranking; slide-finder.js is its panel), layout.js (the L ring + its write-through), palette.js (what a typed
+                 finder's index + ranking; slide-finder.js is its panel), layout.js (the L ring + its write-through), layout-variants.js (the slide as the layout picker shows it in each cell), palette.js (what a typed
                  string means), palette-rows.js (the palette's commands, as data), palette-panel.js
                  (the palette itself), settings-panel.js (the Settings card), debuglog.js (the D ring buffer), overlay.js (backdrop, list selection, the
                  typeahead keyboard), preview.js (the iframe preview handshake the finder, the pickers and the
