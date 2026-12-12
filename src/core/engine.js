@@ -44,6 +44,8 @@ import { createMessages } from './messages.js';
 import { createSlideFinder } from './slide-finder.js';
 import { createPalettePanel } from './palette-panel.js';
 import { createSettingsPanel } from './settings-panel.js';
+import { createTouchChrome } from './touch-chrome.js';
+import { createOverview } from './overview.js';
 import { VIDEO_FORMATS, VIDEO_QUALITIES, VIDEO_SUBTITLES, VIDEO_RENDER_MODES, videoFileName } from '../../shared/video-options.mjs';
 import { slideTitle, slideBody } from './finder.js';
 import { createReview } from './review.js';
@@ -1574,99 +1576,26 @@ export function init(userConfig = {}) {
     controls.querySelector('.next').addEventListener('click', () => instance.next());
   }
 
-  // Touch chrome (mounted after narration is set up, below): phones and
-  // tablets have no keyboard, so surface the two controls a presenter needs
-  // there — fullscreen and sound (narration on/off). CSS shows the cluster
-  // only on pointer:coarse; desktop keeps F and V.
-  const TC_ICON = {
-    full: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
-    more: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
-    unfull: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
-    sound: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
-    mute: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M17 10l5 4M22 10l-5 4"/></svg>',
-  };
-  let fsBtn = null, soundBtn = null;
-  /** Can this page go fullscreen at all? Not on an iPhone: Safari there has no element fullscreen. */
-  const canFullscreen = () => document.fullscreenEnabled !== false
-    && typeof (root?.requestFullscreen ?? document.documentElement.requestFullscreen) === 'function';
-
-  // ----- the touch menu (⋯) — PRESENTING_CHROME ----------------------------
-  // A phone has no keyboard, and nearly everything past next and back was a
-  // key: the overview, the finder, the notes, the palette, the help. One ⋯
-  // button in the touch cluster opens them, as a short menu of big rows.
-  let touchMenuEl = null;
-  function closeTouchMenu() { touchMenuEl?.remove(); touchMenuEl = null; }
-  function toggleTouchMenu(anchor) {
-    if (touchMenuEl) { closeTouchMenu(); return; }
-    touchMenuEl = document.createElement('div');
-    touchMenuEl.className = 'decklight-touch-menu';
-    const list = document.createElement('div');
-    list.className = 'tm-list';
-    list.setAttribute('role', 'menu');
-    const rows = [
+  // The touch chrome (touch-chrome.js): the ⋯ cluster, its menu and the
+  // prompt to turn the phone. Mounted once narration is built, below.
+  const touch = createTouchChrome({
+    root, printMode, embedded: params.has('embedded'), deck: () => instance, narration: () => narration,
+    menu: [
       ['Overview', 'every slide at a glance', () => toggleOverview()],
       ['Find a slide', 'by title or words on it', () => openSlideFinder()],
       ['Notes', 'this slide\'s speaker notes', () => toggleEditor()],
       ['Commands', 'everything else', () => openPalette()],
       ['Help', 'what every key and gesture does', () => toggleHelp()],
-    ];
-    for (const [label, sub, run] of rows) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'tm-row';
-      b.setAttribute('role', 'menuitem');
-      b.innerHTML = `<span class="tm-label"></span><span class="tm-sub"></span>`;
-      b.querySelector('.tm-label').textContent = label;
-      b.querySelector('.tm-sub').textContent = sub;
-      b.addEventListener('click', (e) => { e.stopPropagation(); closeTouchMenu(); run(); });
-      list.appendChild(b);
-    }
-    touchMenuEl.appendChild(list);
-    // the backdrop closes it, and never reaches the slide's click-to-advance
-    touchMenuEl.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === touchMenuEl) closeTouchMenu(); });
-    root.appendChild(touchMenuEl);
-    const r = anchor?.getBoundingClientRect?.();
-    const box = root.getBoundingClientRect();
-    if (r) { list.style.left = `${r.left - box.left}px`; list.style.top = `${r.bottom - box.top + 8}px`; }
-    list.querySelector('.tm-row')?.focus();
-  }
-
-  // ----- turn the phone (PRESENTING_CHROME) --------------------------------
-  // A 16:9 slide on a phone held upright is a strip of text a few pixels
-  // tall, and nothing said that turning it would help. Said once a visit,
-  // while it is upright, and gone the moment it is turned.
-  let rotateEl = null;
-  const ROTATE_SEEN = 'decklight-rotate-said';
-  function syncRotateHint() {
-    const portrait = window.innerHeight > window.innerWidth * 1.15;
-    const wide = (instance?.config?.width ?? 16) > (instance?.config?.height ?? 9);
-    const coarse = window.matchMedia?.('(pointer: coarse)').matches === true;
-    let said = false;
-    try { said = sessionStorage.getItem(ROTATE_SEEN) === '1'; } catch { /* no storage: say it */ }
-    if (portrait && wide && coarse && !said && !printMode && !params.has('embedded')) {
-      if (rotateEl) return;
-      rotateEl = document.createElement('button');
-      rotateEl.type = 'button';
-      rotateEl.className = 'decklight-rotate-hint';
-      rotateEl.textContent = '↻ Turn your phone for a bigger slide';
-      rotateEl.addEventListener('click', (e) => { e.stopPropagation(); dropRotateHint(); });
-      root.appendChild(rotateEl);
-    } else if (rotateEl && !portrait) dropRotateHint();
-  }
-  function dropRotateHint() {
-    rotateEl?.remove();
-    rotateEl = null;
-    try { sessionStorage.setItem(ROTATE_SEEN, '1'); } catch { /* fine */ }
-  }
+    ],
+    toggleFullscreen: () => toggleFullscreen(),
+  });
+  const { syncSoundBtn } = touch;
 
   function toggleFullscreen() {
     const el = root || document.documentElement;
     if (document.fullscreenElement) document.exitFullscreen?.();
     else el.requestFullscreen?.()?.catch?.(() => {});
   }
-  document.addEventListener('fullscreenchange', () => {
-    if (fsBtn) fsBtn.innerHTML = document.fullscreenElement ? TC_ICON.unfull : TC_ICON.full;
-  });
   // The arrows and the slide number, in fullscreen and while the speaker view
   // is open (⇧F, Settings, palette). Shown by default, as they always were;
   // hidden, the room sees the slides and nothing else. Remembered per deck,
@@ -1694,13 +1623,6 @@ export function init(userConfig = {}) {
     if (open && !speakerPoll) speakerPoll = setInterval(syncSpeakerOpen, 1000);
     else if (!open && speakerPoll) { clearInterval(speakerPoll); speakerPoll = 0; }
   };
-  function syncSoundBtn() {
-    if (!soundBtn) return;
-    const on = narration.status().narrating;
-    soundBtn.innerHTML = on ? TC_ICON.sound : TC_ICON.mute;
-    soundBtn.setAttribute('aria-label', on ? 'Mute narration' : 'Play narration');
-    soundBtn.setAttribute('aria-pressed', String(on));
-  }
 
   if ((config.slideNumber || showChapterLabel) && !printMode) {
     slideNumEl = document.createElement('div');
@@ -1714,167 +1636,8 @@ export function init(userConfig = {}) {
   }
 
   // ----- overview / blackout / help ---------------------------------------
-  let overviewEl = null, ovSel = 0;
-  function ovColumns() {
-    return getComputedStyle(overviewEl).gridTemplateColumns.split(' ').length || 1;
-  }
-  function ovSelect(i) {
-    const cells = overviewEl.querySelectorAll('.ov-cell');
-    ovSel = Math.max(0, Math.min(i, cells.length - 1));
-    // its source read now, so ⌘C on it can answer at once (clipboard.js)
-    if (editmode.elementEditOn?.()) runtime.clipboard?.holdSlide?.(ovSel + 1);
-    cells.forEach((c, j) => { c.classList.toggle('ov-selected', j === ovSel); c.setAttribute('aria-selected', String(j === ovSel)); });
-    cells[ovSel]?.scrollIntoView({ block: 'nearest' });
-  }
-  function ovCommit() {
-    const target = ovSel + 1;
-    toggleOverview();
-    instance.goto(target, 0, { force: true });
-  }
-  function layoutOverview() {
-    // Minify each design-resolution frame to fit its grid cell. Rows are set
-    // here from the resolved column width (16:9): CSS-only intrinsic sizing
-    // (aspect-ratio, %-padding) contributes nothing to auto rows and collapses.
-    if (!overviewEl) return;
-    const cell = overviewEl.querySelector('.ov-cell');
-    if (!cell) return;
-    overviewEl.style.gridAutoRows = Math.round(cell.clientWidth * config.height / config.width) + 'px';
-    const scale = cell.clientWidth / config.width;
-    overviewEl.querySelectorAll('.ov-frame').forEach((f) => {
-      f.style.transform = `scale(${scale})`;
-    });
-  }
-  // The overview is where a deck is REARRANGED (PRESENTING, write mode): a
-  // cell drags to a new place, and each cell carries new / duplicate / delete.
-  // Every one is the same `POST /deck/edit/slide` the palette's rows and the
-  // element menu's Slide ▸ make, through editmode.slideOp, so one undo entry
-  // each. The write reloads the page; the overview reopens on the slide the
-  // server named, so a second drag follows the first without pressing O again.
-  const OVERVIEW_OPEN_KEY = 'decklight-overview-open:' + location.pathname;
-  let ovDrag = null;   // the index of the cell being dragged
-  function ovOp(op, i, to = null, kind = null) {
-    if (!editmode.available()) return;
-    try { sessionStorage.setItem(OVERVIEW_OPEN_KEY, '1'); } catch { /* no storage: the overview closes on reload, as before */ }
-    // a new slide stays a cell here: its title is not typed under the overview
-    editmode.slideOp(op, { slide: i + 1, to, kind, typeTitle: false }).catch(() => {
-      try { sessionStorage.removeItem(OVERVIEW_OPEN_KEY); } catch { /* nothing to clear */ }
-    });
-  }
-  /**
-   * The overview's + and N: the kinds every door to a new slide offers
-   * (editmode.chooseNewSlide), opened at the cell's + (or the cell itself),
-   * the new slide put after cell `i`.
-   */
-  function ovNew(i, at = null) {
-    if (!editmode.available()) return;
-    const cell = overviewEl?.querySelectorAll('.ov-cell')[i];
-    // the + when it is shown (on hover it is), else the cell's own corner
-    const plus = at ?? cell?.querySelector('.ov-new');
-    const r = (plus?.getBoundingClientRect().width ? plus : cell)?.getBoundingClientRect();
-    editmode.chooseNewSlide({ slide: i + 1, ...(r ? { x: r.left, y: r.bottom + 4 } : {}), run: (kind) => ovOp('new', i, null, kind) });
-  }
-  /** Where a drop over cell `i` would put the dragged slide: before it on the left half, after it on the right. */
-  function ovDropAt(cell, i, e) {
-    const r = cell.getBoundingClientRect();
-    const before = e.clientX < r.left + r.width / 2;
-    return { before, to: before ? i + 1 : i + 2 };
-  }
-  function ovClearDrop() {
-    overviewEl?.querySelectorAll('.ov-drop-before, .ov-drop-after').forEach((c) => c.classList.remove('ov-drop-before', 'ov-drop-after'));
-  }
-  function ovEditable(cell, i) {
-    const tools = document.createElement('div');
-    tools.className = 'ov-tools';
-    for (const [op, glyph, title] of [['new', '+', 'new slide after this one: choose its kind'], ['duplicate', '⧉', 'duplicate this slide'], ['delete', '🗑', `delete this slide (${UNDO_CHORD} takes it back)`]]) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = `ov-tool ov-${op}`;
-      b.title = title;
-      b.textContent = glyph;
-      b.addEventListener('click', (e) => { e.stopPropagation(); if (op === 'new') ovNew(i, b); else ovOp(op, i); });
-      tools.appendChild(b);
-    }
-    cell.appendChild(tools);
-    cell.draggable = true;
-    cell.addEventListener('dragstart', (e) => {
-      ovDrag = i;
-      cell.classList.add('ov-dragging');
-      try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i + 1)); } catch { /* a synthetic drag */ }
-    });
-    cell.addEventListener('dragend', () => { ovDrag = null; cell.classList.remove('ov-dragging'); ovClearDrop(); });
-    cell.addEventListener('dragover', (e) => {
-      if (ovDrag === null || ovDrag === i) return;
-      e.preventDefault();
-      try { e.dataTransfer.dropEffect = 'move'; } catch { /* a synthetic drag */ }
-      const { before } = ovDropAt(cell, i, e);
-      ovClearDrop();
-      cell.classList.add(before ? 'ov-drop-before' : 'ov-drop-after');
-    });
-    cell.addEventListener('drop', (e) => {
-      if (ovDrag === null || ovDrag === i) return;
-      e.preventDefault();
-      const from = ovDrag;
-      const { to } = ovDropAt(cell, i, e);
-      ovClearDrop();
-      // the slot after a later cell, or before an earlier one, counts the moved slide's own hole
-      const dest = from + 1 < to ? to - 1 : to;
-      if (dest !== from + 1) ovOp('move', from, dest);
-    });
-  }
-  function toggleOverview() {
-    runtime.figures?.finish();   // a value mid-count is cloned as written, never half-way
-    finishTravel();                // a token mid-trip is cloned where its step leaves it
-    if (overviewEl) {
-      window.removeEventListener('resize', layoutOverview);
-      overviewEl.remove(); overviewEl = null;
-      root.classList.remove('decklight-overview');
-      return;
-    }
-    if (!instance.state.totalSlides) return;
-    overviewEl = document.createElement('div');
-    overviewEl.className = 'decklight-overview-grid';
-    overviewEl.setAttribute('role', 'listbox');
-    overviewEl.setAttribute('aria-label', 'Slides');
-    const editable = editmode.available();
-    overviewEl.classList.toggle('ov-editable', editable);
-    instance._sections.forEach((s, i) => {
-      const cell = document.createElement('div');
-      cell.className = 'ov-cell' + (i === instance.state.slide - 1 ? ' ov-current' : '')
-        + (s.hasAttribute('data-hidden') ? ' ov-hidden' : '');   // dimmed and badged, still there to unhide
-      cell.setAttribute('role', 'option');
-      cell.setAttribute('aria-label', `Slide ${i + 1}: ${slideTitle(s, i, slideBody(s))}${s.hasAttribute('data-hidden') ? ' (hidden)' : ''}`);
-      const frame = document.createElement('div');
-      frame.className = 'ov-frame';
-      frame.style.width = config.width + 'px';
-      frame.style.height = config.height + 'px';
-      const clone = s.cloneNode(true);
-      clone.classList.add('active', 'ov-clone');
-      clone.querySelectorAll('aside.notes, aside.rehearse').forEach((a) => a.remove());
-      // Cloned radios share the original's group (same name, same document):
-      // inserting a checked clone UNCHECKS the live slide's input. Detach
-      // and inert them — the overview is a picture, not a form.
-      clone.querySelectorAll('input, button, select, textarea').forEach((inp) => {
-        inp.removeAttribute('name');
-        inp.disabled = true;
-      });
-      frame.appendChild(clone);
-      rescopeSvgIds(clone, `ov${i}-`);   // else url(#…) resolves to the hidden stage copy
-      applyNesting(clone);   // a clone of a slide never shown has not had its fills nested yet
-      cell.appendChild(frame);
-      const num = document.createElement('span');
-      num.className = 'ov-num';
-      num.textContent = String(i + 1);
-      cell.appendChild(num);
-      cell.addEventListener('click', () => { toggleOverview(); instance.goto(i + 1, 0, { force: true }); });
-      if (editable) ovEditable(cell, i);
-      overviewEl.appendChild(cell);
-    });
-    root.classList.add('decklight-overview');
-    root.appendChild(overviewEl);
-    layoutOverview();
-    ovSelect(instance.state.slide - 1);
-    window.addEventListener('resize', layoutOverview);
-  }
+  const overview = createOverview({ root, config, deck: () => instance, runtime, editmode: () => editmode });
+  const { toggle: toggleOverview } = overview;
 
   // ----- blackout (B) --------------------------------------------------------
   // B, or a clicker's black-screen button (it sends .). The voice pauses with
@@ -2083,26 +1846,8 @@ export function init(userConfig = {}) {
   overlays.register({ isOpen: fonts.isOpen, close: fonts.close, transient: true, keydown: fonts.keydown });
   overlays.register({ isOpen: settingsPanel.isOpen, close: settingsPanel.close, transient: true, keydown: settingsPanel.keydown });
   overlays.register({ isOpen: finder.isOpen, close: finder.close, transient: true, keydown: finder.keydown });
-  overlays.register({
-    isOpen: () => !!overviewEl,
-    close: toggleOverview,
-    keydown(e) {
-      switch (e.key) {
-        case 'ArrowRight': ovSelect(ovSel + 1); break;
-        case 'ArrowLeft': ovSelect(ovSel - 1); break;
-        case 'ArrowDown': ovSelect(ovSel + ovColumns()); break;
-        case 'ArrowUp': ovSelect(ovSel - ovColumns()); break;
-        case 'Enter': case ' ': ovCommit(); break;
-        case 'o': case 'O': case 'Escape': toggleOverview(); break;
-        // the selected cell, rearranged from the keyboard (write mode)
-        case 'Backspace': case 'Delete': if (editmode.available()) ovOp('delete', ovSel); break;
-        case 'n': case 'N': if (editmode.available()) ovNew(ovSel); break;
-        case 'd': case 'D': if (editmode.available()) ovOp('duplicate', ovSel); break;
-        default: return false;
-      }
-      return true;
-    },
-  });
+  overlays.register({ isOpen: overview.isOpen, close: toggleOverview, keydown: overview.keydown });
+
 
   // The messages key: physically the one left of "1". `code` is the layout-
   // independent name for that position; the `key` fallbacks cover browsers or
@@ -2353,10 +2098,10 @@ export function init(userConfig = {}) {
         break;
       case '?': toggleHelp(); break;
       case 'Escape':
-        if (touchMenuEl) { closeTouchMenu(); break; }
+        if (touch.menuOpen()) { touch.closeMenu(); break; }
         if (cancelCyclePending()) break;
         if (zoom.k !== 1 && !overlays.active()) { resetZoom(); break; }
-        if (overviewEl) toggleOverview();
+        if (overview.isOpen()) toggleOverview();
         // the two panels that are not overlays (they take no keys of their
         // own) still close on Esc, like every other panel
         else if (helpEl) toggleHelp();
@@ -2384,7 +2129,7 @@ export function init(userConfig = {}) {
     const sec = e.target?.closest?.('section');
     if (!sec || !sec.closest('.decklight-stage') || sec.closest('.decklight-overview')) return;
     if (e.target.closest(OWN_CLICKS)) return;
-    if (editmode.elementEditOn() || overlays.active() || overviewEl || helpEl || blackoutEl) return;
+    if (editmode.elementEditOn() || overlays.active() || overview.isOpen() || helpEl || blackoutEl) return;
     if (hud.annotator?.active || zoom.k !== 1) return;
     if (String(window.getSelection?.() ?? '').trim()) return;
     instance.next();
@@ -2396,7 +2141,7 @@ export function init(userConfig = {}) {
     if (touchX == null || zoom.k !== 1) return;   // a zoomed slide is panned, not turned
     // A swipe inside a picker, a panel or a card scrolls THAT; it never turns
     // the slide behind it (PRESENTING_NAVIGATION).
-    if (overlays.active() || overviewEl || helpEl || touchMenuEl
+    if (overlays.active() || overview.isOpen() || helpEl || touch.menuOpen()
       || e.target?.closest?.('.decklight-narr, .decklight-welcome, .decklight-help, .decklight-overview, .decklight-touch-menu')) { touchX = null; return; }
     const dx = e.changedTouches[0].clientX - touchX;
     if (Math.abs(dx) > 40) (dx < 0 ? instance.next() : instance.prev());
@@ -2519,7 +2264,7 @@ export function init(userConfig = {}) {
     // cover the stage with their own element: the gesture there belongs to
     // whatever is under the fingers. A docked panel being open is no reason
     // not to zoom the slide next to it.
-    const onStage = (t) => !overviewEl && (t === root || stage.contains(t));
+    const onStage = (t) => !overview.isOpen() && (t === root || stage.contains(t));
     root.addEventListener('wheel', (e) => {
       if (e.ctrlKey) {
         // a pinch on a trackpad: never the page's zoom, wherever it lands…
@@ -2561,8 +2306,7 @@ export function init(userConfig = {}) {
   // a slide's group changed in place (the Slide tab's Step): its run is numbered and drawn again
   runtime.redrawSteps = () => { instance._steps = setupSteps(instance._sections); };
   runtime.afterSlideOp = () => {
-    try { sessionStorage.removeItem(OVERVIEW_OPEN_KEY); } catch { /* nothing kept */ }
-    if (overviewEl) { toggleOverview(); toggleOverview(); }
+    overview.afterSlideOp();
   };
 
   // ----- what a screen reader hears (PRESENTING_CHROME) ---------------------
@@ -2865,12 +2609,8 @@ export function init(userConfig = {}) {
       refreshSlide, setHidden,
       present: access.connectPresenting,
       upstream: access.readOnly.history,
-      overviewSlide: () => (overviewEl ? ovSel + 1 : null),
-      toggleOverviewAfterReload: () => {
-        let again = false;
-        try { again = sessionStorage.getItem(OVERVIEW_OPEN_KEY) === '1'; sessionStorage.removeItem(OVERVIEW_OPEN_KEY); } catch { /* no storage */ }
-        if (again && !overviewEl) toggleOverview();
-      },
+      overviewSlide: overview.selected,
+      toggleOverviewAfterReload: overview.reopenAfterReload,
       takePendingReview: () => {
         const pending = reviewOpenWanted;
         reviewOpenWanted = false;
@@ -3071,49 +2811,8 @@ export function init(userConfig = {}) {
     window.addEventListener('keydown', arm, { once: true });
   }
 
-  // ----- touch controls (mount) -------------------------------------------
-  // Everything they need (toggleFullscreen, narration) is now in scope.
-  // ⋯ always; fullscreen where the browser has it (an iPhone has none, and
-  // a button that does nothing is worse than none); sound only when
-  // narration is available.
-  if (!printMode) {
-    const tc = document.createElement('div');
-    tc.className = 'decklight-touch-controls';
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'decklight-touch-btn decklight-touch-more';
-    more.setAttribute('aria-label', 'More: overview, find a slide, notes, commands, help');
-    more.setAttribute('aria-haspopup', 'menu');
-    more.innerHTML = TC_ICON.more;
-    more.addEventListener('click', (e) => { e.stopPropagation(); toggleTouchMenu(more); });
-    tc.appendChild(more);
-    if (canFullscreen()) {
-      fsBtn = document.createElement('button');
-      fsBtn.type = 'button';
-      fsBtn.className = 'decklight-touch-btn';
-      fsBtn.setAttribute('aria-label', 'Fullscreen');
-      fsBtn.innerHTML = TC_ICON.full;
-      fsBtn.addEventListener('click', toggleFullscreen);
-      tc.appendChild(fsBtn);
-    }
-    if (narration.status().hasTracks) {
-      soundBtn = document.createElement('button');
-      soundBtn.type = 'button';
-      soundBtn.className = 'decklight-touch-btn';
-      // swallow pointerdown so the ?voiceover first-gesture arm (on window)
-      // doesn't fire on this very tap and immediately undo the toggle
-      soundBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
-      // playDefault, not toggleNarration: narration is off until chosen, and
-      // a tap on a speaker icon IS the choosing — a phone has no V key to be
-      // sent to (narration.playDefault)
-      soundBtn.addEventListener('click', () => narration.playDefault());
-      tc.appendChild(soundBtn);
-      syncSoundBtn();
-    }
-    root.appendChild(tc);
-    syncRotateHint();
-    window.addEventListener('resize', syncRotateHint);
-  }
+  // ----- touch controls (mount): everything they need is in scope now ------
+  if (!printMode) touch.mount();
 
   instance.saveGeneratedTheme = (name) => saveGeneratedTheme(name); // ⌃⇧T; name skips the prompt
 
