@@ -20,6 +20,7 @@ import { isImeKey } from './overlay.js';
 import { createDock } from './dock.js';
 import { createEditCommit } from './edit-commit.js';
 import { boundedFetch } from './devmode.js';
+import { TOAST } from './durations.js';
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : (w.endsWith('ch') ? 'es' : 's')}`;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -96,9 +97,9 @@ export function createFindReplace({ root, overlays, toast, instance, runtime, ed
       const j = await commit.post(EDIT_ROUTES.postReplace, {
         find: state.find, replace: state.replace, opts: state.opts, expect: state.count, ...(only ? { only } : {}),
       }, { quiet: false });
-      toast(`replaced ${plural(j.count, 'match')}: one undo takes ${j.count === 1 ? 'it' : 'them all'} back`, 3200);
+      toast(`replaced ${plural(j.count, 'match')}: one undo takes ${j.count === 1 ? 'it' : 'them all'} back`, TOAST.normal);
     } catch (e) {
-      toast(`nothing replaced: ${commit.why(e)}`, 6000);
+      toast(`nothing replaced: ${commit.why(e)}`, TOAST.sentence);
     } finally {
       state.busy = false;
       if (el) await search();
@@ -191,7 +192,7 @@ export function createFindReplace({ root, overlays, toast, instance, runtime, ed
 
   function open() {
     if (el) { el.querySelector('[name="fr-find"]')?.focus(); return; }
-    if (!em()?.available?.()) { toast('find and replace is write mode’s: it changes the deck’s file', 3200); return; }
+    if (!em()?.available?.()) { toast('find and replace is write mode’s: it changes the deck’s file', TOAST.normal); return; }
     overlays.opening();
     el = document.createElement('div');
     el.className = 'decklight-narr decklight-dockable decklight-findreplace';

@@ -15,6 +15,7 @@ import { DUPLICATE_CHORD, GROUP_CHORD, IS_MAC, UNDO_CHORD, UNGROUP_CHORD } from 
 import { activeOption, closeOnBackdrop, isImeKey, mountOverlay, selectInList } from './overlay.js';
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { forgetReselect, reselectAfterReload } from './editbar.js';
+import { TOAST } from './durations.js';
 
 /**
  * The element menu, the element commits, and the tools set from outside.
@@ -90,7 +91,7 @@ export function createElementMenu(ctx) {
     // parsed) — same reason a removed-markdown slide has nothing for the
     // notes editor to key off either.
     if (sec.hasAttribute('data-markdown-removed')) {
-      toast('this slide has no per-element source mapping (data-markdown, removed in 0.3.0) — edit the file directly', 3400);
+      toast('this slide has no per-element source mapping (data-markdown, removed in 0.3.0) — edit the file directly', TOAST.normal);
       return null;
     }
     const child = topLevelChild(sec, node);
@@ -461,8 +462,8 @@ export function createElementMenu(ctx) {
   }
   /** Duplicate what `t` selects (the menu's Duplicate, ⌘D): a diagram's shape there, anything else in the file. */
   function duplicateElement(t) {
-    if (!ctx.editAvailable) { toast(cannot('duplicating'), 3200); return null; }
-    if (!canDuplicate(t)) { toast('select an element to duplicate it', 2200); return null; }
+    if (!ctx.editAvailable) { toast(cannot('duplicating'), TOAST.normal); return null; }
+    if (!canDuplicate(t)) { toast('select an element to duplicate it', TOAST.short); return null; }
     const svg = shapes?.diagramOf(t);
     if (svg && t.node && t.node !== svg && t.node !== t.top) return shapes.duplicate(t);
     return addContent.duplicate(t);
@@ -521,7 +522,7 @@ export function createElementMenu(ctx) {
 
   /** A message about something just removed, with an Undo button on it, gone on its own after a while. */
   function undoToast(said, ms = 9000) {
-    if (!actionToast) { toast(`${said} — ${UNDO_CHORD} takes it back`, 4000); return; }
+    if (!actionToast) { toast(`${said} — ${UNDO_CHORD} takes it back`, TOAST.long); return; }
     const t = actionToast(said, [[`Undo (${UNDO_CHORD})`, () => { deckHistory('undo'); }]]);
     setTimeout(() => t.close?.(), ms);
   }
@@ -529,11 +530,11 @@ export function createElementMenu(ctx) {
   async function commitRemove(target = menuTarget, { whole = false } = {}) {
     const { slide, index } = target;
     closeElementMenu();
-    if (index === null) { toast('nothing selected to remove', 2000); return; }
+    if (index === null) { toast('nothing selected to remove', TOAST.brief); return; }
     // a node picked inside a diagram goes alone, by the file's path to it
     const node = whole ? null : target.node && target.node !== target.top ? target.node : null;
     const path = node ? pathFrom(target.top, node) : null;
-    if (node && !path) { toast('that node is the engine’s, not the file’s — nothing to remove', 2600); return; }
+    if (node && !path) { toast('that node is the engine’s, not the file’s — nothing to remove', TOAST.short); return; }
     // a block inside a column goes in place: the page takes it off as the file does, no reload
     const sec = target.top?.closest?.('section');
     if (node && atDepth(target.top, node) && sec && !sec.hasAttribute('data-template') && !sec.querySelector('.terminal, video, audio, iframe, canvas')) {
@@ -544,7 +545,7 @@ export function createElementMenu(ctx) {
         instance.refreshSlide?.(sec);
         undoToast(`removed from slide ${slide}`);
       } catch (e) {
-        toast(`remove failed: ${commit.why(e)}`, 6000);
+        toast(`remove failed: ${commit.why(e)}`, TOAST.sentence);
       }
       return;
     }
@@ -556,11 +557,11 @@ export function createElementMenu(ctx) {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || res.status);
       if (j.changed) {
-        toast('element removed — reloading', 1600);
+        toast('element removed — reloading', TOAST.brief);
         try { sessionStorage.setItem(SAID_KEY, JSON.stringify({ said: `element removed from slide ${slide}`, undo: true, t: Date.now() })); } catch { /* said here only */ }
       } else toast('nothing to remove');
     } catch (e) {
-      toast(`remove failed: ${String(e.message || e)}`, 6000);
+      toast(`remove failed: ${String(e.message || e)}`, TOAST.sentence);
     }
   }
 
@@ -571,7 +572,7 @@ export function createElementMenu(ctx) {
     // in place where it can be (build-edit.js): the page shows it, the slide steps to it, one undo
     if (buildEdit && node) { await buildEdit.set(node, { effect }, effect === null ? 'build removed' : `effect: ${effect}`); return; }
     const path = node && node !== top ? pathFrom(top, node) : [];
-    if (!path) { toast('that node is the engine’s, not the file’s — give its block the build', 2600); return; }
+    if (!path) { toast('that node is the engine’s, not the file’s — give its block the build', TOAST.short); return; }
     // the page the write reloads selects it again, and so steps the slide to
     // the click that shows it: a build given on step 0 does not hide it
     reselectAfterReload({ slide, index, path });
@@ -586,7 +587,7 @@ export function createElementMenu(ctx) {
       toast(effect === null ? 'effect removed — reloading' : `effect: ${effect} — reloading`);
     } catch (e) {
       forgetReselect();
-      toast(`effect save failed: ${String(e.message || e)}`, 6000);
+      toast(`effect save failed: ${String(e.message || e)}`, TOAST.sentence);
     }
   }
 
@@ -604,8 +605,8 @@ export function createElementMenu(ctx) {
     const { slide, index, top, clicked } = menuTarget;
     const here = conceptOf(top, clicked);
     closeElementMenu();
-    if (!here) { toast('nothing here to name — right-click a shape in a diagram', 2600); return; }
-    if (name !== null && !/^[a-z][a-z0-9-]{0,40}$/i.test(name)) { toast('a concept is a name: letters, digits and dashes, starting with a letter', 3200); return; }
+    if (!here) { toast('nothing here to name — right-click a shape in a diagram', TOAST.short); return; }
+    if (name !== null && !/^[a-z][a-z0-9-]{0,40}$/i.test(name)) { toast('a concept is a name: letters, digits and dashes, starting with a letter', TOAST.normal); return; }
     // the engine's concept tools write it in place and offer the look-alikes;
     // without them (a harness), the old one-shape write and its reload
     if (conceptTools) { await conceptTools.attach([here.el], name); return; }
@@ -664,7 +665,7 @@ export function createElementMenu(ctx) {
       if (!res.ok) throw new Error(j.error || res.status);
       toast(!j.changed ? 'concept unchanged' : name === null ? `detached from its concept — reloading · ${UNDO_CHORD} takes it back` : `now the “${name}” concept — reloading · ${UNDO_CHORD} takes it back`);
     } catch (e) {
-      toast(`concept not saved: ${String(e.message || e)}`, 6000);
+      toast(`concept not saved: ${String(e.message || e)}`, TOAST.sentence);
     }
   }
   /** "New concept…": a name typed into the menu itself; ⏎ sets it, Esc goes back. */

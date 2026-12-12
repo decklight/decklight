@@ -14,6 +14,7 @@ import { isImeKey, mountOverlay } from './overlay.js';
 import { boundedFetch } from './devmode.js';
 import { dedentHtml } from './htmlfmt.js';
 import { SAVE_CHORD_HINT } from './undo-chord.js';
+import { TOAST } from './durations.js';
 
 /**
  * The HTML editor for one element, its dock, and its overlay registrations.
@@ -69,7 +70,7 @@ export function createContentEditor(ctx) {
     contentDraft = null;
     if (d && d.was !== null && d.text !== d.was) {
       keptHtml = d;
-      toast(`your HTML edit is kept: open element ${d.index}'s HTML on slide ${d.slide} again to finish it`, 4200);
+      toast(`your HTML edit is kept: open element ${d.index}'s HTML on slide ${d.slide} again to finish it`, TOAST.long);
     }
     contentHold?.(); contentHold = null;
     contentEl?.remove(); contentEl = null;
@@ -162,7 +163,7 @@ export function createContentEditor(ctx) {
       } catch (e) {
         forgetEditorOpen();   // no reload is coming
         sourceWas = was;
-        toast(`save failed${ctx.offline ? ': the edit server is not answering' : `: ${String(e.message || e)}`} — your HTML is still in the box`, 6000);
+        toast(`save failed${ctx.offline ? ': the edit server is not answering' : `: ${String(e.message || e)}`} — your HTML is still in the box`, TOAST.sentence);
       }
     };
     ta.addEventListener('keydown', (e) => {
@@ -222,7 +223,7 @@ export function createContentEditor(ctx) {
         pre.scrollTop = 0;
       } catch (e) {
         ta.value = '';
-        toast(`could not read the element's source: ${String(e.message || e)}`, 6000);
+        toast(`could not read the element's source: ${String(e.message || e)}`, TOAST.sentence);
       }
     })();
   }

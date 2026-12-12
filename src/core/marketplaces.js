@@ -28,6 +28,7 @@ import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { escapeHtml } from '../../shared/escape.mjs';
 import { mountOverlay, isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 const KINDS = [['design-system', 'design system', 'design systems'], ['theme', 'theme', 'themes'], ['font', 'font', 'fonts']];
 
@@ -343,7 +344,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
       const behind = (j.marketplaces ?? []).filter((r) => r.state === 'behind' || r.state === 'unfetched').map((r) => r.name);
       debugLog('marketplace', `checked ${j.marketplaces?.length ?? 0}: ${behind.length ? `behind ${behind.join(', ')}` : 'all current'}`);
     } catch (e) {
-      toast(`could not check the marketplaces — ${e.message ?? e}`, 6000);
+      toast(`could not check the marketplaces — ${e.message ?? e}`, TOAST.sentence);
     } finally { busy = null; }
     render();
   }
@@ -364,7 +365,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
       onChanged(j);
       if (show) {
         const what = changesPhrase(j.changes);
-        toast(`updated ${m.name}${what ? ` — ${what}` : j.changes?.first ? ` — ${offeredPhrase(j.counts) || 'fetched'}` : ' — nothing in the catalog changed'}`, 5000);
+        toast(`updated ${m.name}${what ? ` — ${what}` : j.changes?.first ? ` — ${offeredPhrase(j.counts) || 'fetched'}` : ' — nothing in the catalog changed'}`, TOAST.read);
         news = { name: m.name, changes: j.changes, newer: j.newer ?? [], behind: j.behind ?? [] };
         view = 'news';
         render();
@@ -372,7 +373,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
       return true;
     } catch (e) {
       busy = busy?.all ? { all: true } : null;
-      toast(`${m.name} was not updated — ${e.message ?? e}`, 8000);
+      toast(`${m.name} was not updated — ${e.message ?? e}`, TOAST.linger);
       render();
       return false;
     }
@@ -382,13 +383,13 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
   async function updateAll() {
     if (busy || !list) return;
     const due = list.filter((m) => isBehind(m, checks.get(m.name)));
-    if (!due.length) { toast(checkedAt ? 'every marketplace is up to date' : 'C first: nothing has been checked yet', 3200); return; }
+    if (!due.length) { toast(checkedAt ? 'every marketplace is up to date' : 'C first: nothing has been checked yet', TOAST.normal); return; }
     busy = { all: true };
     let done = 0;
     for (const m of due) if (await update(m, { show: false })) done++;
     busy = null;
     render();
-    toast(`updated ${done} of ${due.length} marketplace${due.length === 1 ? '' : 's'}${done ? ' — W on a row says what\'s new' : ''}`, 5000);
+    toast(`updated ${done} of ${due.length} marketplace${due.length === 1 ? '' : 's'}${done ? ' — W on a row says what\'s new' : ''}`, TOAST.read);
   }
 
   /** O: check for updates when decklight starts, or stop. Said in a toast, and on the screen. */
@@ -399,9 +400,9 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
       autoCheck = { on: j.on, ask: false };
       debugLog('marketplace', `auto-check ${j.on ? 'on' : 'off'}`);
       toast(j.on ? 'checks the marketplaces for updates when decklight starts — at most twice a day, and only offers'
-        : 'no longer checks the marketplaces when decklight starts — C still does', 4200);
+        : 'no longer checks the marketplaces when decklight starts — C still does', TOAST.long);
     } catch (e) {
-      toast(`could not change the auto-check — ${e.message ?? e}`, 6000);
+      toast(`could not change the auto-check — ${e.message ?? e}`, TOAST.sentence);
     }
     render();
   }
@@ -455,7 +456,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
       const j = await call('POST', EDIT_ROUTES.postMarketplaceAdd.path, { spec: plan.spec, ref: plan.ref ?? null, confirm: true });
       debugLog('marketplace', `${j.refreshed ? 'refreshed' : 'registered'} ${j.name} from ${j.spec}`);
       const offers = offeredPhrase(j.counts);
-      toast(`${j.refreshed ? 'refreshed' : 'registered'} ${j.name ?? j.spec}${offers ? ` — ${offers}` : ' — it offers no design system, theme or font'}`, 6000);
+      toast(`${j.refreshed ? 'refreshed' : 'registered'} ${j.name ?? j.spec}${offers ? ` — ${offers}` : ' — it offers no design system, theme or font'}`, TOAST.sentence);
       busy = null;
       if (j.name) checks.set(j.name, { name: j.name, state: 'current' });
       const backTo = then;
@@ -490,7 +491,7 @@ export function createMarketplaces({ root, base, toast, onChanged = () => {}, mi
    */
   function open({ view: start = 'list', then: backTo = null, update: name = null } = {}) {
     if (el) return;
-    if (base() === null) { toast('marketplaces are managed in write mode — or decklight marketplace list', 3200); return; }
+    if (base() === null) { toast('marketplaces are managed in write mode — or decklight marketplace list', TOAST.normal); return; }
     el = document.createElement('div');
     el.className = 'decklight-narr decklight-record decklight-marketplaces';
     el.innerHTML = '<div class="narr-card" role="dialog" aria-label="Marketplaces"></div>';

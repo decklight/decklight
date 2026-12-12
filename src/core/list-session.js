@@ -30,6 +30,7 @@ import { slideClickMatch } from './narration.js';
 import { clickMismatchText } from '../../shared/click-match.mjs';
 import { placeUnordered, orderGroups } from './buildlist.js';
 import { writesPlainText } from './letter-writing.js';
+import { TOAST } from './durations.js';
 
 const isList = (n) => n?.nodeType === 1 && (n.tagName === 'UL' || n.tagName === 'OL');
 const isCell = (n) => n?.nodeType === 1 && (n.tagName === 'TD' || n.tagName === 'TH');
@@ -169,8 +170,8 @@ export function createListSessions(ctx) {
       if (g >= 0 && instance.state.step < g + 1) instance.goto(slide, g + 1);
     }
     const now = clicksOf(slide);
-    if (now && !sameClicks(now, before)) toast(`${said}. Slide ${slide}: ${clickMismatchText(now)}`, 7000);
-    else toast(said, 1200);
+    if (now && !sameClicks(now, before)) toast(`${said}. Slide ${slide}: ${clickMismatchText(now)}`, TOAST.error);
+    else toast(said, TOAST.flash);
   }
 
   /**
@@ -386,11 +387,11 @@ export function createListSessions(ctx) {
       } else if (move) {
         to = moveItem(s.doc, key, move);
         if (to) to.offset = at;
-        else toast(move < 0 ? 'already the first point of its list' : 'already the last point of its list', 1600);
+        else toast(move < 0 ? 'already the first point of its list' : 'already the last point of its list', TOAST.brief);
       } else {
         to = (shift ? outdentItem : indentItem)(s.doc, key);
         if (to) to.offset = at;
-        else if (!shift) toast('the first point has nothing above it to go under', 1800);
+        else if (!shift) toast('the first point has nothing above it to go under', TOAST.brief);
       }
       if (!to) return;
       s.structural = true;
@@ -421,7 +422,7 @@ export function createListSessions(ctx) {
       placeNewPoints(cur.slide);
     } catch (e) {
       ctx.strand(cur, s.root);
-      toast(ctx.notSaved('the list', e), 7000);
+      toast(ctx.notSaved('the list', e), TOAST.error);
     }
   }
 
@@ -513,7 +514,7 @@ export function createListSessions(ctx) {
       afterWrite(cur.slide, cellAt(s.table, ...at0), s.before, 'saved');
     } catch (e) {
       ctx.strand(cur, s.table);
-      toast(ctx.notSaved('the table', e), 7000);
+      toast(ctx.notSaved('the table', e), TOAST.error);
     }
   }
 
@@ -552,7 +553,7 @@ export function createListSessions(ctx) {
         const shown = op === 'row-above' || op === 'row-below' ? row + 1 : row;
         afterWrite(where.slide, cellAt(table, shown, 0), before, said);
       } catch (e) {
-        toast(`table not changed: ${String(e?.message || e)}`, 6000);
+        toast(`table not changed: ${String(e?.message || e)}`, TOAST.sentence);
       }
     })();
     editmode.trackWrite?.(job);

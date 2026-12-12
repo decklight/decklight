@@ -62,6 +62,7 @@ import { wordDiff, diffCounts, refineRuns, diffHunks, punctuationOnly } from './
 import { notesSegments } from './speaker.js';
 import { readPref, writePref } from './prefs.js';
 import { deckFetch, sessionUrl } from './session.js';
+import { TOAST } from './durations.js';
 
 /** The element's place under `root`, as child indexes. */
 const pathOf = (root, el) => {
@@ -471,7 +472,7 @@ export function createFixReview({
       const r = await deckFetch(`${base()}${EDIT_ROUTES.getCandidate.path}${id ? `?id=${encodeURIComponent(id)}` : ''}`);
       j = await r.json();
       if (!r.ok || !j.ok) throw new Error(j.error || r.status);
-    } catch (e) { toast(`nothing to review — ${String(e.message || e)}`, 3000); return; }
+    } catch (e) { toast(`nothing to review — ${String(e.message || e)}`, TOAST.normal); return; }
     cand = j;
     decisions = new Map();
     adjusting = j.adjusting ?? null;
@@ -986,10 +987,10 @@ export function createFixReview({
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || r.status);
-      if (adjusting === key) toast(`🤖 ${j.agent} is adjusting ${placeOf(key)}…`, 2400);
+      if (adjusting === key) toast(`🤖 ${j.agent} is adjusting ${placeOf(key)}…`, TOAST.short);
     } catch (e) {
       if (adjusting === key) adjusting = null;
-      toast(`could not ask for the change — ${String(e.message || e)}`, 6000);
+      toast(`could not ask for the change — ${String(e.message || e)}`, TOAST.sentence);
     } finally { if (el) { paintDecision(); paintRail(); } }
   }
 
@@ -1001,17 +1002,17 @@ export function createFixReview({
     if (!el || !cand || d?.id !== cand.id) return;
     const key = d.adjusted ?? adjusting;
     adjusting = null;
-    if (!d.ok) { toast(`the agent left ${placeOf(key)} as it was`, 3000); paintDecision(); paintRail(); return; }
+    if (!d.ok) { toast(`the agent left ${placeOf(key)} as it was`, TOAST.normal); paintDecision(); paintRail(); return; }
     try {
       const r = await deckFetch(`${base()}${EDIT_ROUTES.getCandidate.path}?id=${encodeURIComponent(cand.id)}`);
       const j = await r.json();
       if (!j.ok) throw new Error(j.error);
       cand = j;
-    } catch { toast('the adjusted proposal could not be read — Esc discards it', 4000); return; }
+    } catch { toast('the adjusted proposal could not be read — Esc discards it', TOAST.long); return; }
     decisions.delete(key);
     // a decision on a slide the adjustment took away goes with it
     for (const k of [...decisions.keys()]) if (!unitOf(k)) decisions.delete(k);
-    toast(`${placeOf(key)} adjusted — decide on it again`, 2600);
+    toast(`${placeOf(key)} adjusted — decide on it again`, TOAST.short);
     await reload({ focus: key });
   }
 
@@ -1021,7 +1022,7 @@ export function createFixReview({
       const d = decisions.get(u.key);
       return all ? d?.state !== 'rejected' : d?.state === 'approved';
     }).map((u) => u.key);
-    if (!take.length) { toast(all ? 'every change is rejected — Esc discards it all' : 'nothing approved yet — A approves a slide', 2600); return; }
+    if (!take.length) { toast(all ? 'every change is rejected — Esc discards it all' : 'nothing approved yet — A approves a slide', TOAST.short); return; }
     const rejected = [...decisions].filter(([, d]) => d.state === 'rejected').map(([key, d]) => ({ key, comment: d.comment }));
     busy = true;
     paintDecision();
@@ -1036,13 +1037,13 @@ export function createFixReview({
       if (j.changed && j.commit) {
         try { sessionStorage.setItem(commitKey, JSON.stringify({ ...j.commit, said: j.said, at: Date.now() })); } catch { /* no storage: no draft */ }
       }
-      toast(j.said, 4000);
+      toast(j.said, TOAST.long);
       cand = null;
       teardown();
     } catch (e) {
       busy = false;
       if (el) paintDecision();
-      toast(`could not apply it — ${String(e.message || e)}`, 5000);
+      toast(`could not apply it — ${String(e.message || e)}`, TOAST.read);
     }
   }
 
@@ -1056,7 +1057,7 @@ export function createFixReview({
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: c.id }),
       });
     } catch { /* the next proposal replaces it anyway */ }
-    toast('discarded — the deck is unchanged', 2600);
+    toast('discarded — the deck is unchanged', TOAST.short);
   }
 
   function teardown() {
@@ -1084,7 +1085,7 @@ export function createFixReview({
   function flipAllBuilds() {
     const on = !allBuilds();
     writePref(ALL_BUILDS_PREF, on ? 'on' : null);
-    toast(on ? '← → walk every build' : '← → step only the builds the change shows', 2200);
+    toast(on ? '← → walk every build' : '← → step only the builds the change shows', TOAST.short);
   }
 
   function keydown(e) {

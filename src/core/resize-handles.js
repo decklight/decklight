@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { TOAST } from './durations.js';
+
 /**
  * Resize handles on a selected element (PRESENTING_EDITING): one set at a
  * time, shared by every kind of thing that resizes.
@@ -134,7 +136,7 @@ export function createResizeHandles({ root, instance, editmode, toast, say = (w)
     if (e.button !== 0 || !el) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!editmode()?.available?.()) { toast(say(`resizing the ${spec.label}`), 3200); return; }
+    if (!editmode()?.available?.()) { toast(say(`resizing the ${spec.label}`), TOAST.normal); return; }
     const node = el, s = spec, k = scale();
     const was = s.snapshot(node);
     const r0 = node.getBoundingClientRect();

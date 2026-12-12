@@ -36,6 +36,7 @@ import {
   resolveAnchor, VERDICT_NOTE, indexSlides, foldReview,
 } from '../../shared/review-anchor.mjs';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 // ── anchoring ─────────────────────────────────────────────────────────────
 //
@@ -663,7 +664,7 @@ export function createReview({
     const d = composeEl ? composeText() : null;
     if (d?.text.trim()) {
       composeKept = d;
-      toast(`your comment on slide ${d.slide} is kept: ⇧M there opens it again`, 3600);
+      toast(`your comment on slide ${d.slide} is kept: ⇧M there opens it again`, TOAST.normal);
     }
     composeText = () => null;
     composeEl?.remove(); composeEl = null;

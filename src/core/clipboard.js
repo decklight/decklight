@@ -24,6 +24,7 @@ import { imageFiles } from './authoring.js';
 import { innerPath } from './editbar.js';
 import { pastedWords } from './list-edit.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 /** The comment a copied element starts with in the clipboard's html: no new attribute, and a paste knows it is ours. */
 export const ELEMENT_MARK = '<!--decklight:element-->';
@@ -220,7 +221,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
   /** Put slide `n` on `e`'s clipboard; true when it did. */
   function fillSlide(e, n) {
     e.preventDefault();
-    if (slideHeld?.slide !== n || !slideHeld.html) { holdSlide(n); toast('still reading the slide from the file: copy again in a moment', 2400); return false; }
+    if (slideHeld?.slide !== n || !slideHeld.html) { holdSlide(n); toast('still reading the slide from the file: copy again in a moment', TOAST.short); return false; }
     e.clipboardData.setData('text/html', SLIDE_MARK + slideHeld.html);
     const tpl = document.createElement('template');
     tpl.innerHTML = slideHeld.html;
@@ -236,7 +237,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
     if (!t) return false;
     if (!held || held.key !== keyOf(t) || !held.html) {
       e.preventDefault();
-      toast(`still reading it from the file: ${verb} again in a moment`, 2400);
+      toast(`still reading it from the file: ${verb} again in a moment`, TOAST.short);
       hold(t);
       return false;
     }
@@ -253,7 +254,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
     const slide = wantSlide ?? overviewSlide();
     wantSlide = null;
     if (slide && editmode.elementEditOn?.() && editmode.available?.() !== false && !typingTarget(e.target)) {
-      if (fillSlide(e, slide)) toast(`slide ${slide} copied: ⌘V pastes it after a slide, here or in another deck`, 2400);
+      if (fillSlide(e, slide)) toast(`slide ${slide} copied: ⌘V pastes it after a slide, here or in another deck`, TOAST.short);
       return;
     }
     if (!ours(e) || textSelected()) return;
@@ -261,13 +262,13 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
       lastShape = held.shape ? (held.targets ?? held.target) : null;
       toast(held.shape ? (held.count > 1 ? `${held.count} shapes copied: paste them in their diagram` : 'shape copied: paste it in its diagram')
         : held.count > 1 ? `${held.count} elements copied: ⌘V pastes them here, on another slide or in another deck`
-          : 'copied: ⌘V pastes it here, on another slide or in another deck', 2200);
+          : 'copied: ⌘V pastes it here, on another slide or in another deck', TOAST.short);
     }
   }
   function onCut(e) {
     if (!ours(e) || textSelected()) return;
     const t = editbar.selected();
-    if (held?.shape || shapesOf()) { e.preventDefault(); toast('a shape is not cut: copy it, or remove it with ⌫', 2600); return; }
+    if (held?.shape || shapesOf()) { e.preventDefault(); toast('a shape is not cut: copy it, or remove it with ⌫', TOAST.short); return; }
     const many = allOf();
     if (!fill(e, 'cut')) return;
     // cut is copy and the remove the menu and ⌫ already make: one undo for the
@@ -283,7 +284,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
     const svgOf = (x) => x?.node?.closest?.('svg') ?? (x?.top?.matches?.('svg') ? x.top : null);
     const copied = Array.isArray(lastShape) ? lastShape : lastShape ? [lastShape] : [];
     if (!copied.length || !copied.every((x) => x.node?.isConnected) || !t || svgOf(t) !== svgOf(copied[0])) {
-      toast('a shape pastes only into its own diagram for now: select something in it, then paste', 3600);
+      toast('a shape pastes only into its own diagram for now: select something in it, then paste', TOAST.normal);
       return;
     }
     // several shapes copied: all of them duplicated in one write, the copies selected (shapes.js)
@@ -346,9 +347,9 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
         if (own?.mark === 'shape') return pasteShape();
         if (own?.mark === 'slide' && own.html) return pasteSlide(own.html);
       }
-      toast('nothing of an editor’s on the clipboard: ⌘V pastes a picture or text', 3200);
+      toast('nothing of an editor’s on the clipboard: ⌘V pastes a picture or text', TOAST.normal);
     } catch {
-      toast('the browser keeps the clipboard from a menu: press ⌘V to paste', 3200);
+      toast('the browser keeps the clipboard from a menu: press ⌘V to paste', TOAST.normal);
     }
   }
   return {
@@ -356,7 +357,7 @@ export function createClipboard({ editmode, authoring, editbar, addContent = nul
     copy: () => run('copy'), cut: () => run('cut'), paste: pasteFromMenu,
     clean: cleanClip,
     /** Copy slide `n` (Slide ▸ Copy slide): its source read already when the menu opened. */
-    copySlide: (n) => { wantSlide = n; if (!run('copy')) { wantSlide = null; toast('the browser keeps the clipboard from a menu: choose the slide in the overview and press ⌘C', 3600); } },
+    copySlide: (n) => { wantSlide = n; if (!run('copy')) { wantSlide = null; toast('the browser keeps the clipboard from a menu: choose the slide in the overview and press ⌘C', TOAST.normal); } },
     holdSlide,
     slideReady: (n) => slideHeld?.slide === n && !!slideHeld.html,
     /** Is the selection's source read, so a copy can answer at once (a harness waits on it)? */

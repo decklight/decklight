@@ -32,6 +32,7 @@ import { createDock } from './dock.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { holdDraft } from './drafts.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 /** The facts and links a section carries, or null when it carries none. */
 export function sourcesOf(section) {
@@ -87,7 +88,7 @@ export function createSources({ root, overlays, reflow, sectionAt, slideOf, edit
   const close = ({ keep = true } = {}) => {
     if (keep && draft && JSON.stringify(draft) !== draftWas) {
       kept = { draft, was: draftWas, at: draftAt };
-      toast(`your sources edit for slide ${draftAt} is kept: open the sources there again to finish it`, 4200);
+      toast(`your sources edit for slide ${draftAt} is kept: open the sources there again to finish it`, TOAST.long);
     }
     el?.remove();
     el = null;
@@ -203,7 +204,7 @@ export function createSources({ root, overlays, reflow, sectionAt, slideOf, edit
     if (kept && kept.at === slideOf()) {
       ({ draft, was: draftWas, at: draftAt } = kept);
       kept = null;
-      toast('your unsaved sources edit is back', 2400);
+      toast('your unsaved sources edit is back', TOAST.short);
     } else {
       const data = read() ?? { facts: [], links: [] };
       draft = {
@@ -237,7 +238,7 @@ export function createSources({ root, overlays, reflow, sectionAt, slideOf, edit
       toast((j.changed ? `sources saved on slide ${at} — ${UNDO_CHORD} takes it back` : 'nothing changed') + refused,
         refused ? 6000 : 3000);
     } catch (e) {
-      toast(`could not save${editmode()?.offline?.() ? ': the edit server is not answering' : ` — ${e.message}`}. The sources are still here: ⏎ tries again`, 6000);
+      toast(`could not save${editmode()?.offline?.() ? ': the edit server is not answering' : ` — ${e.message}`}. The sources are still here: ⏎ tries again`, TOAST.sentence);
     } finally {
       busy = false;
     }

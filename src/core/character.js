@@ -37,6 +37,7 @@ import { deckFetch, sessionUrl } from './session.js';
 import { faceKeyParams, validFaceCrop } from '../../shared/face-key.mjs';
 import { timelineFits } from '../../shared/viseme-fit.mjs';
 import { mouthTimeline, wavSamples } from '../../shared/mouth.mjs';
+import { TOAST } from './durations.js';
 
 // ── pure core (unit-tested; no DOM) ─────────────────────────────────────────
 
@@ -285,7 +286,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     warned = true;
     toast(FALLBACK === 'voice'
       ? 'the lip-sync bridge is not running — the mouth is read from the voice instead, less exactly. decklight starts the bridge once rhubarb is installed or a talking head is set up (V → Who is on screen shows the available options)'
-      : 'the lip-sync bridge is not running — the mouth follows the voice\'s loudness instead. decklight starts it once rhubarb is installed or a talking head is set up (V → Who is on screen shows the available options)', 6000);
+      : 'the lip-sync bridge is not running — the mouth follows the voice\'s loudness instead. decklight starts it once rhubarb is installed or a talking head is set up (V → Who is on screen shows the available options)', TOAST.sentence);
     debugLog('lipsync', `bridge unreachable — ${FALLBACK} fallback`);
   }
 

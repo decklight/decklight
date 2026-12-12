@@ -9,6 +9,7 @@
 import { needsDevMode } from './devmode.js';
 import { deckFetch } from './session.js';
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
+import { TOAST } from './durations.js';
 
 /**
  * The lock chip, flipping the lock, and `cannot`.
@@ -61,12 +62,12 @@ export function createLock(ctx) {
     ctx.syncEditing();   // the bar and its selection go with the capability
     paintLockChip();
     for (const fn of lockListeners) fn(ctx.locked);
-    toast(ctx.locked ? 'deck locked — nothing changes the file until you unlock it' : 'deck unlocked', 2600);
+    toast(ctx.locked ? 'deck locked — nothing changes the file until you unlock it' : 'deck unlocked', TOAST.short);
   }
   const lockListeners = new Set();
   /** Flip the lock on the server; every page, this one included, follows the channel. */
   async function toggleLock(want = !ctx.locked) {
-    if (!ctx.served || ctx.noTrust) { toast('this deck is open without trust (--no-trust) — there is no lock to turn', 3000); return; }
+    if (!ctx.served || ctx.noTrust) { toast('this deck is open without trust (--no-trust) — there is no lock to turn', TOAST.normal); return; }
     try {
       const r = await deckFetch(ctx.editBase + EDIT_ROUTES.postLock.path, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ locked: want }),
@@ -75,7 +76,7 @@ export function createLock(ctx) {
       if (!r.ok || !j.ok) throw new Error(j.error || `the server said ${r.status}`);
       setLocked(j.locked === true);
     } catch (e) {
-      toast(`could not ${want ? 'lock' : 'unlock'} the deck — ${e.message}`, 4000);
+      toast(`could not ${want ? 'lock' : 'unlock'} the deck — ${e.message}`, TOAST.long);
     }
   }
   return {

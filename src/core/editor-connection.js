@@ -9,6 +9,7 @@ import { needsDevMode } from './devmode.js';
 import { closeOnBackdrop, mountOverlay } from './overlay.js';
 import { unsavedDrafts } from './drafts.js';
 import { wireClicker } from './phone-clicker.js';
+import { TOAST } from './durations.js';
 
 const EDITOR_FILE = '/decklight-edit.js';
 
@@ -57,7 +58,7 @@ export async function probeDeckServer({ config, toast, actionToast, debugLog }) 
           : null;
         const id = bytes && Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
         if (!id || !Array.isArray(j.fileIds) || !j.fileIds.includes(id)) {
-          toast('an edit server is running for another ' + here + ': open this one with decklight ' + here, 6000);
+          toast('an edit server is running for another ' + here + ': open this one with decklight ' + here, TOAST.sentence);
           continue;
         }
       }
@@ -70,7 +71,7 @@ export async function probeDeckServer({ config, toast, actionToast, debugLog }) 
             address.pathname = '/' + encodeURIComponent(here);
             address.hash = location.hash;
             if (actionToast) actionToast('This deck is open from disk. Open the served deck to edit it.', [['Open served deck', () => location.assign(address.href)]]);
-            else toast('this deck is open from disk: to edit it, open ' + at, 6000);
+            else toast('this deck is open from disk: to edit it, open ' + at, TOAST.sentence);
           }
         }
         continue;
@@ -161,9 +162,9 @@ export function createEditorConnection({ root, config, params, printMode, captur
     let status;
     try {
       const r = await deckFetch(deckBase + EDIT_ROUTES.getUpstream.path);
-      if (!r.ok) return toast('this deck is not a tracked file in a git clone — nothing to update from', 3400);
+      if (!r.ok) return toast('this deck is not a tracked file in a git clone — nothing to update from', TOAST.normal);
       status = await r.json();
-    } catch { return toast('deck update: the presenting server did not answer', 3000); }
+    } catch { return toast('deck update: the presenting server did not answer', TOAST.normal); }
     overlays.opening();
     upEl = document.createElement('div');
     upEl.className = 'decklight-theme-picker decklight-finder decklight-restore decklight-history';
@@ -193,7 +194,7 @@ export function createEditorConnection({ root, config, params, printMode, captur
   const nothing = () => {};
   const empty = () => [];
   const history = {
-    open: () => noTrust ? openUpstream() : toast('the progress bar moved to J — ' + cannot('history'), 3800),
+    open: () => noTrust ? openUpstream() : toast('the progress bar moved to J — ' + cannot('history'), TOAST.long),
     close: closeUpstream, list: empty,
   };
   const readOnly = {
@@ -250,13 +251,13 @@ export function createEditorConnection({ root, config, params, printMode, captur
       }
       if (bundled) return;
       if (editorVersion !== __DECKLIGHT_VERSION__) {
-        toast('This deck’s presenter and edit server are different builds. Refresh the deck’s runtime to edit it.', 7500);
+        toast('This deck’s presenter and edit server are different builds. Refresh the deck’s runtime to edit it.', TOAST.error);
         return;
       }
       await install(await loadEditor(editorVersion), connection);
     })().catch((error) => {
       debugLog('edit', error.message);
-      toast('Could not start the editor: ' + error.message, 6500);
+      toast('Could not start the editor: ' + error.message, TOAST.sentence);
     }).finally(() => { pending = false; ready = true; });
   }
 

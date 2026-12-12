@@ -35,6 +35,7 @@ import { pickNode, isDrawn, isWireNode, wireMiddle, createSpotlight, createFrame
 import { UNDO_CHORD, REDO_CHORD } from './undo-chord.js';
 import { readPref, readJson, writePref, writeJson } from './prefs.js';
 import { pathFrom } from './colorpicker.js';
+import { TOAST } from './durations.js';
 
 /** The path below its element of what a selection picked inside it (a block in a column), or null for the element itself. */
 export const innerPath = (t) => (t?.node && t.top && t.node !== t.top ? pathFrom(t.top, t.node) : null);
@@ -103,7 +104,7 @@ export function createEditBar({
     hiddenByUser = want;
     writePref(HIDE_KEY, want ? '1' : null);   // no storage: this page only
     sync();
-    toast(want ? 'the bar is hidden — editing stays on; Show the bar in the palette brings it back' : 'the bar is back', 2600);
+    toast(want ? 'the bar is hidden — editing stays on; Show the bar in the palette brings it back' : 'the bar is back', TOAST.short);
   }
   document.addEventListener('fullscreenchange', () => sync());
 
@@ -300,7 +301,7 @@ export function createEditBar({
       case 'text': {
         const el = selected && textTarget(selected);
         if (el) authoring.editInline(el);
-        else toast('double-click any text to edit it — or click it, then press ⏎', 3200);
+        else toast('double-click any text to edit it — or click it, then press ⏎', TOAST.normal);
         break;
       }
       case 'add': addMenu?.(btn); break;
@@ -310,7 +311,7 @@ export function createEditBar({
       // the effects were behind a right-click and a submenu; the bar says
       // they exist, and the menu ticks the one the element has
       case 'build': {
-        if (!selected?.top) { toast('select an element first: Build sets how it arrives', 2600); break; }
+        if (!selected?.top) { toast('select an element first: Build sets how it arrives', TOAST.short); break; }
         const r = btn.getBoundingClientRect();
         editmode.openElementMenuAt(r.left, r.top - 8, { ...selected, fromBar: true }, 'effects', { above: true });
         break;
@@ -566,7 +567,7 @@ export function createEditBar({
       // ⌘G / Ctrl+G: several shapes of one diagram made one group (SVG_DIAGRAMS)
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyG') {
         if (actions.areShapes?.(many)) editmode.shapes?.()?.group(many);
-        else toast('Group is for shapes of one diagram', 2400);
+        else toast('Group is for shapes of one diagram', TOAST.short);
         return true;
       }
       if (e.ctrlKey && e.shiftKey && !e.metaKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { actions.move(many, e.key === 'ArrowUp' ? -1 : 1); return true; }
@@ -607,7 +608,7 @@ export function createEditBar({
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'KeyG') {
       const shapes = editmode.shapes?.();
       if (e.shiftKey && shapes?.canUngroup?.(selected)) shapes.ungroup(selected);
-      else toast(e.shiftKey ? 'select a group to take it apart' : '⇧-click another shape of the diagram, then group them', 2600);
+      else toast(e.shiftKey ? 'select a group to take it apart' : '⇧-click another shape of the diagram, then group them', TOAST.short);
       return true;
     }
     // Control-Shift-↑ / ↓: the element one place up or down the slide (element-move.js),
@@ -619,7 +620,7 @@ export function createEditBar({
       const shapes = editmode.shapes?.();
       if (selected.node !== selected.top && shapes?.isOrderable?.(selected)) { shapes.order(selected, e.key === 'ArrowUp' ? 'forward' : 'backward'); return true; }
       // a block at depth moves among its own siblings (element-move.js); any other node inside an element is not the slide's order
-      if (selected.node !== selected.top && !atDepth(selected.top, selected.node)) { toast('this moves whole elements: click the diagram\'s empty canvas to select all of it, then move that', 2600); return true; }
+      if (selected.node !== selected.top && !atDepth(selected.top, selected.node)) { toast('this moves whole elements: click the diagram\'s empty canvas to select all of it, then move that', TOAST.short); return true; }
       mover.move(selected, e.key === 'ArrowUp' ? -1 : 1);
       return true;
     }

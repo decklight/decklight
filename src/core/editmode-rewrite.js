@@ -12,6 +12,7 @@ import { deckFetch } from './session.js';
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { UNDO_CHORD } from './undo-chord.js';
 import { fixReviewOn } from './fixreview.js';
+import { TOAST } from './durations.js';
 
 /**
  * The script rewrite and the writing picker.
@@ -65,8 +66,8 @@ export function createScriptRewrite(ctx) {
   });
   /** The picker, from any entry point: the notes editor, the V panel, the palette, the slide's menu. */
   function openWriting(opts = {}) {
-    if (!ctx.editAvailable) { toast(cannot('rewriting the notes'), 3200); return; }
-    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', 2600); return; }
+    if (!ctx.editAvailable) { toast(cannot('rewriting the notes'), TOAST.normal); return; }
+    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', TOAST.short); return; }
     writing.open(opts);
   }
   /**
@@ -77,14 +78,14 @@ export function createScriptRewrite(ctx) {
    */
   async function enhanceScript(scope = 'slide', { kind = 'tags', instruction = '', passage = null } = {}) {
     const k = REWRITES[kind] ?? REWRITES.tags;
-    if (!ctx.editAvailable) { toast(cannot(k.text ? 'rewriting the slide text' : kind !== 'tags' ? 'rewriting the notes' : 'enhancing the script'), 3200); return; }
-    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', 2600); return; }
+    if (!ctx.editAvailable) { toast(cannot(k.text ? 'rewriting the slide text' : kind !== 'tags' ? 'rewriting the notes' : 'enhancing the script'), TOAST.normal); return; }
+    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', TOAST.short); return; }
     if (enhanceRun) { toast('the agent is already rewriting — one run at a time'); return; }
     // a passage (the notes card's selection, or a build's part) is of its own slide
     const part = (scope === 'selection' || scope === 'build') && passage ? passage : null;
     const slide = part?.slide ?? instance.state.slide;
     const mod = scope === 'module' ? moduleOf(slide) : null;
-    if (scope === 'module' && !mod) { toast('this slide is not in a module — the deck marks none before it (data-module)', 4000); return; }
+    if (scope === 'module' && !mod) { toast('this slide is not in a module — the deck marks none before it (data-module)', TOAST.long); return; }
     const slides = scope === 'all' ? 'all'
       : mod ? Array.from({ length: mod.to - mod.from + 1 }, (_, i) => mod.from + i) : [slide];
     const noun = k.text ? 'text' : 'script';
@@ -131,7 +132,7 @@ export function createScriptRewrite(ctx) {
       enhanceRun.run.update(`${(REWRITES[enhanceRun.kind] ?? REWRITES.tags).doing}: ${enhanceRun.what} — ${d.done} of ${d.of} slide${d.of === 1 ? '' : 's'}…`);
     } else if (d.state === 'done') {
       const line = enhanceSummary(d);
-      if (enhanceRun) enhanceRun.run.done(line, 6000); else toast(line, 6000);
+      if (enhanceRun) enhanceRun.run.done(line, 6000); else toast(line, TOAST.sentence);
       endEnhance();
       debugLog('enhance', line);
       // held for review (#907): nothing landed, the review opens on it
@@ -171,8 +172,8 @@ export function createAgentReview(ctx) {
     return review;
   }
   async function reviewDeck() {
-    if (!ctx.editAvailable) { toast(cannot('reviewing the deck'), 3200); return; }
-    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', 2600); return; }
+    if (!ctx.editAvailable) { toast(cannot('reviewing the deck'), TOAST.normal); return; }
+    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', TOAST.short); return; }
     if (reviewRun) { toast('the agent is already reviewing the deck — one review at a time'); return; }
     const run = progress(`agent review: asking the agent… (${STOP_HOW})`);
     reviewRun = { run };
@@ -198,7 +199,7 @@ export function createAgentReview(ctx) {
         : !d.ok ? `could not review the deck — ${d.error}`
         : `agent review: ${d.found ? `${d.found} finding${d.found === 1 ? '' : 's'}, in Check deck…` : 'nothing to improve'}`
           + (d.failed?.length ? ` · ${d.failed.length} part${d.failed.length === 1 ? '' : 's'} went unanswered` : '');
-      if (reviewRun) reviewRun.run.done(line, 6000); else toast(line, 6000);
+      if (reviewRun) reviewRun.run.done(line, 6000); else toast(line, TOAST.sentence);
       reviewRun = null;
       debugLog('review', line);
       if (d.ok) { await loadReview(); for (const fn of reviewListeners) fn(review); }
@@ -211,9 +212,9 @@ export function createAgentReview(ctx) {
    * the way Migrate's does. Answers whether it was sent.
    */
   async function askAgent({ prompt, slide, message, review = false, rule = null }) {
-    if (!ctx.editAvailable) { toast(cannot('fixing it'), 3200); return false; }
-    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', 2600); return false; }
-    if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, 2200); return false; }
+    if (!ctx.editAvailable) { toast(cannot('fixing it'), TOAST.normal); return false; }
+    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', TOAST.short); return false; }
+    if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, TOAST.short); return false; }
     try {
       // a quick fix is held for the review view unless Settings turned that off (#907)
       const held = review && fixReviewOn();
@@ -228,7 +229,7 @@ export function createAgentReview(ctx) {
       if (!ctx.agentEl) toggleAgentAsk(); else ctx.paintAsks?.();
       return true;
     } catch (e) {
-      toast(`could not ask for the fix: ${String(e.message || e)}`, 6000);
+      toast(`could not ask for the fix: ${String(e.message || e)}`, TOAST.sentence);
       return false;
     }
   }
@@ -239,9 +240,9 @@ export function createAgentReview(ctx) {
    * Answers whether it was sent.
    */
   async function explainAgent({ prompt, slide, message, follow = null }) {
-    if (!ctx.editAvailable) { toast(cannot('explaining it'), 3200); return false; }
-    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', 2600); return false; }
-    if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, 2200); return false; }
+    if (!ctx.editAvailable) { toast(cannot('explaining it'), TOAST.normal); return false; }
+    if (!ctx.editAgents.length) { toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', TOAST.short); return false; }
+    if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, TOAST.short); return false; }
     try {
       const sent = await postAgentJob(ctx.editBase + EDIT_ROUTES.postAgent.path,
         { prompt, slide, message, explain: true, ...(follow ? { follow } : {}), ...(ctx.preferredAgent && ctx.editAgents.some((a) => a.name === ctx.preferredAgent) ? { agent: ctx.preferredAgent } : {}) });
@@ -253,7 +254,7 @@ export function createAgentReview(ctx) {
       if (!ctx.agentEl) toggleAgentAsk(); else ctx.paintAsks?.();
       return true;
     } catch (e) {
-      toast(`could not ask for the explanation: ${String(e.message || e)}`, 6000);
+      toast(`could not ask for the explanation: ${String(e.message || e)}`, TOAST.sentence);
       return false;
     }
   }
@@ -268,8 +269,8 @@ export function createAgentReview(ctx) {
    * answer is the route's, or null when nothing was done.
    */
   async function fixProblem({ rule, slide = null, ref = null, all = false, review = false }) {
-    if (!ctx.editAvailable) { toast(cannot('fixing it'), 3200); return null; }
-    if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, 2200); return null; }
+    if (!ctx.editAvailable) { toast(cannot('fixing it'), TOAST.normal); return null; }
+    if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, TOAST.short); return null; }
     if (rule === 'ds-behind') return (await migrateDesignSystem(ref)) ? { ok: true } : null;
     try {
       const res = await writeFetch(ctx.editBase + EDIT_ROUTES.postCheckFix.path, {
@@ -287,11 +288,11 @@ export function createAgentReview(ctx) {
       if (j.ask && !ctx.agentAsks.some((x) => x.id === j.ask.id)) { ctx.agentAsks.push(j.ask); ctx.paintAsks?.(); }
       if (!res.ok || !j.ok) throw new Error(j.error || res.status);
       debugLog('check', `fix ${rule}${slide ? ` on slide ${slide}` : all ? ' on every slide' : ''}: ${j.said}`);
-      toast(j.changed ? `${j.said} — ${UNDO_CHORD} undoes · logged in the agent panel` : j.said, 3200);
+      toast(j.changed ? `${j.said} — ${UNDO_CHORD} undoes · logged in the agent panel` : j.said, TOAST.normal);
       if (j.reload) location.reload();   // nothing in the deck changed, but what the page links did
       return j;
     } catch (e) {
-      toast(`could not fix ${rule} — ${String(e.message || e)}`, 5000);
+      toast(`could not fix ${rule} — ${String(e.message || e)}`, TOAST.read);
       return null;
     }
   }

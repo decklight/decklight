@@ -21,6 +21,7 @@ import { clearBuildMarks, stepShowing } from './builds.js';
 import { dropToken } from './travel.js';
 import { reselectAfterReload, forgetReselect } from './editbar.js';
 import { mergeClick, detachStep, clickOfStep, orderGroups } from './buildlist.js';
+import { TOAST } from './durations.js';
 
 /** The attributes each field writes, and how a value reads on the page. */
 const FIELDS = {
@@ -83,9 +84,9 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
    * when the file has it.
    */
   async function set(node, fields, said) {
-    if (!editmode.available?.()) { toast(editmode.cannot?.('changing a build') ?? 'changing a build needs write mode', 3200); return false; }
+    if (!editmode.available?.()) { toast(editmode.cannot?.('changing a build') ?? 'changing a build needs write mode', TOAST.normal); return false; }
     const at = addressOf(inst(), node);
-    if (!at) { toast('that node is the engine’s, not the file’s: give its block the build', 2600); return false; }
+    if (!at) { toast('that node is the engine’s, not the file’s: give its block the build', TOAST.short); return false; }
     const body = { slide: at.slide, index: at.index, ...(at.path.length ? { path: at.path, tag: at.tag } : {}), ...fields };
     const animateOnly = Object.keys(fields).every((k) => k === 'animate');
     // a draw build, or a page that cannot follow its slides in place: the write, then the reload
@@ -95,9 +96,9 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
       try {
         const j = await commit.post(EDIT_ROUTES.postElementBuild, body, { quiet: false });
         if (j.changed === false) forgetReselect();
-        toast(`${said} — reloading`, 1600);
+        toast(`${said} — reloading`, TOAST.brief);
         return true;
-      } catch (e) { forgetReselect(); toast(commit.notSaved('the build', e), 6000); return false; }
+      } catch (e) { forgetReselect(); toast(commit.notSaved('the build', e), TOAST.sentence); return false; }
     }
     // in place: the page first, as the file will be
     const before = Object.fromEntries(Object.keys(fields).map((k) => [k, node.getAttribute(FIELDS[k].attr)]));
@@ -115,11 +116,11 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
     paint(Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, FIELDS[k].on(v)])), key);
     try {
       await commit.post(EDIT_ROUTES.postElementBuild, body);
-      toast(said, 1400);
+      toast(said, TOAST.flash);
       return true;
     } catch (e) {
       paint(before, keyWas);
-      toast(commit.notSaved('the build', e), 6000);
+      toast(commit.notSaved('the build', e), TOAST.sentence);
       return false;
     }
   }
@@ -132,12 +133,12 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
    * they stand: nothing on the slide moves, and nothing reloads.
    */
   async function order(sec, groups, said) {
-    if (!editmode.available?.()) { toast(editmode.cannot?.('changing the build order') ?? 'changing the build order needs write mode', 3200); return false; }
+    if (!editmode.available?.()) { toast(editmode.cannot?.('changing the build order') ?? 'changing the build order needs write mode', TOAST.normal); return false; }
     const it = inst();
     const slide = it._sections.indexOf(sec) + 1;
     const flat = groups.flat();
     const addrs = flat.map(({ node }) => addressOf(it, node));
-    if (!slide || addrs.some((a) => !a || a.slide !== slide)) { toast('a step here is the engine’s, not the file’s: its order cannot be written', 3200); return false; }
+    if (!slide || addrs.some((a) => !a || a.slide !== slide)) { toast('a step here is the engine’s, not the file’s: its order cannot be written', TOAST.normal); return false; }
     let k = 0;
     const body = {
       slide,
@@ -158,10 +159,10 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
       it.refreshSlide(sec, { scan: true, relayout: false });
       // the click on screen stays on screen, now holding what plays there
       if (it.state.slide === slide && it.state.step !== Math.min(step, it._records[slide - 1]?.groups.length ?? 0)) it.goto(slide, step);
-      toast(said, 1400);
+      toast(said, TOAST.flash);
       return true;
     } catch (e) {
-      toast(commit.notSaved('the build order', e), 6000);
+      toast(commit.notSaved('the build order', e), TOAST.sentence);
       return false;
     }
   }
@@ -206,17 +207,17 @@ export function createBuildEdit({ instance, editmode, toast = () => {} }) {
    * the page takes it off as the file does and counts its steps again.
    */
   async function drop(node, said) {
-    if (!editmode.available?.()) { toast(editmode.cannot?.('removing a step') ?? 'removing a step needs write mode', 3200); return false; }
+    if (!editmode.available?.()) { toast(editmode.cannot?.('removing a step') ?? 'removing a step needs write mode', TOAST.normal); return false; }
     const at = addressOf(inst(), node);
-    if (!at || !at.path.length) { toast('that node is the engine’s, not the file’s', 2600); return false; }
+    if (!at || !at.path.length) { toast('that node is the engine’s, not the file’s', TOAST.short); return false; }
     try {
       const j = await commit.post(EDIT_ROUTES.postElementRemove, { slide: at.slide, index: at.index, path: at.path, tag: at.tag });
-      if (j.changed === false) { toast('nothing to remove', 1600); return false; }
-    } catch (e) { toast(commit.notSaved('the step', e), 6000); return false; }
+      if (j.changed === false) { toast('nothing to remove', TOAST.brief); return false; }
+    } catch (e) { toast(commit.notSaved('the step', e), TOAST.sentence); return false; }
     dropToken(node);
     node.remove();
     rescan(at.sec, null);
-    toast(said, 1400);
+    toast(said, TOAST.flash);
     return true;
   }
 

@@ -29,6 +29,7 @@
 
 /** The slide's current choice: the template it follows, or its built-in layout. */
 import { mountOverlay } from './overlay.js';
+import { TOAST } from './durations.js';
 
 export function currentChoice(sec) {
   const template = sec?.getAttribute('data-template') || '';
@@ -201,7 +202,7 @@ export function createLayoutPicker({
 
   function open() {
     if (el) { close(); return; }
-    if (!available()) { toast(unavailableMessage(), 3200); return; }
+    if (!available()) { toast(unavailableMessage(), TOAST.normal); return; }
     const idx = slideOf();
     const sec = sectionAt(idx);
     if (!sec) return;
@@ -468,8 +469,8 @@ export function createLayoutPicker({
     clearTimeout(reloadGuard);
     reloadGuard = setTimeout(() => restore?.(), 6000);
     page.sendTemplate({ slide: idx, ...w.body }).then(
-      (j) => { toast(j?.said ? `slide ${idx}: ${j.said}` : `slide ${idx}: ${cell.name}`, 6000); debugLog('layout', `slide ${idx}: ${j?.said ?? cell.name}`); },
-      (e) => { clearTimeout(reloadGuard); restore?.(); toast(`could not lay slide ${idx} out as ${cell.name}: ${e?.message ?? e}`, 7000); },
+      (j) => { toast(j?.said ? `slide ${idx}: ${j.said}` : `slide ${idx}: ${cell.name}`, TOAST.sentence); debugLog('layout', `slide ${idx}: ${j?.said ?? cell.name}`); },
+      (e) => { clearTimeout(reloadGuard); restore?.(); toast(`could not lay slide ${idx} out as ${cell.name}: ${e?.message ?? e}`, TOAST.error); },
     );
   }
 
