@@ -2563,7 +2563,7 @@ decklight/
                  messages.js (the toasts and the log they are kept in), overview.js (O: the grid, and
                  rearranging slides in it), touch-chrome.js (the ⋯ cluster, its menu, the turn-the-phone
                  prompt), help-card.js (?: every key, and where each one answers), log-panel.js (the
-                 message log and the debug feed), blackout.js (B: the screen goes dark), export-cards.js (the video export's and the bundle's cards), onboarding.js (the first-open card
+                 message log and the debug feed), blackout.js (B: the screen goes dark), export-cards.js (the video export's and the bundle's cards), zoom.js (the pinch zoom and its chip), onboarding.js (the first-open card
                  and the editing tour) + the decidable pieces engine.js's init() no longer holds, each unit-tested without a
                  browser: overflow.js (the guardrail's watch), slide-layout.js (the pinned title, the split and the guardrail's measure, per slide), playlist.js (module navigation), finder.js (the
                  finder's index + ranking; slide-finder.js is its panel), layout.js (the L ring + its write-through), palette.js (what a typed
