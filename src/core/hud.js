@@ -90,7 +90,7 @@ export function createHud({
   };
   instance.on('slide', startTalk);
   instance.on('build', startTalk);
-  instance.toggleClock = toggleClock; // K programmatically
+  instance.toggleClock = toggleClock; // the palette's Clock row, programmatically
   if (clockOn && !printMode) showClock();
 
   // ── progress bar (palette) — SPEC PRESENTING ─────────────────────────────────────
@@ -119,7 +119,7 @@ export function createHud({
     toast(`progress bar ${progressOn ? 'on' : 'off'}`, undefined, { aside: true });
     debugLog('nav', `progress bar ${progressOn ? 'on' : 'off'}`);
   }
-  instance.toggleProgress = toggleProgress; // J programmatically
+  instance.toggleProgress = toggleProgress; // the palette's Progress bar row, programmatically
   if (progressOn && !printMode) showProgress();
 
   // ── ink annotations (W pen / ⇧W laser) — SPEC PRESENTING ──────────────────────────

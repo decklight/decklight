@@ -1574,7 +1574,7 @@ export function init(userConfig = {}) {
   namespaceSvgIds(stage);
   initCode(stage, registerBuildProvider);
 
-  // ----- slide layout cycling (L / ⇧L) — SPEC PRESENTING -----------------------------
+  // ----- slide layout cycling (the bar's Layout button) — SPEC PRESENTING -----------------------------
   // The ring, the skip rules and the debounced write-through live in layout.js;
   // what stays here is the deck's answers to its questions. Write mode only:
   // the pick is a persisted deck edit (data-layout, written back through the
@@ -3388,7 +3388,7 @@ export function init(userConfig = {}) {
   instance.themePicker = { open: themes.openPicker, close: themes.closePicker };
   instance.generateTheme = rollTheme;                       // ⌃T, programmatic
   instance.cycleFont = cycleFont;                           // [ / ], programmatic (±1)
-  instance.cycleLayout = (direction) => access.call(() => cycleLayout(direction));                       // L / ⇧L, programmatic (±1); write mode only
+  instance.cycleLayout = (direction) => access.call(() => cycleLayout(direction));                       // the bar's Layout button, programmatic (±1); write mode only
   instance.layoutRing = layoutRing;                         // the ring a slide would cycle (skips applied)
   instance.toggleMessages = toggleMessages;                 // I, programmatic
   instance.messages = messages;                             // [{ at, text }] — every message shown
