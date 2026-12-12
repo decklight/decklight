@@ -69,6 +69,7 @@ import { markDensity } from './density.js';
 import { createDeckCheck } from './deckcheck.js';
 import { IS_MAC } from './undo-chord.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 // The chords the palette names beside a row (and beside its letter, when it
 // has one too), spelled the way this machine spells them, as undo is.
@@ -312,7 +313,7 @@ export function init(userConfig = {}) {
     const w = runtime.speakerWin;
     if (w && !w.closed) {
       try { w.focus(); } catch { /* out of reach: the open below replaces it */ return void (runtime.speakerWin = openSpeakerView(instance, runtime)); }
-      toast('speaker view brought to the front — S there switches speak ⇄ rehearse', 2600);
+      toast('speaker view brought to the front — S there switches speak ⇄ rehearse', TOAST.short);
     } else runtime.speakerWin = openSpeakerView(instance, runtime);
   }
   const sources = createSources({
@@ -509,7 +510,7 @@ export function init(userConfig = {}) {
   async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
-      toast(`copied ${text}`, 2200);
+      toast(`copied ${text}`, TOAST.short);
       return true;
     } catch { /* not allowed here — try the old way */ }
     const ta = document.createElement('textarea');
@@ -1549,7 +1550,7 @@ export function init(userConfig = {}) {
   // opened here, and exported from the palette without a second window.
   function openTranscript() {
     const w = speakerWindow();
-    if (!w) { toast('the speaker view could not open: allow pop-ups for this page, then try again', 4200); return; }
+    if (!w) { toast('the speaker view could not open: allow pop-ups for this page, then try again', TOAST.long); return; }
     w.__decklightSpeakerScript?.(true);
   }
   instance.transcript.setOpener(openTranscript);

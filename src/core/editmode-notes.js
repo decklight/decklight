@@ -17,6 +17,7 @@ import { isImeKey } from './overlay.js';
 import { diffCounts, wordDiff } from './worddiff.js';
 import { aiIcon } from './aiicon.js';
 import { SAVE_CHORD_HINT } from './undo-chord.js';
+import { TOAST } from './durations.js';
 
 /**
  * The notes card, its dock, its saves, and a slide's notes patched in place.
@@ -87,7 +88,7 @@ export function createNotesEditor(ctx) {
   function cycleNotesQuiet() {
     const next = NOTES_QUIET_STEPS[(NOTES_QUIET_STEPS.indexOf(notesQuiet()) + 1) % NOTES_QUIET_STEPS.length];
     writePref(NOTES_QUIET_KEY, next === NOTES_QUIET_DEFAULT ? null : String(next));
-    toast(`notes autosave: ${notesQuietLabel(next)}`, 2200);
+    toast(`notes autosave: ${notesQuietLabel(next)}`, TOAST.short);
     return next;
   }
   const forgetNotesOpen = () => { try { sessionStorage.removeItem(NOTES_OPEN_KEY); } catch { /* no storage */ } };
@@ -333,7 +334,7 @@ export function createNotesEditor(ctx) {
           loaded = text;
           syncChanged();
           if (ta.value !== loaded) armAutosave();
-          toast('nothing to save — the notes already match the file', 2600);
+          toast('nothing to save — the notes already match the file', TOAST.short);
           return;
         }
         debugLog('edit', `notes ${auto ? 'auto' : ''}saved — slide ${sl}`);
@@ -347,12 +348,12 @@ export function createNotesEditor(ctx) {
         if (auto && j.inPlace) {
           clearTimeout(justSaved);
           justSaved = setTimeout(() => { justSaved = 0; syncChanged(); }, 1600);
-        } else toast(j.inPlace ? 'notes saved' : 'notes saved — reloading', 1800);
+        } else toast(j.inPlace ? 'notes saved' : 'notes saved — reloading', TOAST.brief);
         // a [click] typed into a build's part moved the split: the whole
         // slide, so the author sees where the builds now fall
         if (split && ta.value === loaded) {
           setView(false, { remember: false });
-          toast('a [click] moved the split: the whole slide, to see where the builds fall', 3200);
+          toast('a [click] moved the split: the whole slide, to see where the builds fall', TOAST.normal);
         }
         syncChanged();
         if (ta.value !== loaded) armAutosave();
@@ -362,7 +363,7 @@ export function createNotesEditor(ctx) {
         pending = null;
         saving = false;
         syncChanged();   // still unsaved, and the mark says so
-        toast(`save failed: ${String(e.message || e)}`, 6000);
+        toast(`save failed: ${String(e.message || e)}`, TOAST.sentence);
       }
     };
     if (!notesRO) notesSave = save;
@@ -490,7 +491,7 @@ export function createNotesEditor(ctx) {
       // mark says it; a save in flight lands first, and the box differing
       // from what it wrote is written again after it
       if (ta.value !== loaded && !saving) save({ auto: true });
-      toast('back to the notes as the card opened on this slide', 2200);
+      toast('back to the notes as the card opened on this slide', TOAST.short);
     });
     editBtn.addEventListener('click', () => showDiff(false));
     diffBtn.addEventListener('click', () => showDiff(true));

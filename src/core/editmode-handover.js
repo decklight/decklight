@@ -9,6 +9,7 @@
 import { deckFetch } from './session.js';
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { rangeLabel } from './ranges.js';
+import { TOAST } from './durations.js';
 
 /**
  * The export jobs and their progress, Stop, and the theme mark asked for at hand-over.
@@ -31,7 +32,7 @@ export function createHandover(ctx) {
       (lipsync.length || (audioSlides && engine && !voiceUnknown)) && 'Lip-sync takes a few seconds per audio file when needed.',
       repairError && `Repair stopped. ${repairError}`,
     ].filter(Boolean).join(' ');
-    if (!actionToast) return toast(summary, 6500);
+    if (!actionToast) return toast(summary, TOAST.sentence);
     actionToast(summary, [
       ...(canFix ? [['Fix and export', () => { retry('fix'); }]] : []),
       ...(voiceUnknown && voice?.dir && openTrackVoice
@@ -170,7 +171,7 @@ export function createHandover(ctx) {
       job.run?.update('stopping…');
       debugLog('stop', job.label);
     } catch (e) {
-      toast(`could not stop it — ${e.message}`, 4000);
+      toast(`could not stop it — ${e.message}`, TOAST.long);
     }
   }
   // what `audio` a bundle carries its narration as, when it is not as recorded
@@ -191,7 +192,7 @@ export function createHandover(ctx) {
       if (!r.ok || !j.ok) throw new Error(j.error || `the server said ${r.status}`);
       return j;
     } catch (e) {
-      toast(`could not bundle — ${e.message}`, 5200);
+      toast(`could not bundle — ${e.message}`, TOAST.read);
       return null;
     }
   }
@@ -238,10 +239,10 @@ export function createHandover(ctx) {
         });
         const j = await r.json().catch(() => ({}));
         if (!r.ok || !j.ok) throw new Error(j.error || `the server said ${r.status}`);
-        toast(`${armed.ref} marked — carrying on once the deck reloads`, 4000);
+        toast(`${armed.ref} marked — carrying on once the deck reloads`, TOAST.long);
       } catch (e) {
         try { sessionStorage.removeItem(RESUME_KEY); } catch { /* nothing to clear */ }
-        toast(`could not mark ${armed.ref} — ${e.message}`, 5200);
+        toast(`could not mark ${armed.ref} — ${e.message}`, TOAST.read);
       }
     })();
     return true;

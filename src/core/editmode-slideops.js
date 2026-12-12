@@ -7,6 +7,7 @@
 // A section of editmode.js until it was cut along its banners.
 
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
+import { TOAST } from './durations.js';
 
 /**
  * Slide operations in place, and the new-slide chooser.
@@ -77,7 +78,7 @@ export function createSlideOps(ctx) {
     runtime.afterSlideOp?.();
   }
   async function slideOp(op, { slide = instance.state.slide, to = null, kind = null, typeTitle = true, section = null } = {}) {
-    if (!ctx.editAvailable) { toast(cannot('editing slides'), 3200); return; }
+    if (!ctx.editAvailable) { toast(cannot('editing slides'), TOAST.normal); return; }
     const inPlace = canDoInPlace(op, slide) && !(op === 'paste' && liveIn(section ?? ''));
     try {
       const j = await commit.post(EDIT_ROUTES.postSlide, { op, slide, ...(op === 'move' ? { to } : {}), ...(kind ? { kind } : {}), ...(op === 'paste' ? { section } : {}) }, { quiet: inPlace });
@@ -111,7 +112,7 @@ export function createSlideOps(ctx) {
       if (op === 'delete') undoToast(said);
       else toast(placed || !j.inPlace ? (placed ? said : `${said} — reloading`) : said, op === 'paste' ? 5200 : 2000);
     } catch (e) {
-      toast(`could not ${op === 'new' ? 'add a slide' : `${op} the slide`}: ${errText(e)}`, 6000);
+      toast(`could not ${op === 'new' ? 'add a slide' : `${op} the slide`}: ${errText(e)}`, TOAST.sentence);
       throw e;
     }
   }
@@ -124,7 +125,7 @@ export function createSlideOps(ctx) {
    * a pick does (slideOp's new, by default).
    */
   function chooseNewSlide({ x = null, y = null, slide = instance.state.slide, above = false, run = null } = {}) {
-    if (!ctx.elementEditOn) { toast(cannot('adding a slide'), 3200); return; }
+    if (!ctx.elementEditOn) { toast(cannot('adding a slide'), TOAST.normal); return; }
     const r = root.getBoundingClientRect();
     const target = {
       sec: instance._sections[slide - 1], slide, index: null, top: null, clicked: null, fromBar: true,

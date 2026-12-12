@@ -18,6 +18,7 @@ import { elementAt } from './list-edit.js';
 import { pathFrom } from './colorpicker.js';
 import { createEditCommit } from './edit-commit.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 const BLOCKS = 'p, h1, h2, h3, h4, blockquote, ul, ol';
 
@@ -44,7 +45,7 @@ export function createTurnInto({ instance, editmode, toast }) {
     const kinds = kindsFor(b.tagName, { isTitle: isTitle(b, t.sec) });
     const out = kinds.map((k) => ({
       label: `${k.current ? '✓ ' : ''}${k.label}`, current: k.current, disabled: !!k.disabled,
-      run: k.disabled ? () => toast(k.disabled, 3200) : () => { close(); if (!k.current) turn(t, k.kind); },
+      run: k.disabled ? () => toast(k.disabled, TOAST.normal) : () => { close(); if (!k.current) turn(t, k.kind); },
     }));
     if (kinds.some((k) => k.disabled)) out.unshift({ head: 'the slide’s title stays a heading' });
     return out;
@@ -55,7 +56,7 @@ export function createTurnInto({ instance, editmode, toast }) {
     const b = blockOf(t);
     if (!b || t.index == null) return false;
     const path = b === t.top ? [] : pathFrom(t.top, b);
-    if (!path) { toast('that block is the engine’s, not the file’s', 2600); return false; }
+    if (!path) { toast('that block is the engine’s, not the file’s', TOAST.short); return false; }
     const tag = b.tagName.toLowerCase();
     try {
       const res = await deckFetch(`${em()?.base?.() ?? ''}${EDIT_ROUTES.getElementSource.path}?slide=${t.slide}&index=${t.index}`);
@@ -71,7 +72,7 @@ export function createTurnInto({ instance, editmode, toast }) {
       toast(`turned into ${label}${out.blocks > 1 ? `, ${out.blocks} blocks` : ''}${said}`, said ? 4200 : 2200);
       return true;
     } catch (e) {
-      toast(`not turned: ${commit.why(e)}`, 6000);
+      toast(`not turned: ${commit.why(e)}`, TOAST.sentence);
       return false;
     }
   }
@@ -87,7 +88,7 @@ export function createTurnInto({ instance, editmode, toast }) {
     return JOIN_KINDS.map((kind) => {
       const label = KINDS.find(([k]) => k === kind)?.[1] ?? kind;
       return title
-        ? { label, disabled: true, run: () => toast('the slide’s title stays a heading: the slide would have none', 3200) }
+        ? { label, disabled: true, run: () => toast('the slide’s title stays a heading: the slide would have none', TOAST.normal) }
         : { label, run: () => { close(); join(many, kind); } };
     });
   }
@@ -116,7 +117,7 @@ export function createTurnInto({ instance, editmode, toast }) {
       toast(`${sorted.length} blocks turned into ${one}, ${out.pieces} ${kind === 'quote' ? 'paragraphs' : 'points'}${said}`, said ? 4200 : 2400);
       return true;
     } catch (e) {
-      toast(`not turned: ${commit.why(e)}`, 6000);
+      toast(`not turned: ${commit.why(e)}`, TOAST.sentence);
       return false;
     }
   }

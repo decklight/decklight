@@ -13,6 +13,7 @@ import { deckFetch } from './session.js';
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { aiIcon } from './aiicon.js';
 import { thinking } from './thinking.js';
+import { TOAST } from './durations.js';
 
 /**
  * The commit chip, the slide number and the commit window.
@@ -163,9 +164,9 @@ export function createCommitWindow(ctx) {
   function closeCommit() { commitEl?.remove(); commitEl = null; commitAsking = false; }
   async function openCommit({ draft = null } = {}) {
     if (commitEl) return closeCommit();
-    if (!ctx.editAvailable) { toast(ctx.cannot('committing'), 3200); return; }
+    if (!ctx.editAvailable) { toast(ctx.cannot('committing'), TOAST.normal); return; }
     const state = (await refreshCommit()) ?? commitNow;
-    if (!state?.canWrite) { toast('this session is not committing — open the deck with --git', 3000); return; }
+    if (!state?.canWrite) { toast('this session is not committing — open the deck with --git', TOAST.normal); return; }
     overlays.opening();
     commitEl = document.createElement('div');
     commitEl.className = 'decklight-narr decklight-commit';
@@ -482,7 +483,7 @@ export function createCommitWindow(ctx) {
     const landed = (j, text) => {
       commitNow = { ...j, nag: false };
       paintCommitChip();
-      toast(text, 2600);
+      toast(text, TOAST.short);
       const more = !!j.dirty;
       if (!more && (!j.push || j.push.blocked)) { closeCommit(); return; }
       now = { ...now, ...j, dirty: more };
@@ -523,7 +524,7 @@ export function createCommitWindow(ctx) {
           if (j?.code === 'STALE') { showPlan(null); writeLabel('write it again'); }
           throw new Error(j?.error || `HTTP ${r.status}`);
         }
-        if (!j.committed) { closeCommit(); toast('nothing to commit', 2600); return; }
+        if (!j.committed) { closeCommit(); toast('nothing to commit', TOAST.short); return; }
         debugLog('git', several ? `commit: ${j.count} commits` : `commit: ${j.subject}`);
         landed(j, several && j.count > 1 ? `committed ${j.count} — "${j.subjects[0]}" and ${j.count - 1} more` : `committed — "${j.subject}"`);
       } catch (e) {
@@ -547,7 +548,7 @@ export function createCommitWindow(ctx) {
         now = { ...now, tags: j.tags, push: j.push };
         tagInput.value = '';
         paintTagsAndPush();
-        toast(`tagged ${j.tag} — Push sends it with the branch`, 2600);
+        toast(`tagged ${j.tag} — Push sends it with the branch`, TOAST.short);
         debugLog('git', `tag: ${j.tag}`);
       } catch (e) {
         say(`couldn't tag — ${String(e.message || e)}`);
@@ -577,7 +578,7 @@ export function createCommitWindow(ctx) {
         if (!j?.ok) throw new Error(j?.error || `HTTP ${r.status}`);
         now = { ...now, tags: j.tags, push: j.push };
         paintTagsAndPush();
-        toast(`pushed ${j.branch} to ${j.remote}${j.pushedTags === false ? ' · tags kept here' : ''}`, 2600);
+        toast(`pushed ${j.branch} to ${j.remote}${j.pushedTags === false ? ' · tags kept here' : ''}`, TOAST.short);
         debugLog('git', `push: ${j.branch} → ${j.remote}`);
       } catch (e) {
         say(`couldn't push — ${String(e.message || e)}`);

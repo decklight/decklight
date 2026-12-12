@@ -67,6 +67,7 @@ import {
   ROUTES, routeOf, tagForRoute, svgOf, invert, toRoot, union, applyTo, boxThrough,
   wirePoints, pointAlong, nearestAlong, wireLabels, placeWireLabels,
 } from './connectors.js';
+import { TOAST, TIMER } from './durations.js';
 
 /** Nodes in the page that are not in the file: the engine's and a template's. */
 const ENGINE_NODES = '.draw-head, .draw-mask, .travel-token, [data-ds-injected]';
@@ -425,7 +426,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   });
   async function save(target, before, what, extra = []) {
     const found = editsFor(target.top, before);
-    if (!found) { restore(before); toast('that node is the engine’s, not the file’s — nothing to move', 2600); return false; }
+    if (!found) { restore(before); toast('that node is the engine’s, not the file’s — nothing to move', TOAST.short); return false; }
     // a label's lines go last: they rewrite what is inside the text, after its own x and y
     const edits = [...found, ...extra];
     if (!edits.length) return true;
@@ -436,7 +437,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     } catch (e) {
       restore(before);
       refit([...before.keys()], target.node?.ownerSVGElement);
-      toast(commit.notSaved(what, e), 6000);
+      toast(commit.notSaved(what, e), TOAST.sentence);
       return false;
     }
   }
@@ -458,7 +459,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   function swallowGestureClick() {
     swallowClick = true;
     clearTimeout(swallowGestureTimer);
-    swallowGestureTimer = setTimeout(() => { swallowClick = false; }, 350);
+    swallowGestureTimer = setTimeout(() => { swallowClick = false; }, TIMER.swallowClick);
   }
   let swallowGestureTimer;
 
@@ -516,7 +517,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const members = [...new Set(nodes.flatMap((n) => membersOf(n)))].filter((m, i, all) => !all.some((o) => o !== m && o.contains(m)));
     const specs = members.map(moveSpec);
     if (specs.some((s) => !s)) {
-      toast('this one is a build step, and its build owns where it is: move what it holds, or the group it is in', 3600);
+      toast('this one is a build step, and its build owns where it is: move what it holds, or the group it is in', TOAST.normal);
       return null;
     }
     const parts = members.map((m, i) => {
@@ -1189,17 +1190,17 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
 
   /** A connector from node `from` to node `to`, written by the server and put on the slide, selected. */
   async function connect(target, from, to, route = 'straight') {
-    if (!editmode.available?.()) { toast(editmode.cannot?.('connecting shapes') ?? 'this page cannot write the deck', 3200); return null; }
+    if (!editmode.available?.()) { toast(editmode.cannot?.('connecting shapes') ?? 'this page cannot write the deck', TOAST.normal); return null; }
     const svg = svgOf(from);
     const path = svg && pathFrom(target.top, svg);
     const a = svg && nodeBox(from, IDENTITY, svg); const b = svg && nodeBox(to, IDENTITY, svg);
     const ends = { from: nodeRef(target.top, from), to: nodeRef(target.top, to) };
-    if (!path || !ends.from.path || !ends.to.path || !a || !b) { toast('those are the engine’s, not the file’s — nothing to connect', 2600); return null; }
+    if (!path || !ends.from.path || !ends.to.path || !a || !b) { toast('those are the engine’s, not the file’s — nothing to connect', TOAST.short); return null; }
     let j;
     try {
       // The connector is appended in the diagram's coordinate space.
       j = await post(EDIT_ROUTES.postElementConnector, { slide: target.slide, index: target.index, op: 'add', path, tag: 'svg', nodes: ends, route, geometry: geometryFor(wireTag(route), route, a, b) });
-    } catch (e) { toast(`not connected: ${commit.why(e)}`, 6000); return null; }
+    } catch (e) { toast(`not connected: ${commit.why(e)}`, TOAST.sentence); return null; }
     let wire;
     try {
       putDefs(target.top, svg, j.defs);
@@ -1213,7 +1214,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     }
     refit([], svg, [wire]);
     editbar.selectNode(wire, { exact: true });
-    toast('connected — move either shape and the wire follows', 2000);
+    toast('connected — move either shape and the wire follows', TOAST.brief);
     debugLog('edit', `connector ${j.named?.from} → ${j.named?.to} on slide ${target.slide} element #${target.index}`);
     return wire;
   }
@@ -1270,11 +1271,11 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const svg = svgOf(wire);
     const path = pathFrom(target.top, wire);
     const undo = () => { if (before) { restore(before); refit([wire], svg); placeHandles(); } };
-    if (!path) { undo(); toast('that wire is the engine’s, not the file’s', 2600); return null; }
+    if (!path) { undo(); toast('that wire is the engine’s, not the file’s', TOAST.short); return null; }
     const body = { slide: target.slide, index: target.index, op, wire: { path, tag: tagOf(wire) }, ...extra };
     if (op !== 'arrows' && !extra.geometry) body.geometry = geometryOf(wire);
     let j;
-    try { j = await post(EDIT_ROUTES.postElementConnector, body); } catch (e) { undo(); toast(commit.notSaved('connector', e), 6000); return null; }
+    try { j = await post(EDIT_ROUTES.postElementConnector, body); } catch (e) { undo(); toast(commit.notSaved('connector', e), TOAST.sentence); return null; }
     let live;
     try {
       putDefs(target.top, svg, j.defs);
@@ -1309,7 +1310,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const w = wireOf(target);
     if (!w) return null;
     const geometry = wireGeometry(w, { route, tag: tagForRoute(tagOf(w), route) });
-    if (!geometry) { toast('a node this wire names is not in the diagram: reconnect its end first', 3200); return null; }
+    if (!geometry) { toast('a node this wire names is not in the diagram: reconnect its end first', TOAST.normal); return null; }
     return wireOp(target, w, 'route', { route, geometry });
   }
   async function setArrows(target, arrows) {
@@ -1359,7 +1360,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     if (line === 'dotted' || was === 'dotted') edits.push({ path, tag: tagOf(n), prop: 'stroke-linecap', value: line === 'dotted' ? 'round' : null });
     let j;
     try { j = await post(EDIT_ROUTES.postElementStyle, { slide: target.slide, index: target.index, edits, echo: true }); }
-    catch (e) { toast(commit.notSaved('line', e), 6000); return null; }
+    catch (e) { toast(commit.notSaved('line', e), TOAST.sentence); return null; }
     const svg = svgOf(n);
     let live = n;
     try {
@@ -1446,7 +1447,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const g = orderGroups(rec.groups, rec.steps.map((st) => ({ node: st.el, count: st.kind === 'provider' ? st.provider?.count ?? 1 : 1 })));
     const flat = g.flat();
     const addrs = flat.map(({ node }) => addressOf(instance, node));
-    if (addrs.some((a) => !a)) { toast('a step on this slide is the engine’s, not the file’s: its order cannot be frozen', 3200); return null; }
+    if (addrs.some((a) => !a)) { toast('a step on this slide is the engine’s, not the file’s: its order cannot be frozen', TOAST.normal); return null; }
     let k = 0;
     const groups = g.map((grp) => grp.map(({ count }) => { const a = addrs[k++]; return { index: a.index, ...(a.path.length ? { path: a.path } : {}), tag: a.tag, ...(count > 1 ? { count } : {}) }; }));
     return { sec, slideAt, step, built, flat, groups };
@@ -1467,9 +1468,9 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   }
 
   async function order(target, to) {
-    if (!editmode.available?.()) { toast(editmode.cannot?.('changing what covers what') ?? 'this page cannot write the deck', 3200); return null; }
+    if (!editmode.available?.()) { toast(editmode.cannot?.('changing what covers what') ?? 'this page cannot write the deck', TOAST.normal); return null; }
     const unit = orderUnit(target);
-    if (!unit || !canOrder(target, to)) { toast(unit ? `it is already ${to === 'front' || to === 'forward' ? 'at the front' : 'at the back'}` : 'select a shape in a diagram to change what covers it', 2400); return null; }
+    if (!unit || !canOrder(target, to)) { toast(unit ? `it is already ${to === 'front' || to === 'forward' ? 'at the front' : 'at the back'}` : 'select a shape in a diagram to change what covers it', TOAST.short); return null; }
     const svg = diagramOf(target);
     const play = playOrder(svg);
     if (!play) return null;
@@ -1478,7 +1479,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     let j;
     try {
       j = await post(EDIT_ROUTES.postElementOrder, { slide: target.slide, index: target.index, path, tag: tagOf(unit), to, ...(groups ? { groups } : {}) });
-    } catch (e) { toast(commit.notSaved('the order', e), 6000); return null; }
+    } catch (e) { toast(commit.notSaved('the order', e), TOAST.sentence); return null; }
     try {
       stampOrders(flat, j.orders);
       // the node and what the engine drew for it (a riding head, a dashed line's mask) move together
@@ -1495,7 +1496,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     // a nested shape's tone is by what it sits on (data-nest): painted again
     refit([], svg);
     editbar.selectNode(target.node.isConnected ? target.node : unit, { exact: true });
-    toast(ORDER_SAID[to], 1400);
+    toast(ORDER_SAID[to], TOAST.flash);
     debugLog('edit', `order ${to}: slide ${target.slide} element #${target.index} › ${path.join('.')} → ${j.path.join('.')}`);
     return unit;
   }
@@ -1552,9 +1553,9 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   }
   /** Arrange ▸ `how` (ARRANGE) on several shapes: one write, its wires and labels with it. */
   async function arrange(targets, how) {
-    if (!areShapes(targets)) { toast('Arrange is for several shapes of one diagram', 2400); return false; }
-    if (!editmode.available?.()) { toast(editmode.cannot?.('arranging shapes') ?? 'this page cannot write the deck', 3200); return false; }
-    if ((how === 'across' || how === 'down') && targets.length < 3) { toast('spacing evenly needs three shapes or more', 2400); return false; }
+    if (!areShapes(targets)) { toast('Arrange is for several shapes of one diagram', TOAST.short); return false; }
+    if (!editmode.available?.()) { toast(editmode.cannot?.('arranging shapes') ?? 'this page cannot write the deck', TOAST.normal); return false; }
+    if ((how === 'across' || how === 'down') && targets.length < 3) { toast('spacing evenly needs three shapes or more', TOAST.short); return false; }
     const units = unitsOf(targets);
     const svg = units[0].ownerSVGElement;
     const boxes = units.map((u) => nodeBox(u, IDENTITY, svg));
@@ -1600,7 +1601,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     } else moveUnits(targets[0], units, plan, before);
     const ok = await save(targets[0], before, 'arrange', extra);
     markOverflow(svg);
-    if (ok) toast(ARRANGE_SAID[how], 1400);
+    if (ok) toast(ARRANGE_SAID[how], TOAST.flash);
     return ok;
   }
   const ARRANGE_SAID = {
@@ -1614,9 +1615,9 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const svg = t0.node.ownerSVGElement;
     const units = unitsOf(targets);
     const paths = units.map((u) => ({ path: pathFrom(t0.top, u), tag: tagOf(u) }));
-    if (paths.some((p) => !p.path)) { toast('one of them is the engine’s, not the file’s', 2600); return false; }
+    if (paths.some((p) => !p.path)) { toast('one of them is the engine’s, not the file’s', TOAST.short); return false; }
     try { await post(EDIT_ROUTES.postElementRemove, { slide: t0.slide, index: t0.index, paths }); }
-    catch (e) { toast(commit.notSaved(`${units.length} shapes`, e), 6000); return false; }
+    catch (e) { toast(commit.notSaved(`${units.length} shapes`, e), TOAST.sentence); return false; }
     // the page as the file now is: the shapes, and the wires their names held
     const names = new Set(units.flatMap((u) => [u, ...u.querySelectorAll('[data-node]')].map((n) => n.getAttribute('data-node')).filter(Boolean)));
     for (const w of connectorsIn(svg)) {
@@ -1629,7 +1630,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     for (const u of units) u.remove();
     refit([], svg);
     hideHandles();
-    toast(`${units.length} shapes removed · ${editmode.undoChord?.() ?? 'undo'} takes them back`, 2400);
+    toast(`${units.length} shapes removed · ${editmode.undoChord?.() ?? 'undo'} takes them back`, TOAST.short);
     return true;
   }
   /** Duplicate several shapes: one write, the copies selected. */
@@ -1642,7 +1643,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     if (paths.some((p) => !p.path)) return false;
     let j;
     try { j = await post(EDIT_ROUTES.postElementShape, { slide: t0.slide, index: t0.index, op: 'duplicate', paths }); }
-    catch (e) { toast(`not duplicated: ${commit.why(e)}`, 6000); return false; }
+    catch (e) { toast(`not duplicated: ${commit.why(e)}`, TOAST.sentence); return false; }
     let copies;
     try {
       // where the file put each, the lowest first, so each path is right as it lands
@@ -1656,7 +1657,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
       const rel = u === n ? [] : pathFrom(u, n);
       return (rel && liveAt(c, rel)) || c;
     }));
-    toast(`${copies.length} shapes duplicated`, 1600);
+    toast(`${copies.length} shapes duplicated`, TOAST.brief);
     return true;
   }
   /** Style edits (`[{ prop, value }]`) on each of several shapes: shown at once, one write. */
@@ -1676,7 +1677,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
       await post(EDIT_ROUTES.postElementStyle, { slide: t0.slide, index: t0.index, edits: shapesOf.flatMap((n) => edits.map((ed) => ({ path: pathFrom(t0.top, n), tag: tagOf(n), prop: ed.prop, value: ed.value }))) });
     } catch (e) {
       for (const [n, v, nest] of was) { if (v === null) n.removeAttribute('style'); else n.setAttribute('style', v); if (nest === undefined) delete n.dataset.nestFill; else n.dataset.nestFill = nest; }
-      toast(commit.notSaved('the colour', e), 6000);
+      toast(commit.notSaved('the colour', e), TOAST.sentence);
       return false;
     }
     // a nested shape takes its panel's tone of the new colour: the nesting painted again
@@ -1710,7 +1711,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const box = m.el.getBoundingClientRect();
     m.el.remove();
     swallowClick = true;
-    setTimeout(() => { swallowClick = false; }, 350);
+    setTimeout(() => { swallowClick = false; }, TIMER.swallowClick);
     // what it covers whole: each drawn thing of the canvas, a box group by its shape, never a wire
     const inside = (r) => r.width + r.height > 0 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
     const picked = authoredKids(m.svg).filter((k) => isDrawn(k) && !isConnector(k) && !/^(defs|title|desc|style|metadata)$/.test(tagOf(k)) && inside(k.getBoundingClientRect()))
@@ -1738,14 +1739,14 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     if (!w) return null;
     const had = wireLabels(w)[0];
     if (had) { editbar.selectNode(had, { exact: true }); authoring.editInline(had); return had; }
-    if (!isConnector(w)) { toast('a label rides on a wire that joins two shapes: attach this line first', 3200); return null; }
+    if (!isConnector(w)) { toast('a label rides on a wire that joins two shapes: attach this line first', TOAST.normal); return null; }
     const svg = svgOf(w);
     const mid = applyTo(toRoot(w, svg), pointAlong(wirePoints(w), 0.5));
     const path = pathFrom(target.top, w);
     let j;
     try {
       j = await post(EDIT_ROUTES.postElementConnector, { slide: target.slide, index: target.index, op: 'label', wire: { path, tag: tagOf(w) }, text: 'Label', at: { x: Math.round(mid.x * 10) / 10, y: Math.round(mid.y * 10) / 10 } });
-    } catch (e) { toast(`the label was not added: ${commit.why(e)}`, 6000); return null; }
+    } catch (e) { toast(`the label was not added: ${commit.why(e)}`, TOAST.sentence); return null; }
     let label;
     try {
       if (j.named?.wire) w.setAttribute('data-wire', j.named.wire);
@@ -1774,12 +1775,12 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const w = wireOf(target);
     if (!w) return null;
     const svg = svgOf(w);
-    if (svg?.closest('[data-chart]')) { toast('a chart draws itself from its data', 2600); return null; }
+    if (svg?.closest('[data-chart]')) { toast('a chart draws itself from its data', TOAST.short); return null; }
     const path = pathFrom(target.top, w);
     let j;
     try {
       j = await post(EDIT_ROUTES.postElementConnector, { slide: target.slide, index: target.index, op: 'token', wire: { path, tag: tagOf(w) } });
-    } catch (e) { toast(`the token was not added: ${commit.why(e)}`, 6000); return null; }
+    } catch (e) { toast(`the token was not added: ${commit.why(e)}`, TOAST.sentence); return null; }
     let step;
     try {
       if (j.named?.wire) w.setAttribute('data-wire', j.named.wire);
@@ -1795,7 +1796,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const slide = instance._sections?.indexOf(sec) + 1;
     const want = stepShowing(instance._records?.[slide - 1], step);
     if (slide && want && instance.state?.slide === slide) instance.goto(slide, want);
-    toast(`a token travels along it on click ${want}: the Builds tab sets its pace and how it arrives`, 3200);
+    toast(`a token travels along it on click ${want}: the Builds tab sets its pace and how it arrives`, TOAST.normal);
     debugLog('edit', `token added: slide ${target.slide} element #${target.index} › ${j.added.path.join('.')}`);
     return step;
   }
@@ -1827,7 +1828,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   }
   /** The `<g>` "Make it a group" marks for a selection: the plain `<g>` selected, or the one it stands in. */
   const markable = (target) => (plainGroup(target?.node, diagramOf(target)) && pathFrom(target.top, target.node) ? target.node : wholeOf(target));
-  const cannotWrite = (what) => { toast(editmode.cannot?.(what) ?? 'this page cannot write the deck', 3200); };
+  const cannotWrite = (what) => { toast(editmode.cannot?.(what) ?? 'this page cannot write the deck', TOAST.normal); };
   /** Is `a` before `b` in the page? */
   const paintsBefore = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   /** `n` and what the engine drew right after it for it (a riding head, a dashed line's mask). */
@@ -1839,21 +1840,21 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
    * The page makes the same `<g>` round the very nodes it shows, and selects it.
    */
   async function group(targets) {
-    if (!areShapes(targets)) { toast('⇧-click two shapes or more of one diagram, then group them', 2600); return null; }
+    if (!areShapes(targets)) { toast('⇧-click two shapes or more of one diagram, then group them', TOAST.short); return null; }
     if (!editmode.available?.()) { cannotWrite('grouping shapes'); return null; }
     const t0 = targets[0];
     const svg = diagramOf(t0);
     const units = unitsOf(targets).sort((a, b) => (paintsBefore(a, b) ? -1 : 1));
-    if (units.length < 2) { toast('these are one shape: ⇧-click another to group them', 2400); return null; }
-    if (units.some((u) => u.parentElement !== units[0].parentElement)) { toast('these do not stand side by side in the file (one is inside a group): group shapes that share a parent', 3600); return null; }
+    if (units.length < 2) { toast('these are one shape: ⇧-click another to group them', TOAST.short); return null; }
+    if (units.some((u) => u.parentElement !== units[0].parentElement)) { toast('these do not stand side by side in the file (one is inside a group): group shapes that share a parent', TOAST.normal); return null; }
     const paths = units.map((u) => ({ path: pathFrom(t0.top, u), tag: tagOf(u) }));
-    if (paths.some((p) => !p.path?.length)) { toast('one of them is the engine’s, not the file’s', 2600); return null; }
+    if (paths.some((p) => !p.path?.length)) { toast('one of them is the engine’s, not the file’s', TOAST.short); return null; }
     // in a diagram that builds, the clicks as they play go with it, frozen first: none of them changes
     const play = playOrder(svg);
     if (!play) return null;
     let j;
     try { j = await post(EDIT_ROUTES.postElementGroup, { slide: t0.slide, index: t0.index, op: 'group', paths, ...(play.groups ? { groups: play.groups } : {}) }); }
-    catch (e) { toast(`not grouped: ${commit.why(e)}`, 6000); return null; }
+    catch (e) { toast(`not grouped: ${commit.why(e)}`, TOAST.sentence); return null; }
     // what stood between them that is not one of them is behind the group now
     const kids = drawnKids(units[0].parentElement);
     const between = kids.slice(kids.indexOf(units[0]), kids.indexOf(units.at(-1)) + 1).some((k) => !units.includes(k));
@@ -1884,7 +1885,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   async function ungroup(target) {
     if (!editmode.available?.()) { cannotWrite('taking a group apart'); return null; }
     const g = ungroupable(target);
-    if (!g) { toast('select a group to take it apart', 2400); return null; }
+    if (!g) { toast('select a group to take it apart', TOAST.short); return null; }
     const svg = diagramOf(target);
     const name = g.getAttribute('data-node');
     const joined = name ? connectorsIn(svg).filter((w) => w.getAttribute('data-from') === name || w.getAttribute('data-to') === name) : [];
@@ -1893,7 +1894,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     if (!play) return null;
     let j;
     try { j = await post(EDIT_ROUTES.postElementGroup, { slide: target.slide, index: target.index, op: 'ungroup', path, tag: 'g', ...(play.groups ? { groups: play.groups } : {}) }); }
-    catch (e) { toast(`not taken apart: ${commit.why(e)}`, 6000); return null; }
+    catch (e) { toast(`not taken apart: ${commit.why(e)}`, TOAST.sentence); return null; }
     let fresh;
     try {
       stampOrders(play.flat, j.orders);
@@ -1906,7 +1907,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     refit(fresh, svg, connectorsIn(svg));
     const drawn = fresh.filter((m) => isDrawn(m) && !NOT_PAINTED_TAGS.test(tagOf(m))).map(pickableOf);
     if (drawn.length > 1) editbar.selectShapes?.(drawn); else if (drawn[0]) editbar.selectNode(drawn[0], { exact: true });
-    toast(`taken apart: ${drawn.length} shape${drawn.length === 1 ? '' : 's'}${joined.length ? `, ${joined.length === 1 ? 'its wire' : 'its wires'} joined to the nearest` : ''}`, 1800);
+    toast(`taken apart: ${drawn.length} shape${drawn.length === 1 ? '' : 's'}${joined.length ? `, ${joined.length === 1 ? 'its wire' : 'its wires'} joined to the nearest` : ''}`, TOAST.brief);
     debugLog('edit', `ungroup: slide ${target.slide} element #${target.index} › ${path.join('.')} (${fresh.length} members)`);
     return fresh;
   }
@@ -1915,12 +1916,12 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
   async function markGroup(target) {
     if (!editmode.available?.()) { cannotWrite('making a group'); return null; }
     const g = markable(target);
-    if (!g) { toast('this is not inside a group of shapes', 2400); return null; }
+    if (!g) { toast('this is not inside a group of shapes', TOAST.short); return null; }
     try { await post(EDIT_ROUTES.postElementGroup, { slide: target.slide, index: target.index, op: 'mark', path: pathFrom(target.top, g), tag: 'g' }); }
-    catch (e) { toast(`not made a group: ${commit.why(e)}`, 6000); return null; }
+    catch (e) { toast(`not made a group: ${commit.why(e)}`, TOAST.sentence); return null; }
     g.setAttribute('data-group', '');
     editbar.selectNode(g, { exact: true });
-    toast('a group now: a click selects it whole, a second click a shape in it', 2600);
+    toast('a group now: a click selects it whole, a second click a shape in it', TOAST.short);
     return g;
   }
 
@@ -1977,14 +1978,14 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
 
   const KIND_SAID = { box: 'box', ellipse: 'ellipse', label: 'label', line: 'arrow', ...Object.fromEntries(Object.keys(SHAPES).map((k) => [k, k])) };
   async function add(target, kind, point = null) {
-    if (!editmode.available?.()) { toast(editmode.cannot?.('adding a shape') ?? 'this page cannot write the deck', 3200); return null; }
+    if (!editmode.available?.()) { toast(editmode.cannot?.('adding a shape') ?? 'this page cannot write the deck', TOAST.normal); return null; }
     const svg = diagramOf(target);
     const path = svg && pathFrom(target.top, svg);
-    if (!svg || !path) { toast('shapes are added to a diagram you drew: right-click inside one', 2800); return null; }
+    if (!svg || !path) { toast('shapes are added to a diagram you drew: right-click inside one', TOAST.normal); return null; }
     let j;
     try {
       j = await post(EDIT_ROUTES.postElementShape, { slide: target.slide, index: target.index, path, tag: 'svg', op: 'add', kind, at: svgPoint(svg, point) });
-    } catch (e) { toast(`the ${KIND_SAID[kind] ?? 'shape'} was not added: ${commit.why(e)}`, 6000); return null; }
+    } catch (e) { toast(`the ${KIND_SAID[kind] ?? 'shape'} was not added: ${commit.why(e)}`, TOAST.sentence); return null; }
     let node;
     try {
       putDefs(target.top, svg, j.defs);
@@ -2000,7 +2001,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     editbar.selectNode(shape, { exact: true });
     const words = grouped ? node.querySelector('text') : kind === 'label' ? node : null;
     if (words) authoring.editInline(words);
-    else toast(`${KIND_SAID[kind]} added — drag it into place`, 1800);
+    else toast(`${KIND_SAID[kind]} added — drag it into place`, TOAST.brief);
     debugLog('edit', `${kind} added to slide ${target.slide} element #${target.index} at ${j.added.path.join('.')}`);
     return node;
   }
@@ -2016,15 +2017,15 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     return !!(n && isDrawn(n) && tagOf(n) !== 'tspan' && diagramOf(target) && pathFrom(target.top, duplicateUnit(n)));
   };
   async function duplicate(target) {
-    if (!editmode.available?.()) { toast(editmode.cannot?.('duplicating a shape') ?? 'this page cannot write the deck', 3200); return null; }
-    if (!canDuplicate(target)) { toast('select a shape in a diagram to duplicate it', 2600); return null; }
+    if (!editmode.available?.()) { toast(editmode.cannot?.('duplicating a shape') ?? 'this page cannot write the deck', TOAST.normal); return null; }
+    if (!canDuplicate(target)) { toast('select a shape in a diagram to duplicate it', TOAST.short); return null; }
     const svg = diagramOf(target);
     const unit = duplicateUnit(target.node);
     const path = pathFrom(target.top, unit);
     let j;
     try {
       j = await post(EDIT_ROUTES.postElementShape, { slide: target.slide, index: target.index, path, tag: tagOf(unit), op: 'duplicate' });
-    } catch (e) { toast(`not duplicated: ${commit.why(e)}`, 6000); return null; }
+    } catch (e) { toast(`not duplicated: ${commit.why(e)}`, TOAST.sentence); return null; }
     let copy;
     try {
       copy = liveNode(j.added.html, svg);
@@ -2038,7 +2039,7 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     // the copy of what was selected is what is selected now
     const rel = unit === target.node ? [] : pathFrom(unit, target.node);
     editbar.selectNode((rel && liveAt(copy, rel)) || copy, { exact: true });
-    toast('duplicated — drag it into place', 1600);
+    toast('duplicated — drag it into place', TOAST.brief);
     return copy;
   }
 

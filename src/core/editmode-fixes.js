@@ -8,6 +8,7 @@
 // A section of editmode.js until it was cut along its banners.
 
 import { askReviewOn, createFixReview, fixReviewOn, setAskReview, setFixReview } from './fixreview.js';
+import { TOAST } from './durations.js';
 
 /**
  * The fix review, its commit draft after the reload, and its two toggles.
@@ -34,12 +35,12 @@ export function createFixGlue(ctx) {
   function toggleFixReview() {
     const on = !fixReviewOn();
     setFixReview(on);
-    toast(on ? 'quick fixes: reviewed side by side before they land' : 'quick fixes: land at once, as one undo entry and one commit', 2800);
+    toast(on ? 'quick fixes: reviewed side by side before they land' : 'quick fixes: land at once, as one undo entry and one commit', TOAST.normal);
   }
   function toggleAskReview() {
     const on = !askReviewOn();
     setAskReview(on);
-    toast(on ? 'agent asks: reviewed side by side before they land' : 'agent asks: land at once, as one undo entry and one commit', 2800);
+    toast(on ? 'agent asks: reviewed side by side before they land' : 'agent asks: land at once, as one undo entry and one commit', TOAST.normal);
   }
   return {
     fixReview,

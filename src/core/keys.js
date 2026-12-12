@@ -8,6 +8,7 @@
 
 import { focusEditorRegion, isImeKey } from './overlay.js';
 import { IS_MAC } from './undo-chord.js';
+import { TOAST } from './durations.js';
 
 /**
  * ⌘Z on a Mac, Ctrl+Z everywhere else — and ⇧ with it for redo: the undo
@@ -127,7 +128,7 @@ export function createKeys(ctx) {
     // for. F is fullscreen there, and the message says so.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'Enter') {
       e.preventDefault();
-      if (editmode.available()) toast('nothing to save here — F is fullscreen', 1800);
+      if (editmode.available()) toast('nothing to save here — F is fullscreen', TOAST.brief);
       else toggleFullscreen();
       return;
     }
@@ -190,7 +191,7 @@ export function createKeys(ctx) {
     if (speakerChord) { speakerView(); e.preventDefault(); return; }
     if (styleChord) {
       const sel = editbar.selected();
-      if (!sel) toast(`select a shape first, then ${styleChord === 'KeyC' ? `${styleClip.keys.copy} copies` : `${styleClip.keys.paste} pastes`} its style`, 2600);
+      if (!sel) toast(`select a shape first, then ${styleChord === 'KeyC' ? `${styleClip.keys.copy} copies` : `${styleClip.keys.paste} pastes`} its style`, TOAST.short);
       else if (styleChord === 'KeyC') styleClip?.copy(sel);
       else styleClip?.paste(sel).then((ok) => { if (ok) editbar.refresh?.(); });
       e.preventDefault();

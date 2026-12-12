@@ -23,6 +23,7 @@ import { escapeHtml } from '../../shared/escape.mjs';
 import { mountOverlay, closeOnBackdrop } from './overlay.js';
 import { deckFetch } from './session.js';
 import { sharedEventSource } from './shared-events.js';
+import { TOAST } from './durations.js';
 
 /** A language's name in its own language (`Français`), else the tag. */
 export function nativeName(tag) {
@@ -113,13 +114,13 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
       else if (d.state === 'line') { lines.push(d.text); if (lines.length > 6) lines.shift(); }
       else if (d.state === 'done') {
         running = null;
-        toast(d.tail || (d.code === 0 ? 'translated' : 'the translation stopped'), 6000);
+        toast(d.tail || (d.code === 0 ? 'translated' : 'the translation stopped'), TOAST.sentence);
         debugLog('translate', d.tail ?? `done (${d.code})`);
         refresh();
       } else if (d.state === 'behind') {
         const names = d.langs.map((l) => l.name);
         const n = Math.max(...d.langs.map((l) => l.n));
-        toast(`${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} are` : `${names[0]} is`} now ${plural(n, 'piece')} behind · / → Languages…`, 6000);
+        toast(`${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} are` : `${names[0]} is`} now ${plural(n, 'piece')} behind · / → Languages…`, TOAST.sentence);
         refresh();
       } else if (d.state === 'reviewed') { refresh(); if (cached?.isTranslation) loadSlide(); }
       else if (d.state === 'refused') {
@@ -127,7 +128,7 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
         const ok = typeof d.source === 'string' && /^[^/\\]+\.html?$/i.test(d.source);
         const open = () => go(languageHref({ href: encodeURIComponent(d.source) }, state(), location.search));
         if (ok && actionToast) actionToast(d.error, [[`Open ${d.source}`, open]]);
-        else toast(d.error, 8000);
+        else toast(d.error, TOAST.linger);
         return;
       }
       render();
@@ -279,7 +280,7 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
     try {
       await call('POST', EDIT_ROUTES.postTranslate.path, { to: c.langs, slides: c.slides, agent: c.agent });
       running = { langs: c.langs }; lines = [];
-    } catch (e) { toast(String(e.message ?? e), 6000); }
+    } catch (e) { toast(String(e.message ?? e), TOAST.sentence); }
     render();
   }
 
@@ -292,14 +293,14 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
 
   async function markRead() {
     if (!list?.isTranslation) return;
-    try { const j = await call('POST', EDIT_ROUTES.postTranslationReviewed.path, { slide: state().slide }); toast(j.marked ? `${plural(j.marked, 'piece')} on this slide marked read` : 'this slide was already read', 3000); }
-    catch (e) { toast(String(e.message ?? e), 5000); }
+    try { const j = await call('POST', EDIT_ROUTES.postTranslationReviewed.path, { slide: state().slide }); toast(j.marked ? `${plural(j.marked, 'piece')} on this slide marked read` : 'this slide was already read', TOAST.normal); }
+    catch (e) { toast(String(e.message ?? e), TOAST.read); }
     refresh();
   }
 
   function open() {
     if (el) return;
-    if (base() === null) { toast('Languages… is for write mode — or decklight translate <deck> --status', 3600); return; }
+    if (base() === null) { toast('Languages… is for write mode — or decklight translate <deck> --status', TOAST.normal); return; }
     el = document.createElement('div');
     el.className = 'decklight-narr decklight-record decklight-marketplaces decklight-languages';
     el.innerHTML = '<div class="narr-card" role="dialog" aria-label="Languages"></div>';
@@ -329,7 +330,7 @@ export function createLanguages({ root, base, toast, actionToast = null, state, 
       return true;
     }
     if (e.key === 'Escape') {
-      if (running) { call('POST', EDIT_ROUTES.postTranslateStop.path).then(() => toast('stopping after the slides in flight', 3000)).catch(() => {}); return true; }
+      if (running) { call('POST', EDIT_ROUTES.postTranslateStop.path).then(() => toast('stopping after the slides in flight', TOAST.normal)).catch(() => {}); return true; }
       close(); return true;
     }
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;

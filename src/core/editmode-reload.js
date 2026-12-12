@@ -9,6 +9,7 @@
 import { draftList, heldReloadText, unsavedDrafts } from './drafts.js';
 import { reloadLine } from './debuglog.js';
 import { landing } from './outside-edit.js';
+import { TOAST } from './durations.js';
 
 /**
  * The held reload, an outside change landing in place, and the offline notice.
@@ -159,7 +160,7 @@ export function createReloadHandling(ctx) {
       return true;
     }
     debugLog('edit', `↺ in place — ${why}`);
-    if (follow) toast(why, 2600);
+    if (follow) toast(why, TOAST.short);
     return true;
   }
 
@@ -187,7 +188,7 @@ export function createReloadHandling(ctx) {
       dropAlert(offlineEl);
       offlineEl = null;
       debugLog('edit', 'reconnected to the edit server');
-      toast('reconnected: edits save again', 2400);
+      toast('reconnected: edits save again', TOAST.short);
     }
   }
   return {

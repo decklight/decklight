@@ -33,6 +33,7 @@ import { colorTargets, resolveColor, rgbToHex } from './colorpicker.js';
 import { readJson, writePref } from './prefs.js';
 import { asSlotFill } from './svg.js';
 import { IS_MAC, UNDO_CHORD } from './undo-chord.js';
+import { TOAST } from './durations.js';
 
 const KEY = 'decklight-style-clip';
 
@@ -216,20 +217,20 @@ export function createStyleClip({ save, toast, repaint = () => {}, snap = () => 
 
   function copy(target) {
     const c = copyStyle(target);
-    if (!c) { toast('nothing here has a style to copy', 2200); return false; }
+    if (!c) { toast('nothing here has a style to copy', TOAST.short); return false; }
     clip = c;
     writePref(KEY, JSON.stringify(c));
     debugLog('edit', `style copied: ${describeClip(c)}`);
-    toast(`style copied: ${describeClip(c)} · ${STYLE_KEYS.paste} pastes it on another shape`, 2800);
+    toast(`style copied: ${describeClip(c)} · ${STYLE_KEYS.paste} pastes it on another shape`, TOAST.normal);
     return true;
   }
 
   async function paste(target) {
-    if (!clip) { toast(`no style copied yet: ${STYLE_KEYS.copy} on a shape copies its style`, 2600); return false; }
+    if (!clip) { toast(`no style copied yet: ${STYLE_KEYS.copy} on a shape copies its style`, TOAST.short); return false; }
     const plan = pasteChanges(clip, target, { snap: snap() });
-    if (!plan) { toast('nothing here takes a style', 2200); return false; }
+    if (!plan) { toast('nothing here takes a style', TOAST.short); return false; }
     const { changes, concept } = plan;
-    if (!changes.length && !concept) { toast('already that style', 2000); return false; }
+    if (!changes.length && !concept) { toast('already that style', TOAST.brief); return false; }
     // shown first, the way a pick is: the write is in place and nothing reloads
     const before = changes.map((c) => [c, c.t.el.style.getPropertyValue(c.prop), c.t.el.style.getPropertyPriority(c.prop), c.t.el.dataset?.nestFill]);
     for (const c of changes) {
@@ -255,7 +256,7 @@ export function createStyleClip({ save, toast, repaint = () => {}, snap = () => 
       }
       if (holder) { if (was) holder.setAttribute('data-concept', was); else holder.removeAttribute('data-concept'); }
       if (concept) repaint();
-      toast(`style not pasted: ${String(e?.message || e)}`, 6000);
+      toast(`style not pasted: ${String(e?.message || e)}`, TOAST.sentence);
       return false;
     }
     if (concept) repaint();

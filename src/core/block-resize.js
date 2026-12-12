@@ -16,6 +16,7 @@ import { createResizeHandles, SIDES, contentWidth } from './resize-handles.js';
 import { sizedOf } from './pictures.js';
 import { pathFrom } from './colorpicker.js';
 import { createEditCommit } from './edit-commit.js';
+import { TOAST } from './durations.js';
 
 /** The blocks a side handle sizes, most specific first: a point means its list, a cell its table. */
 const KINDS = [
@@ -61,14 +62,14 @@ export function createBlockResize({ root, instance, editmode, editbar, toast }) 
   async function save(el, w, undo) {
     const t = em()?.elementTargetOf?.(el);
     const path = t?.top ? (t.top === el ? [] : pathFrom(t.top, el)) : null;
-    if (!t || t.index == null || t.index < 0 || !path) { undo(); toast('that block is the engine’s, not the file’s: nothing to change', 2600); return false; }
+    if (!t || t.index == null || t.index < 0 || !path) { undo(); toast('that block is the engine’s, not the file’s: nothing to change', TOAST.short); return false; }
     try {
       await commit.post(EDIT_ROUTES.postElementStyle, { slide: t.slide, index: t.index, edits: [{ path, tag: el.tagName.toLowerCase(), prop: 'max-width', value: w === null ? null : `${w}px` }] });
       relayout(el);
       return true;
     } catch (e) {
       undo();
-      toast(commit.notSaved('the width', e), 6000);
+      toast(commit.notSaved('the width', e), TOAST.sentence);
       return false;
     }
   }
@@ -82,7 +83,7 @@ export function createBlockResize({ root, instance, editmode, editbar, toast }) 
     max: (el) => widestFor(el),
     commit: (el, w, was) => save(el, w, () => { el.style.maxWidth = was; }),
     reset: (el) => {
-      if (!el.style.maxWidth) { toast('it is as wide as it is by itself already', 2000); return; }
+      if (!el.style.maxWidth) { toast('it is as wide as it is by itself already', TOAST.brief); return; }
       const was = el.style.maxWidth;
       el.style.maxWidth = '';
       save(el, null, () => { el.style.maxWidth = was; });

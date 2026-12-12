@@ -49,6 +49,7 @@ import { createReloadHandling } from './editmode-reload.js';
 import { createAgentReview, createScriptRewrite } from './editmode-rewrite.js';
 import { createSlideOps } from './editmode-slideops.js';
 import { createWizard } from './editmode-wizard.js';
+import { TOAST } from './durations.js';
 
 /** Wire the dev-server features to a deck. */
 export function createEditMode({
@@ -321,7 +322,7 @@ export function createEditMode({
           // worth interrupting for. A session that STARTS forty commits behind
           // hears it immediately rather than waiting for the next commit.
           const pushMsg = pushToastText(j.remote);
-          if (pushMsg) { pushToastShown = true; toast(pushMsg, 4200); }
+          if (pushMsg) { pushToastShown = true; toast(pushMsg, TOAST.long); }
           // What is uncommitted, as of this load: a deck reopened mid-session
           // shows the chip immediately instead of waiting for the next tick.
           if (j.commit) { ctx.commitNow = j.commit; ctx.paintCommitChip(); }
@@ -332,7 +333,7 @@ export function createEditMode({
           ctx.enhanceBusy = !!j.enhanceBusy;
           ctx.reviewBusy = !!j.reviewBusy;
           agentAsks = Array.isArray(j.agentAsks) ? j.agentAsks : [];
-          if (agentBusy) toast(`${agentBusy.agent} is editing the deck…`, 2000);
+          if (agentBusy) toast(`${agentBusy.agent} is editing the deck…`, TOAST.brief);
           // The chip is restored too, with the SERVER's startedAt — a reload
           // mid-run is exactly when "is it still going?" is hardest to answer.
           ctx.paintAgentChip();
@@ -436,7 +437,7 @@ export function createEditMode({
                 agentBusy = d;
                 if (!ask) agentAsks.push({ ...d, state: 'running' });
                 ctx.paintAgentChip();
-                toast(`🤖 ${d.agent} is editing the deck…`, 2200);
+                toast(`🤖 ${d.agent} is editing the deck…`, TOAST.short);
                 debugLog('agent', `${d.agent} start: ${(d.prompt || '').slice(0, 80)}`);
               } else if (d.state === 'done') {
                 agentBusy = null;
@@ -446,7 +447,7 @@ export function createEditMode({
                 // a fix held for review (#907): nothing landed, the review opens on it
                 if (d.candidate) {
                   if (!d.candidate.adjusted) {
-                    toast(`🤖 ${d.agent} proposed an edit — review it before it lands${status}`, 3000);
+                    toast(`🤖 ${d.agent} proposed an edit — review it before it lands${status}`, TOAST.normal);
                     ctx.fixReview.open(d.candidate.id);
                   }
                 } else toast(d.stopped ? `🤖 ${d.agent} stopped${d.changed ? ` — what it had written stays, ${UNDO_CHORD} undoes` : ' — no changes'}`
@@ -461,7 +462,7 @@ export function createEditMode({
                 const voiceLines = [d.voicesStuck, d.voicesFollowed && `🎙 ${d.voicesFollowed}`, d.recordingWarning]
                   .filter((l) => typeof l === 'string' && l);
                 if (voiceLines.length) {
-                  toast(voiceLines.join(' · '), 9000);
+                  toast(voiceLines.join(' · '), TOAST.instructions);
                   for (const l of voiceLines) debugLog('agent', l);
                 }
               }
@@ -565,12 +566,12 @@ export function createEditMode({
     try { kept = JSON.parse(sessionStorage.getItem(SAID_KEY) || 'null'); sessionStorage.removeItem(SAID_KEY); } catch { /* nothing kept */ }
     if (kept?.said && Date.now() - kept.t < 10000) {
       // a removal says it with its Undo button, on the page the reload brought
-      if (kept.undo) ctx.undoToast(kept.said); else toast(kept.said, 3200);
+      if (kept.undo) ctx.undoToast(kept.said); else toast(kept.said, TOAST.normal);
     }
   }
   async function deckHistory(dir) {
     if (!editAvailable) {
-      toast(ctx.cannot(dir), 3200);
+      toast(ctx.cannot(dir), TOAST.normal);
       return;
     }
     if (inflight.size) await Promise.allSettled([...inflight]);
@@ -584,11 +585,11 @@ export function createEditMode({
       // words are kept for the page that loads next, which says them again.
       const said = undoSaid(dir, j);
       if (Number.isInteger(j.slide) && j.slide >= 1 && j.slide <= instance.state.totalSlides && j.slide !== instance.state.slide) instance.goto(j.slide, 0);
-      toast(said, 3200);
+      toast(said, TOAST.normal);
       try { sessionStorage.setItem(SAID_KEY, JSON.stringify({ said, t: Date.now() })); } catch { /* no storage: said here only */ }
       debugLog('edit', `${dir} → ${said} · ${j.undo} back, ${j.redo} forward`);
     } catch (e) {
-      toast(e?.message || `${dir} failed — is the dev server still up?`, 3200);
+      toast(e?.message || `${dir} failed — is the dev server still up?`, TOAST.normal);
     }
   }
   const agentPanel = createAgentPanel(ctx);

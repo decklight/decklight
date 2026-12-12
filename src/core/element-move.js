@@ -29,6 +29,7 @@ import { authoredList, contentOf, rawIndexOf } from './element-path.js';
 export { contentOf, fileElementAt } from './element-path.js';
 import { atDepth } from './pick.js';
 import { pathFrom } from './colorpicker.js';
+import { TOAST } from './durations.js';
 
 /** Something live on a slide: moved in the DOM it would restart, or lose its place. */
 const LIVE = '.terminal, video, audio, iframe, canvas';
@@ -64,7 +65,7 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
 
   function refuse() {
     if (editmode.available?.()) return false;
-    toast(editmode.cannot?.('moving an element') ?? 'moving an element needs write mode', 3200);
+    toast(editmode.cannot?.('moving an element') ?? 'moving an element needs write mode', TOAST.normal);
     return true;
   }
 
@@ -86,8 +87,8 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
     const { top, node } = target;
     const { path, siblings, from } = place;
     const to = from + dir;
-    if (to < 0) { toast('already first in its column', 1600); return false; }
-    if (to >= siblings.length) { toast('already last in its column', 1600); return false; }
+    if (to < 0) { toast('already first in its column', TOAST.brief); return false; }
+    if (to >= siblings.length) { toast('already last in its column', TOAST.brief); return false; }
     const sec = top.closest('section');
     const slide = slideOf(sec);
     const index = rawIndexOf(sec, top);
@@ -100,14 +101,14 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
         relayout(sec);
         select(node);
         debugLog('edit', `slide ${slide}: element #${index} › ${path.join('.')} moved to ${to}, in place`);
-        toast(words, 1200);
+        toast(words, TOAST.flash);
       } else {
         remember(slide, index);
-        toast(`${words} — reloading`, 1600);
+        toast(`${words} — reloading`, TOAST.brief);
       }
       return true;
     } catch (e) {
-      toast(`could not move it: ${commit.why(e)}`, 6000);
+      toast(`could not move it: ${commit.why(e)}`, TOAST.sentence);
       return false;
     }
   }
@@ -135,8 +136,8 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
     const from = content.indexOf(top);
     if (from < 0) return false;
     if (to === from) return false;
-    if (to < 0) { toast('already first on the slide', 1600); return false; }
-    if (to >= content.length) { toast('already last on the slide: the notes and sources stay below it', 2200); return false; }
+    if (to < 0) { toast('already first on the slide', TOAST.brief); return false; }
+    if (to >= content.length) { toast('already last on the slide: the notes and sources stay below it', TOAST.short); return false; }
     const slide = slideOf(sec);
     const index = rawIndexOf(sec, top);
     const inPlace = followsInPlace(sec, instance);
@@ -149,15 +150,15 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
         relayout(sec);
         select(top);
         debugLog('edit', `slide ${slide}: element #${index} moved to ${to}, in place`);
-        toast(words, 1200);
+        toast(words, TOAST.flash);
       } else {
         remember(slide, Number.isInteger(j.index) ? j.index : rawIndexOf(sec, content[to]));
-        toast(`${words} — reloading`, 1600);
+        toast(`${words} — reloading`, TOAST.brief);
       }
       return true;
     } catch (e) {
       try { sessionStorage.removeItem(RESELECT_KEY); } catch { /* fine */ }
-      toast(`could not move it: ${commit.why(e)}`, 6000);
+      toast(`could not move it: ${commit.why(e)}`, TOAST.sentence);
       return false;
     }
   }
@@ -272,7 +273,7 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
     e.stopImmediatePropagation();
     swallowClick = true;
     endDrag();
-    toast('move given up', 1200);
+    toast('move given up', TOAST.flash);
   }
 
   /** A press on the selection's ⋯ handle: the start of a drag, if it travels. */

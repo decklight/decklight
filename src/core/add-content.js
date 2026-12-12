@@ -26,6 +26,7 @@ import { pathFrom } from './colorpicker.js';
 import { innerPath } from './editbar.js';
 import { boundedFetch } from './devmode.js';
 import { videoFiles } from './authoring.js';
+import { TOAST } from './durations.js';
 
 /** The largest video the edit server takes (cli/edit-slides.mjs MAX_VIDEO_BYTES), said before anything is sent. */
 export const MAX_VIDEO_BYTES = 200e6;
@@ -70,10 +71,10 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
 
   /** Open the Add menu: above the bar's button when it is on screen, else in the middle of the stage. */
   function open(btn = editbar.addButton()) {
-    if (!editmode.elementEditOn()) { toast(editmode.cannot('adding to a slide'), 3200); return; }
+    if (!editmode.elementEditOn()) { toast(editmode.cannot('adding to a slide'), TOAST.normal); return; }
     const { slide, sec } = current();
     if (!sec) return;
-    if (sec.hasAttribute('data-template')) { toast(templatedSay(slide), 5200); return; }
+    if (sec.hasAttribute('data-template')) { toast(templatedSay(slide), TOAST.read); return; }
     const r = (btn ?? root).getBoundingClientRect();
     const target = { sec, slide, index: null, top: null, clicked: null, fromBar: true };
     const rows = () => ADD_KINDS.map(([kind, label]) => ({ label, run: () => { editmode.closeMenu?.(); add(kind); } }));
@@ -100,7 +101,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     if (!editmode.elementEditOn()) return;
     const { slide, sec } = current();
     if (!sec) return;
-    if (sec.hasAttribute('data-template')) { toast(templatedSay(slide), 5200); return; }
+    if (sec.hasAttribute('data-template')) { toast(templatedSay(slide), TOAST.read); return; }
     return insert(kind, { words });
   }
 
@@ -117,7 +118,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     const job = (async () => {
       let j;
       try { j = await commit.send(EDIT_ROUTES.postElementInsert, { slide, index, kind, ...(path?.length ? { path } : {}), ...(pasted ? { words } : {}) }); } catch (e) {
-        toast(`could not ${pasted ? 'paste' : 'add'} ${SAID[kind] ?? kind}: ${commit.why(e)}`, 6000);
+        toast(`could not ${pasted ? 'paste' : 'add'} ${SAID[kind] ?? kind}: ${commit.why(e)}`, TOAST.sentence);
         return;
       }
       let els;
@@ -141,7 +142,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
       reveal(slide, els);
       settle(pasted ? 'pasted' : kind, els[0]);
       toast(pasted ? `pasted as ${SAID[kind] ?? kind}${words.length > 1 ? ` of ${words.length} points` : ''}`
-        : `${SAID[kind] ?? kind} added${typingTarget(kind, els[0]) ? ' — type to replace the placeholder' : ''}`, 2200);
+        : `${SAID[kind] ?? kind} added${typingTarget(kind, els[0]) ? ' — type to replace the placeholder' : ''}`, TOAST.short);
     })();
     await commit.track(job);   // Z waits for it, as for every write
   }
@@ -154,7 +155,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
       const files = videoFiles(pick.files);
       const picked = pick.files?.length ?? 0;
       pick.remove();
-      if (picked && !files.length) { toast('a slide takes an mp4 or a webm video', 3200); return; }
+      if (picked && !files.length) { toast('a slide takes an mp4 or a webm video', TOAST.normal); return; }
       const { slide, sec } = current();
       const sel = editbar.selected();
       const index = sel && sel.sec === sec && Number.isInteger(sel.index) ? sel.index : null;
@@ -172,22 +173,22 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
    * with the cap in the sentence.
    */
   async function addVideos(files, { slide, sec, index = null, path = null }) {
-    if (!editmode.elementEditOn()) { toast(editmode.cannot('adding to a slide'), 3200); return; }
-    if (sec.hasAttribute('data-template')) { toast(templatedSay(slide), 5200); return; }
+    if (!editmode.elementEditOn()) { toast(editmode.cannot('adding to a slide'), TOAST.normal); return; }
+    if (sec.hasAttribute('data-template')) { toast(templatedSay(slide), TOAST.read); return; }
     const job = (async () => {
       for (const file of files) {
         if (file.size > MAX_VIDEO_BYTES) {
-          toast(`${file.name} was not added: a video on a slide is at most ${Math.round(MAX_VIDEO_BYTES / 1e6)} MB, and it is ${Math.round(file.size / 1e6)} MB`, 6000);
+          toast(`${file.name} was not added: a video on a slide is at most ${Math.round(MAX_VIDEO_BYTES / 1e6)} MB, and it is ${Math.round(file.size / 1e6)} MB`, TOAST.sentence);
           continue;
         }
         let up;
         try {
           up = await uploadAsset(editmode.base?.() ?? '', file, { ms: 600000 });
-        } catch (e) { toast(`could not add ${file.name}: ${commit.why(e)}`, 6000); continue; }
+        } catch (e) { toast(`could not add ${file.name}: ${commit.why(e)}`, TOAST.sentence); continue; }
         let j;
         try {
           j = await commit.send(EDIT_ROUTES.postElementInsert, { slide, index, kind: 'video', with: { src: up.src }, ...(path?.length ? { path } : {}) });
-        } catch (e) { toast(`${file.name} is in ${up.src}, but could not go on the slide: ${commit.why(e)}`, 7000); continue; }
+        } catch (e) { toast(`${file.name} is in ${up.src}, but could not go on the slide: ${commit.why(e)}`, TOAST.error); continue; }
         let els;
         try { els = place(sec, j); } catch (e) {
           debugLog('edit', `add video in place failed (${String(e.message || e)}) — reloading`);
@@ -200,7 +201,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
         settle('video', els[0]);
         // the next one goes after this one
         index = j.index; path = j.path?.length ? j.path : null;
-        toast(`${file.name} is on slide ${slide} as ${up.src}${up.committed === false ? ' (the deck’s automatic commits carry the deck alone: commit the video yourself)' : ''}`, 5200);
+        toast(`${file.name} is on slide ${slide} as ${up.src}${up.committed === false ? ' (the deck’s automatic commits carry the deck alone: commit the video yourself)' : ''}`, TOAST.read);
       }
     })();
     await commit.track(job);
@@ -228,8 +229,8 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !Array.isArray(j.casts)) throw new Error(j.error || `the edit server answered ${res.status}`);
       casts = j.casts;
-    } catch (e) { toast(`could not list the recordings: ${commit.why(e)}`, 6000); return; }
-    if (!casts.length) { toast(NO_CASTS, 7000); return; }
+    } catch (e) { toast(`could not list the recordings: ${commit.why(e)}`, TOAST.sentence); return; }
+    if (!casts.length) { toast(NO_CASTS, TOAST.error); return; }
     const r = (editbar.addButton() ?? root).getBoundingClientRect();
     const target = { sec, slide, index: null, top: null, clicked: null, fromBar: true };
     const rows = () => casts.map((c) => ({ label: c.path, run: () => { editmode.closeMenu?.(); placeRecording(c.path, { slide, index, path }); } }));
@@ -240,7 +241,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
       let j;
       try {
         j = await commit.send(EDIT_ROUTES.postElementInsert, { slide, index, kind: 'terminal', with: { cast }, ...(path?.length ? { path } : {}) });
-      } catch (e) { toast(`could not add ${cast}: ${commit.why(e)}`, 6000); return; }
+      } catch (e) { toast(`could not add ${cast}: ${commit.why(e)}`, TOAST.sentence); return; }
       handOff({ slide, index: j.index, path: j.path ?? [], kind: 'terminal' });
       commit.reload(`${cast} added — the deck reloads to set the terminal up`, { slide });
     })();
@@ -291,7 +292,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     const job = (async () => {
       let j;
       try { j = await commit.send(EDIT_ROUTES.postElementInsert, { slide, index, kind: 'webpage', with: { url }, ...(path?.length ? { path } : {}) }); }
-      catch (e) { toast(`could not add the web page: ${commit.why(e)}`, 6000); return; }
+      catch (e) { toast(`could not add the web page: ${commit.why(e)}`, TOAST.sentence); return; }
       let els;
       try { els = place(sec, j); } catch (e) {
         handOff({ slide, index: j.index, path: j.path ?? [], kind: 'webpage' });
@@ -301,7 +302,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
       instance.refreshSlide?.(sec, { scan: sec });
       editbar.refresh();
       settle('webpage', els[0]);
-      toast(`a web page is on slide ${slide} — it is blank in no-trust mode, in a video export and offline`, 4200);
+      toast(`a web page is on slide ${slide} — it is blank in no-trust mode, in a video export and offline`, TOAST.long);
     })();
     await commit.track(job);
   }
@@ -324,7 +325,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
     const job = (async () => {
       let j;
       try { j = await commit.send(EDIT_ROUTES.postElementPaste, { slide, index, html: markup, ...(path?.length ? { path } : {}) }); } catch (e) {
-        toast(`not pasted: ${commit.why(e)}`, 6000);
+        toast(`not pasted: ${commit.why(e)}`, TOAST.sentence);
         return;
       }
       ok = true;
@@ -358,18 +359,18 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
    * are shapes.js's (their copy is moved off the original and wired anew).
    */
   async function duplicate(target) {
-    if (!editmode.elementEditOn()) { toast(editmode.cannot('duplicating'), 3200); return; }
+    if (!editmode.elementEditOn()) { toast(editmode.cannot('duplicating'), TOAST.normal); return; }
     const { slide, sec, top } = target ?? {};
-    if (!sec || !top || !Number.isInteger(target.index)) { toast('select an element to duplicate it', 2200); return; }
+    if (!sec || !top || !Number.isInteger(target.index)) { toast('select an element to duplicate it', TOAST.short); return; }
     const node = target.node && target.node !== top ? target.node : null;
     const path = node ? pathFrom(top, node) : null;
-    if (node && !path) { toast('that is the engine’s, not the file’s: nothing to duplicate', 2600); return; }
+    if (node && !path) { toast('that is the engine’s, not the file’s: nothing to duplicate', TOAST.short); return; }
     const job = (async () => {
       let j;
       try {
         j = await commit.send(EDIT_ROUTES.postElementDuplicate, { slide, index: target.index, tag: (node ?? top).tagName.toLowerCase(), ...(path ? { path } : {}) });
       } catch (e) {
-        toast(`not duplicated: ${commit.why(e)}`, 6000);
+        toast(`not duplicated: ${commit.why(e)}`, TOAST.sentence);
         return;
       }
       let els;
@@ -393,7 +394,7 @@ export function createAddContent({ root, instance, editmode, authoring, editbar,
       editbar.refresh();
       reveal(slide, els);
       if (node) editbar.selectNode(els[0], { exact: true }); else editbar.selectNode(els[0]);
-      toast('duplicated', 1600);
+      toast('duplicated', TOAST.brief);
     })();
     await commit.track(job);
   }

@@ -11,6 +11,8 @@
 // log): it hands this module the element while the Messages tab shows, and
 // takes it back when the panel closes (`showIn`).
 
+import { TOAST, TIMER } from './durations.js';
+
 const MSG_KEEP = 200;   // ring buffer
 const MSG_STACK = 4;    // visible at once — beyond that the oldest goes early
 
@@ -47,7 +49,7 @@ export function createMessages({ root, quiet }) {
   }
   const fadeOut = (row) => {
     row.classList.remove('show');
-    setTimeout(() => row.remove(), 260); // after the fade
+    setTimeout(() => row.remove(), TIMER.fade); // after the fade
   };
 
   // A message the log remembers but never shows. For chrome that IS its own
@@ -65,12 +67,12 @@ export function createMessages({ root, quiet }) {
     while (passing.length && stackEl.children.length > MSG_STACK) passing.shift().remove();
   }
 
-  function toast(msg, ms = 3200, { aside = false, error = ERROR_WORDS.test(String(msg)) } = {}) {
+  function toast(msg, ms = TOAST.normal, { aside = false, error = ERROR_WORDS.test(String(msg)) } = {}) {
     logOnly(msg);
     if (quiet) return;
     const row = document.createElement('div');
     row.className = 'decklight-toast' + (error ? ' decklight-toast-error' : aside ? ' decklight-toast-aside' : '');
-    if (error) { row.setAttribute('role', 'alert'); ms = Math.max(ms ?? 3200, 7000); }
+    if (error) { row.setAttribute('role', 'alert'); ms = Math.max(ms ?? TOAST.normal, TOAST.error); }
     row.textContent = msg;
     stack(true).appendChild(row);
     requestAnimationFrame(() => row.classList.add('show'));

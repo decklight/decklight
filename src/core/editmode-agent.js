@@ -19,6 +19,7 @@ import { deckFetch } from './session.js';
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { askReviewOn } from './fixreview.js';
 import { SAVE_CHORD_HINT } from './undo-chord.js';
+import { TOAST } from './durations.js';
 
 /**
  * The chip shown for as long as an agent runs, with its Stop.
@@ -221,11 +222,11 @@ export function createAgentPanel(ctx) {
       return;
     }
     if (!ctx.editAvailable) {
-      toast(cannot('asking an agent'), 3200);
+      toast(cannot('asking an agent'), TOAST.normal);
       return;
     }
     if (!ctx.editAgents.length && !ctx.agentAsks.length) {
-      toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', 2600);
+      toast('no agent CLI detected on the dev machine (claude, codex, bob, …)', TOAST.short);
       return;
     }
     const canAsk = ctx.editAgents.length > 0;
@@ -335,9 +336,9 @@ export function createAgentPanel(ctx) {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error || res.status);
         a.unrestricted = !!j.unrestricted;
-        toast(`${a.label}: ${a.unrestricted ? 'runs without asking' : 'asks before anything it is not allowed'}`, 2200);
+        toast(`${a.label}: ${a.unrestricted ? 'runs without asking' : 'asks before anything it is not allowed'}`, TOAST.short);
       } catch (e) {
-        toast(`not saved: ${String(e.message || e)}`, 6000);
+        toast(`not saved: ${String(e.message || e)}`, TOAST.sentence);
       }
       paintPerm();
     });
@@ -371,10 +372,10 @@ export function createAgentPanel(ctx) {
         const j = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(j.error || res.status);
         a.model = j.model ?? null;
-        toast(`${a.label}: ${a.model ? `runs on ${a.model}` : 'its own default model'}`, 1800);
+        toast(`${a.label}: ${a.model ? `runs on ${a.model}` : 'its own default model'}`, TOAST.brief);
         debugLog('agent', `${a.name} model → ${a.model ?? 'default'}`);
       } catch (e) {
-        toast(`model not saved: ${String(e.message || e)}`, 6000);
+        toast(`model not saved: ${String(e.message || e)}`, TOAST.sentence);
       }
       paintModel();
     });
@@ -389,7 +390,7 @@ export function createAgentPanel(ctx) {
     const send = async () => {
       const prompt = ta.value.trim();
       if (!prompt) return;
-      if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, 2200); return; }
+      if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, TOAST.short); return; }
       try {
         // The server runs its saved agent and refuses a request naming
         // another: what this card shows is made the saved one first.
@@ -411,7 +412,7 @@ export function createAgentPanel(ctx) {
         else { ta.value = ''; rememberAgentOpen(true); }
         // progress lands as SSE 'agent' events → toasts and the log; the reload follows the save
       } catch (e) {
-        toast(`ask failed: ${String(e.message || e)}`, 6000);
+        toast(`ask failed: ${String(e.message || e)}`, TOAST.sentence);
       }
     };
     ta.addEventListener('keydown', (e) => {
@@ -471,8 +472,8 @@ export function createAgentPanel(ctx) {
    * have yet is offered first (`postAgentJob`). Answers whether it started.
    */
   async function migrateDesignSystem(ref) {
-    if (!ctx.editAvailable) { toast(cannot('migrating a design system'), 3200); return false; }
-    if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, 2200); return false; }
+    if (!ctx.editAvailable) { toast(cannot('migrating a design system'), TOAST.normal); return false; }
+    if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, TOAST.short); return false; }
     const wasOpen = !!agentEl;
     rememberAgentOpen(true);   // before the request: the reload may beat its answer
     try {
@@ -482,7 +483,7 @@ export function createAgentPanel(ctx) {
       const { res, j } = sent;
       if (!res.ok || !j.ok) throw new Error(j.error || res.status);
       debugLog('design-system', `migrate ${ref}: ${j.nothing ? 'nothing to do' : `by ${j.by}${j.agent ? ` (${j.agent})` : ''}`}`);
-      if (j.nothing) { if (!wasOpen) rememberAgentOpen(false); toast(j.said, 3200); return true; }
+      if (j.nothing) { if (!wasOpen) rememberAgentOpen(false); toast(j.said, TOAST.normal); return true; }
       // the server's own run is over by its answer: listed even if its event has not landed yet
       if (j.ask && !ctx.agentAsks.some((x) => x.id === j.ask.id)) ctx.agentAsks.push(j.ask);
       if (!agentEl) toggleAgentAsk();
@@ -490,7 +491,7 @@ export function createAgentPanel(ctx) {
       return true;
     } catch (e) {
       if (!wasOpen) rememberAgentOpen(false);
-      toast(`migrate failed — ${String(e.message || e)}`, 6000);
+      toast(`migrate failed — ${String(e.message || e)}`, TOAST.sentence);
       return false;
     }
   }

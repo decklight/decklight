@@ -35,6 +35,7 @@ import { labelOf, linesOf, setLines } from './diagram-labels.js';
 import { uploadAsset } from './asset-upload.js';
 import { plainTurn } from './conversation.js';
 import { plainWriting, writesPlainText } from './letter-writing.js';
+import { TOAST } from './durations.js';
 
 /** The elements a double-click may edit in place: text containers, nothing generated. */
 export const EDITABLE = 'h1, h2, h3, h4, h5, h6, p, li, blockquote, figcaption, td, th, dt, dd';
@@ -254,7 +255,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     if (!sec || host.closest?.('.dl-unsaved')) return;
     instance.refreshSlide?.(sec, { math: true, scan: false });
     const bad = changed ? host.querySelector?.('.temml-error') : null;
-    if (bad) toast(`saved, but the formula does not parse: ${formulaError(bad)}`, 6000);
+    if (bad) toast(`saved, but the formula does not parse: ${formulaError(bad)}`, TOAST.sentence);
   }
   /** Text holding a typeset formula, opened as what the file has: the TeX, never the MathML. */
   async function beginFormula(el, where, { selectAll = false } = {}) {
@@ -272,7 +273,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     try {
       ({ node: { innerHTML: html } } = await elementSource(where.slide, authoredIndex(where.sec, top), path, 'formula'));
     } catch (err) {
-      toast(`could not open the formula: ${String(err.message || err)}`, 6000);
+      toast(`could not open the formula: ${String(err.message || err)}`, TOAST.sentence);
       return;
     }
     el.innerHTML = html;
@@ -307,11 +308,11 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       node.innerHTML = words;
       await post(EDIT_ROUTES.postElementContent, { slide: cur.slide, index: cur.index, html: top.outerHTML });
       unstrand(cur.el);
-      toast('saved', 1200);
+      toast('saved', TOAST.flash);
       announce(cur.slide, cur.el);
     } catch (e) {
       strand(cur);
-      toast(notSaved('the text', e), 7000);
+      toast(notSaved('the text', e), TOAST.error);
     }
   }
 
@@ -415,7 +416,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     const cur = editing;
     if (!cur || cur.code || cur.svg) return false;
     const range = selectionIn(cur.el);
-    if (!range) { toast('select some text first', 1600); return false; }
+    if (!range) { toast('select some text first', TOAST.brief); return false; }
     const sel = window.getSelection();
     const had = wrappedIn(range, tag, cur.el);
     if (had) {
@@ -483,7 +484,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     if (!sel?.rangeCount || !cur.el.contains(sel.getRangeAt(0).commonAncestorContainer)) return false;
     const link = linkAround(cur.el);
     let range = sel.getRangeAt(0).cloneRange();
-    if (!link && range.collapsed) { toast('select words to link', 1800); return false; }
+    if (!link && range.collapsed) { toast('select words to link', TOAST.brief); return false; }
     const caret = range.collapsed;
     if (link && caret) { range = document.createRange(); range.selectNodeContents(link); }
     const box = document.createElement('div');
@@ -675,7 +676,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
   /** Open the link in a new tab: the deck stays where it is. */
   function openLink(a) {
     const href = a.getAttribute('href') ?? '';
-    if (!linkTarget(href, { slides: instance._sections.length }).ok) { toast('that link is not one a deck can follow', 2400); return; }
+    if (!linkTarget(href, { slides: instance._sections.length }).ok) { toast('that link is not one a deck can follow', TOAST.short); return; }
     window.open(new URL(href, location.href).href, '_blank', 'noopener');
   }
   // ── editing has its own look (PRESENTING_EDITING) ───────────────────────
@@ -821,7 +822,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       // whitespace before `</code>` are layout of the file, not code
       text = node.textContent.replace(/^\n/, '').replace(/\s+$/, '');
     } catch (err) {
-      toast(`could not edit the code: ${String(err.message || err)}`, 6000);
+      toast(`could not edit the code: ${String(err.message || err)}`, TOAST.sentence);
       return;
     }
     const kept = document.createDocumentFragment();
@@ -864,7 +865,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       const raw = node.textContent;
       node.textContent = (raw.startsWith('\n') ? '\n' : '') + text + raw.match(/\s*$/)[0];
       await post(EDIT_ROUTES.postElementContent, { slide: cur.slide, index: cur.index, html: top.outerHTML });
-      toast('saved', 1200);
+      toast('saved', TOAST.flash);
       // the block is re-rendered from its new source, highlighted and lined
       // as the first render did it: the plain text the author typed into
       // the block is the file's, never what stays on screen
@@ -876,7 +877,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     } catch (e) {
       // the typed code stays in the block, as text, until it is saved or given up
       strand(cur);
-      toast(notSaved('the code', e), 7000);
+      toast(notSaved('the code', e), TOAST.error);
     }
   }
 
@@ -923,7 +924,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     // a line of a label is the label: its lines are edited together, one per row
     el = labelOf(el);
     const lines = linesOf(el);
-    if (el.firstElementChild && !lines) { toast('this label holds runs of its own: double-click the one to change', 2600); return; }
+    if (el.firstElementChild && !lines) { toast('this label holds runs of its own: double-click the one to change', TOAST.short); return; }
     const top = topLevelChild(sec, el);
     if (!top) return;
     const index = authoredIndex(sec, top);
@@ -953,7 +954,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       e.stopPropagation();
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveInline(); }
       else if (e.key === 'Escape') { e.preventDefault(); cancelInline(); }
-      else if (isLinkChord(e)) { e.preventDefault(); toast('a link goes on words of the slide’s text, not on a diagram’s label', 2200); }
+      else if (isLinkChord(e)) { e.preventDefault(); toast('a link goes on words of the slide’s text, not on a diagram’s label', TOAST.short); }
     });
     input.addEventListener('blur', () => { if (editing === cur) saveInline(); });
     input.focus();
@@ -972,7 +973,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     syncHint();
     const typed = rowsOf(cur.input.value);
     endLabel(cur);
-    if (!typed.length) { toast('kept the label: an empty one could not be clicked again (remove the shape instead)', 3200); return; }
+    if (!typed.length) { toast('kept the label: an empty one could not be clicked again (remove the shape instead)', TOAST.normal); return; }
     // broken to fit the shape it is on (only this page can measure), the breaks typed kept; a line of a run-holding label stays one line
     const fit = cur.tag === 'text' ? labelFit?.(cur.el, typed.join('\n')) : null;
     const lines = cur.tag === 'text' ? (fit?.lines ?? typed) : [typed.join(' ')];
@@ -988,7 +989,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       announce(cur.slide, cur.el);
     } catch (e) {
       strand(cur);
-      toast(notSaved('the label', e), 7000);
+      toast(notSaved('the label', e), TOAST.error);
     }
     labelSaved?.(cur.el);
   }
@@ -1066,7 +1067,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveInline(); }
       else if (e.key === 'Escape') { e.preventDefault(); cancelInline(); }
       else if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '  '); }
-      else if (isLinkChord(e)) { e.preventDefault(); toast('a link goes on words of the slide’s text, not in code', 2200); }
+      else if (isLinkChord(e)) { e.preventDefault(); toast('a link goes on words of the slide’s text, not in code', TOAST.short); }
       return;
     }
     if (lists.key(e, editing)) return;
@@ -1097,7 +1098,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     if (!el || el === editing.el) return;
     // a point or cell holding a typeset formula is not typed into: its page
     // is MathML, and the session would write that into the file
-    if (el.querySelector(FORMULA)) { toast('this point holds a formula: double-click it to type it as its source', 3600); return; }
+    if (el.querySelector(FORMULA)) { toast('this point holds a formula: double-click it to type it as its source', TOAST.normal); return; }
     lists.claim(editing, el);
   }, true);
 
@@ -1115,7 +1116,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     e.preventDefault();
     if (!toldLinks && !editing) {
       toldLinks = true;
-      toast(`links do not open while editing: ${IS_MAC ? '⌘-click' : 'Ctrl+click'} opens one in a new tab`, 3200);
+      toast(`links do not open while editing: ${IS_MAC ? '⌘-click' : 'Ctrl+click'} opens one in a new tab`, TOAST.normal);
     }
   }, true);
 
@@ -1142,11 +1143,11 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     if (!carriesFiles(e)) return;
     e.preventDefault();
     const dropped = Array.from(e.dataTransfer?.files ?? []);
-    if (!available()) { toast(droppedNotAdded(dropped, { writeMode: false }), 3600); return; }
+    if (!available()) { toast(droppedNotAdded(dropped, { writeMode: false }), TOAST.normal); return; }
     const files = imageFiles(dropped);
     const videos = videoDrop ? videoFiles(dropped) : [];
     const rest = dropped.filter((f) => !files.includes(f) && !videos.includes(f));
-    if (rest.length) toast(droppedNotAdded(rest), 4200);
+    if (rest.length) toast(droppedNotAdded(rest), TOAST.long);
     if (!files.length && !videos.length) return;
     const where = sectionOf(document.elementFromPoint(e.clientX, e.clientY))
       ?? sectionOf(instance._sections[instance.state.slide - 1]);
@@ -1176,9 +1177,9 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
         const placed = await commit.send(EDIT_ROUTES.postElementImage, { slide: where.slide, index, ...(path?.length ? { path } : {}), src, alt: altFromName(file.name), more }, { quiet: false });
         // a second picture goes after the first, not before it (in the same column, when it went into one)
         if (Number.isInteger(placed.index)) { index = placed.index; path = placed.path?.length ? placed.path : null; }
-        toast(`${file.name} added to slide ${where.slide} as ${src}${more ? '' : ' — reloading'}`, 2200);
+        toast(`${file.name} added to slide ${where.slide} as ${src}${more ? '' : ' — reloading'}`, TOAST.short);
       } catch (err) {
-        toast(`could not add ${file.name}: ${String(err.message || err)}`, 6000);
+        toast(`could not add ${file.name}: ${String(err.message || err)}`, TOAST.sentence);
       }
     } })();
     // the whole drop — upload, then place — is one write as far as Z is concerned
@@ -1233,7 +1234,7 @@ export function createAuthoring({ root, instance, toast, editmode, debugLog = ()
     addPictures(files, { afterIndex = null, afterPath = null } = {}) {
       if (!available()) return Promise.resolve();
       const list = imageFiles(files);
-      if (!list.length) { toast('that is not a picture — PNG, JPEG, GIF, WebP, SVG or AVIF', 3000); return Promise.resolve(); }
+      if (!list.length) { toast('that is not a picture — PNG, JPEG, GIF, WebP, SVG or AVIF', TOAST.normal); return Promise.resolve(); }
       const where = sectionOf(instance._sections[instance.state.slide - 1]);
       return where ? placePictures(list, where, afterIndex, afterPath) : Promise.resolve();
     },

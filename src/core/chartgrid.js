@@ -32,6 +32,7 @@ import { boundedFetch } from './devmode.js';
 import { createEditCommit } from './edit-commit.js';
 import { holdDraft } from './drafts.js';
 import { UNDO_CHORD } from './undo-chord.js';
+import { TOAST } from './durations.js';
 
 /** How long the typing must pause before it is written. */
 const QUIET_MS = 700;
@@ -155,7 +156,7 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
     const p = queue.then(() => send(want)).then(() => { failed = null; }, (e) => {
       dirty = true;   // the next edit, or leaving the next cell, tries again
       failed = `not saved: ${commit.why(e)}`;
-      toast(`the chart's data was ${failed} (it is still on the slide; the next edit tries again)`, 6000);
+      toast(`the chart's data was ${failed} (it is still on the slide; the next edit tries again)`, TOAST.sentence);
     }).finally(() => { saving--; status(); });
     queue = p;
     return commit.track(p);
@@ -173,7 +174,7 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
   function act(fn, focusAt = null) {
     if (readOnly || !grid) return;
     let out;
-    try { out = fn(json); } catch (e) { toast(String(e.message || e), 3000); return; }
+    try { out = fn(json); } catch (e) { toast(String(e.message || e), TOAST.normal); return; }
     if (typeof out === 'string') apply(out); else apply(out.json, out.set);
     const to = focusAt ? focusAt(cur) : null;
     paint(to);

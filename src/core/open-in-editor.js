@@ -18,6 +18,7 @@
 
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { boundedFetch } from './devmode.js';
+import { TOAST } from './durations.js';
 
 export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = null, debugLog = () => {} }) {
   let chosen;   // undefined: not asked yet; null: nothing chosen; else { editor, label, template? }
@@ -47,10 +48,10 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
    * null when the card closed without one or the server refused it.
    */
   async function choose(known = null) {
-    if (!usable()) { toast(editmode.cannot?.('choosing your editor') ?? 'choosing your editor needs write mode', 3200); return null; }
+    if (!usable()) { toast(editmode.cannot?.('choosing your editor') ?? 'choosing your editor needs write mode', TOAST.normal); return null; }
     let list = known?.editors;
     if (!list) {
-      try { list = (await call(EDIT_ROUTES.getEditor.path)).editors; } catch (e) { toast(`could not list your editors: ${why(e)}`, 5000); return null; }
+      try { list = (await call(EDIT_ROUTES.getEditor.path)).editors; } catch (e) { toast(`could not list your editors: ${why(e)}`, TOAST.read); return null; }
     }
     if (!list?.length) return null;
     return new Promise((resolve) => {
@@ -63,10 +64,10 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
         onPick: async (id) => {
           try {
             const j = await call(EDIT_ROUTES.postEditor.path, { editor: id });
-            if (!j.ok) { toast(`that editor was not kept: ${j.error || j.status}`, 6000); resolve(null); return; }
-            toast(`code editor: ${j.chosen.label}`, 2200);
+            if (!j.ok) { toast(`that editor was not kept: ${j.error || j.status}`, TOAST.sentence); resolve(null); return; }
+            toast(`code editor: ${j.chosen.label}`, TOAST.short);
             resolve(j.chosen);
-          } catch (e) { toast(`that editor was not kept: ${why(e)}`, 6000); resolve(null); }
+          } catch (e) { toast(`that editor was not kept: ${why(e)}`, TOAST.sentence); resolve(null); }
         },
       });
     });
@@ -74,7 +75,7 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
 
   /** A refusal said with what mends it: choosing another editor. */
   function sayWithChoice(msg) {
-    if (!actionToast) { toast(`${msg} — choose another in Settings → Code editor`, 7000); return; }
+    if (!actionToast) { toast(`${msg} — choose another in Settings → Code editor`, TOAST.error); return; }
     actionToast(msg, [['Choose another editor', () => { choose(); }]]);
   }
 
@@ -83,19 +84,19 @@ export function createOpenInEditor({ editmode, choiceCard, toast, actionToast = 
    * it in what the page says ("slide 3", "the element").
    */
   async function open(addr, what) {
-    if (!usable()) { toast(editmode.cannot?.('opening it in your editor') ?? 'opening the deck in your editor needs write mode', 3200); return false; }
+    if (!usable()) { toast(editmode.cannot?.('opening it in your editor') ?? 'opening the deck in your editor needs write mode', TOAST.normal); return false; }
     try {
       let j = await call(EDIT_ROUTES.postOpen.path, addr);
       if (j.status === 428 && j.choose) {
         if (!await choose(j)) return false;
         j = await call(EDIT_ROUTES.postOpen.path, addr);
       }
-      if (j.ok) { toast(`${what} opened in ${j.editor}, line ${j.line}`, 2400); return true; }
-      if (j.stale) toast(`${what} is not where the page last saw it in the file — reload and try again`, 5000);
+      if (j.ok) { toast(`${what} opened in ${j.editor}, line ${j.line}`, TOAST.short); return true; }
+      if (j.stale) toast(`${what} is not where the page last saw it in the file — reload and try again`, TOAST.read);
       else if (j.status === 422) sayWithChoice(`could not open your editor: ${j.error}`);
-      else toast(`could not open your editor: ${j.error || `the edit server answered ${j.status}`}`, 6000);
+      else toast(`could not open your editor: ${j.error || `the edit server answered ${j.status}`}`, TOAST.sentence);
     } catch (e) {
-      toast(`could not open your editor: ${why(e)}`, 6000);
+      toast(`could not open your editor: ${why(e)}`, TOAST.sentence);
     }
     return false;
   }

@@ -42,6 +42,7 @@ import { imageFiles } from './authoring.js';
 import { createEditCommit } from './edit-commit.js';
 import { createResizeHandles, CORNERS, contentWidth, dragWidth as dragAny } from './resize-handles.js';
 import { uploadAsset } from './asset-upload.js';
+import { TOAST } from './durations.js';
 
 /** Picture ▸ Fit: the whole picture, or a frame of one of four shapes that it fills (cli/edit.mjs PICTURE_VALUES). */
 const FITS = [['', 'Whole picture'], ['16 / 9', 'Fill a 16:9 frame'], ['4 / 3', 'Fill a 4:3 frame'], ['3 / 2', 'Fill a 3:2 frame'], ['1 / 1', 'Fill a square frame']];
@@ -186,9 +187,9 @@ export function createPictures({
   /** The picture at its own size again: a double-click on a handle, or Picture ▸ Reset size. */
   function naturalSize(pic = handles.current()) {
     if (!pic) return;
-    if (!editmode.available?.()) { toast(say('resizing a picture'), 3200); return; }
+    if (!editmode.available?.()) { toast(say('resizing a picture'), TOAST.normal); return; }
     const was = sizeOf(pic);
-    if (!sized(pic)) { toast(`the ${labelOf(pic)} is at its own size already`, 2000); return; }
+    if (!sized(pic)) { toast(`the ${labelOf(pic)} is at its own size already`, TOAST.brief); return; }
     setWidth(pic, null);
     savePicture(pic, { width: null }, { undo: () => putSize(pic, was), said: `${labelOf(pic)} at its own size` });
   }
@@ -200,7 +201,7 @@ export function createPictures({
    */
   async function savePicture(pic, fields, { undo = () => {}, said = 'picture saved' } = {}) {
     const at = addressOf(pic);
-    if (!at) { undo(); toast('that picture is the engine’s, not the file’s: nothing to change', 2600); return null; }
+    if (!at) { undo(); toast('that picture is the engine’s, not the file’s: nothing to change', TOAST.short); return null; }
     try {
       const j = await post(EDIT_ROUTES.postElementPicture, { slide: at.slide, index: at.index, path: at.path, tag: at.tag, ...fields });
       announce(at.slide, pic);
@@ -209,24 +210,24 @@ export function createPictures({
       return j;
     } catch (e) {
       undo();
-      toast(`the picture was not changed: ${commit.why(e)}`, 6000);
+      toast(`the picture was not changed: ${commit.why(e)}`, TOAST.sentence);
       return null;
     }
   }
 
   // ── alt text and replace (the inspector's Info tab) ─────────────────────
   async function setAlt(pic, text) {
-    if (!editmode.available?.()) { toast(say('changing alt text'), 3200); return false; }
+    if (!editmode.available?.()) { toast(say('changing alt text'), TOAST.normal); return false; }
     const alt = String(text ?? '').replace(/\s+/g, ' ').trim();
     const had = pic.getAttribute('alt');
     if (had === alt) return true;
     pic.setAttribute('alt', alt);
     const j = await savePicture(pic, { alt }, { undo: () => { if (had === null) pic.removeAttribute('alt'); else pic.setAttribute('alt', had); }, said: 'alt text saved' });
-    if (j) toast(alt ? 'alt text saved' : 'alt text cleared: the picture reads as decoration', 1800);
+    if (j) toast(alt ? 'alt text saved' : 'alt text cleared: the picture reads as decoration', TOAST.brief);
     return !!j;
   }
   async function replace(pic) {
-    if (!editmode.available?.()) { toast(say('replacing a picture'), 3200); return; }
+    if (!editmode.available?.()) { toast(say('replacing a picture'), TOAST.normal); return; }
     const file = await chooser();
     if (!file) return;
     try {
@@ -235,12 +236,12 @@ export function createPictures({
       pic.setAttribute('src', src);
       const j = await savePicture(pic, { src }, { undo: () => pic.setAttribute('src', was), said: `picture replaced by ${src}` });
       if (j) {
-        toast(`replaced by ${src}`, 2000);
+        toast(`replaced by ${src}`, TOAST.brief);
         // the new file has its own shape: laid out again once it is decoded
         pic.decode?.().then(() => { announce(addressOf(pic)?.slide ?? instance.state.slide, pic); inspector()?.refresh?.(); }, () => {});
       }
     } catch (e) {
-      toast(`could not replace the picture: ${commit.why(e)}`, 6000);
+      toast(`could not replace the picture: ${commit.why(e)}`, TOAST.sentence);
     }
   }
 
@@ -248,7 +249,7 @@ export function createPictures({
   const TUNING = ['data-background-size', 'data-background-position', 'data-background-dim'];
   const sectionAt = (slide) => instance._sections[slide - 1];
   async function chooseBackground(slide = instance.state.slide) {
-    if (!editmode.available?.()) { toast(say('setting a background'), 3200); return; }
+    if (!editmode.available?.()) { toast(say('setting a background'), TOAST.normal); return; }
     const file = await chooser();
     if (!file) return;
     try {
@@ -257,13 +258,13 @@ export function createPictures({
       const sec = sectionAt(slide);
       sec?.setAttribute('data-background-image', src);
       if (sec) refreshBackground(sec);
-      toast(`slide ${slide}'s background is ${src}`, 2000);
+      toast(`slide ${slide}'s background is ${src}`, TOAST.brief);
     } catch (e) {
-      toast(`the background was not set: ${commit.why(e)}`, 6000);
+      toast(`the background was not set: ${commit.why(e)}`, TOAST.sentence);
     }
   }
   async function removeBackground(slide = instance.state.slide) {
-    if (!editmode.available?.()) { toast(say('removing a background'), 3200); return; }
+    if (!editmode.available?.()) { toast(say('removing a background'), TOAST.normal); return; }
     try {
       await post(EDIT_ROUTES.postSlideBackground, { slide, src: null });
       const sec = sectionAt(slide);
@@ -271,15 +272,15 @@ export function createPictures({
       sec.removeAttribute('data-background-image');
       if (!sec.hasAttribute('data-background-video')) for (const a of TUNING) sec.removeAttribute(a);
       refreshBackground(sec);
-      toast(`slide ${slide}'s background removed`, 1800);
+      toast(`slide ${slide}'s background removed`, TOAST.brief);
     } catch (e) {
-      toast(`the background was not removed: ${commit.why(e)}`, 6000);
+      toast(`the background was not removed: ${commit.why(e)}`, TOAST.sentence);
     }
   }
   async function toBackground(pic) {
-    if (!editmode.available?.()) { toast(say('setting a background'), 3200); return; }
+    if (!editmode.available?.()) { toast(say('setting a background'), TOAST.normal); return; }
     const at = addressOf(pic);
-    if (!at) { toast('that picture is the engine’s, not the file’s', 2600); return; }
+    if (!at) { toast('that picture is the engine’s, not the file’s', TOAST.short); return; }
     try {
       const j = await post(EDIT_ROUTES.postSlideBackground, { slide: at.slide, take: { index: at.index, path: at.path, tag: at.tag } });
       editbar.deselect?.();
@@ -287,9 +288,9 @@ export function createPictures({
       (Array.isArray(j.removed) && j.removed.length < at.path.length ? pic.parentElement : pic).remove();
       at.sec.setAttribute('data-background-image', j.src);
       instance.refreshSlide?.(at.sec, { background: true });
-      toast(`the picture is slide ${at.slide}'s background now`, 2200);
+      toast(`the picture is slide ${at.slide}'s background now`, TOAST.short);
     } catch (e) {
-      toast(`the picture did not become the background: ${commit.why(e)}`, 6000);
+      toast(`the picture did not become the background: ${commit.why(e)}`, TOAST.sentence);
     }
   }
 
@@ -306,22 +307,22 @@ export function createPictures({
    * refusal puts back what it had.
    */
   async function setLook(pic, props, said) {
-    if (!editmode.available?.()) { toast(say('changing a picture'), 3200); return false; }
+    if (!editmode.available?.()) { toast(say('changing a picture'), TOAST.normal); return false; }
     const at = addressOf(pic);
-    if (!at) { toast('that picture is the engine’s, not the file’s', 2600); return false; }
+    if (!at) { toast('that picture is the engine’s, not the file’s', TOAST.short); return false; }
     const was = Object.fromEntries(Object.keys(props).map((k) => [k, pic.style.getPropertyValue(k)]));
     const put = (vals) => { for (const [k, v] of Object.entries(vals)) { if (v) pic.style.setProperty(k, v); else pic.style.removeProperty(k); } };
     put(props);
     announce(at.slide, pic);
     try {
       await post(EDIT_ROUTES.postElementStyle, { slide: at.slide, index: at.index, edits: Object.entries(props).map(([prop, value]) => ({ path: at.path, tag: 'img', prop, value })) });
-      toast(`picture ${said}`, 1600);
+      toast(`picture ${said}`, TOAST.brief);
       inspector()?.refresh?.();
       return true;
     } catch (e) {
       put(was);
       announce(at.slide, pic);
-      toast(`the picture was not changed: ${commit.why(e)}`, 6000);
+      toast(`the picture was not changed: ${commit.why(e)}`, TOAST.sentence);
       return false;
     }
   }
@@ -333,10 +334,10 @@ export function createPictures({
   // ── a caption ───────────────────────────────────────────────────────────
   const inFigure = (pic) => pic.parentElement?.tagName === 'FIGURE';
   async function addCaption(pic) {
-    if (!editmode.available?.()) { toast(say('adding a caption'), 3200); return; }
-    if (inFigure(pic)) { toast('this picture has a caption already', 2200); return; }
+    if (!editmode.available?.()) { toast(say('adding a caption'), TOAST.normal); return; }
+    if (inFigure(pic)) { toast('this picture has a caption already', TOAST.short); return; }
     const at = addressOf(pic);
-    if (!at) { toast('that picture is the engine’s, not the file’s', 2600); return; }
+    if (!at) { toast('that picture is the engine’s, not the file’s', TOAST.short); return; }
     // The figure and its caption are on the page at once, the caption being
     // typed; the file gets them in ONE write when the typing ends (⏎, or
     // leaving), with the words typed, so one undo takes the caption back.
@@ -366,14 +367,14 @@ export function createPictures({
           debugLog('edit', `caption added · slide ${at.slide} #${at.index}`);
         } catch (e) {
           unwrap();
-          toast(`no caption added: ${commit.why(e)}`, 6000);
+          toast(`no caption added: ${commit.why(e)}`, TOAST.sentence);
         }
       },
     };
     // straight into its words, all of them selected, so typing replaces them
     if (!authoring?.editInline?.(cap, { selectAll: true, provisional })) {
       unwrap();
-      toast('no caption added: this page cannot type into it', 3200);
+      toast('no caption added: this page cannot type into it', TOAST.normal);
     }
   }
 

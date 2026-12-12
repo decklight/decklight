@@ -19,6 +19,7 @@ import { activeOption, mountOverlay, closeOnBackdrop, selectInList } from './ove
 import { pageDesignSystems, setupSlideTemplates, isTemplateRef } from './design-system.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 /**
  * What Space would do to this row, said on the row while it is selected — so
@@ -116,7 +117,7 @@ export function createDesignSystemsPicker({ root, base, toast, addMarketplace = 
 
   async function open() {
     if (el) return;
-    if (base() === null) { toast('design systems are referenced in write mode — decklight <deck.html>', 3200); return; }
+    if (base() === null) { toast('design systems are referenced in write mode — decklight <deck.html>', TOAST.normal); return; }
     el = document.createElement('div');
     el.className = 'decklight-narr decklight-record decklight-design-systems';
     el.innerHTML = '<div class="narr-card" role="listbox" aria-label="Design systems"></div>';
@@ -140,7 +141,7 @@ export function createDesignSystemsPicker({ root, base, toast, addMarketplace = 
     const s = rows[sel];
     if (!s || busy) return;
     if (s.add) { close(); addMarketplace({ then: open }); return; }
-    if (s.missing && !s.used) { toast(`${s.qualified}: ${s.missing}`, 6000); return; }
+    if (s.missing && !s.used) { toast(`${s.qualified}: ${s.missing}`, TOAST.sentence); return; }
     busy = true;
     try {
       // its recommended themes and fonts come with it unless ⇧ is held — the
@@ -167,7 +168,7 @@ export function createDesignSystemsPicker({ root, base, toast, addMarketplace = 
       if (j.used && j.look?.differs) rememberOffer({ ref: j.ref, ...j.look });
       close();
     } catch (e) {
-      toast(`${s.qualified} — ${e.message ?? e}`, 7000);
+      toast(`${s.qualified} — ${e.message ?? e}`, TOAST.error);
     } finally {
       busy = false;
     }
@@ -236,7 +237,7 @@ export function createLookOffer({ root, base, toast, preview, restore, keep, deb
     if (!el) return;
     restore(was);
     shut();
-    toast(`kept the current look — Use slide template… offers ${offer.title || offer.ref}'s again`, 3600);
+    toast(`kept the current look — Use slide template… offers ${offer.title || offer.ref}'s again`, TOAST.normal);
   }
   async function accept() {
     if (!el || busy) return;
@@ -250,12 +251,12 @@ export function createLookOffer({ root, base, toast, preview, restore, keep, deb
       if (!r.ok || !j.ok) throw new Error(j.error || `the edit server answered ${r.status}`);
       keep(j.look ?? offer);
       shut();
-      toast(`${offer.title || offer.ref}'s look applied${j.look?.phrase ? ` — ${j.look.phrase}` : ''} · ${UNDO_CHORD} puts the old look back`, 4200);
+      toast(`${offer.title || offer.ref}'s look applied${j.look?.phrase ? ` — ${j.look.phrase}` : ''} · ${UNDO_CHORD} puts the old look back`, TOAST.long);
       debugLog('design-system', `applied ${offer.ref}'s look`);
     } catch (e) {
       restore(was);
       shut();
-      toast(`could not apply the look — ${e.message ?? e}`, 6000);
+      toast(`could not apply the look — ${e.message ?? e}`, TOAST.sentence);
     } finally { busy = false; }
   }
   function keydown(e) {
@@ -383,10 +384,10 @@ export function createSlideTemplatePicker({ root, base, toast, deck, lookHint = 
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error ?? `the edit server answered ${r.status}`);
       debugLog('design-system', `slide ${body.slide}: ${j.said}`);
-      toast(`${j.said} — ${UNDO_CHORD} takes it back`, 6000);
+      toast(`${j.said} — ${UNDO_CHORD} takes it back`, TOAST.sentence);
       close();
     } catch (e) {
-      toast(`${what}: ${e.message ?? e}`, 7000);
+      toast(`${what}: ${e.message ?? e}`, TOAST.error);
     } finally {
       busy = false;
     }
@@ -410,7 +411,7 @@ export function createSlideTemplatePicker({ root, base, toast, deck, lookHint = 
 
   function open() {
     if (el) return;
-    if (base() === null) { toast('slide templates are chosen in write mode — decklight <deck.html>', 3200); return; }
+    if (base() === null) { toast('slide templates are chosen in write mode — decklight <deck.html>', TOAST.normal); return; }
     el = document.createElement('div');
     el.className = 'decklight-narr decklight-record decklight-ds-templates';
     el.innerHTML = '<div class="narr-card" role="listbox" aria-label="Use slide template"></div>';

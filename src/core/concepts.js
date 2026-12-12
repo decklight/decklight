@@ -19,6 +19,7 @@ import { UNDO_CHORD } from './undo-chord.js';
 import { NAME, conceptsOn, diagramShapes, conceptNameOf, shapeLabel, clean, conceptHolder } from './concept-analysis.js';
 export { conceptsOn, diagramShapes, conceptHolder, shapeLabel, lookAlikes, conceptNameFor, conceptSuggestions, markConceptHints, conceptNameOf, isAuthoredShape } from './concept-analysis.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 export function createOutlines(root) {
   let boxes = [];
@@ -132,7 +133,7 @@ export function createConceptsEditor({
         if (e.key === 'Enter') {
           e.preventDefault();
           const name = input.value.trim();
-          if (!NAME.test(name)) { toast('a concept is a name: letters, digits and dashes, starting with a letter', 3200); return; }
+          if (!NAME.test(name)) { toast('a concept is a name: letters, digits and dashes, starting with a letter', TOAST.normal); return; }
           naming = false;
           startPicking(name);
         } else if (e.key === 'Escape') { e.preventDefault(); naming = false; render(); }
@@ -167,11 +168,11 @@ export function createConceptsEditor({
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.ok) throw new Error(j.error || `the edit server answered ${res.status}`);
       debugLog('concepts', `${r.name} → ${slot === null ? 'auto' : `fill ${slot}`}`);
-      toast(slot === null ? `${r.name}: pin taken off — fill ${conceptSlot(r.name)} by its name · ${UNDO_CHORD} takes it back` : `${r.name} → fill ${slot}, deck-wide · ${UNDO_CHORD} takes it back`, 2600);
+      toast(slot === null ? `${r.name}: pin taken off — fill ${conceptSlot(r.name)} by its name · ${UNDO_CHORD} takes it back` : `${r.name} → fill ${slot}, deck-wide · ${UNDO_CHORD} takes it back`, TOAST.short);
     } catch (e) {
       apply(was);
       render();
-      toast(`concept not saved: ${String(e.message || e)}`, 6000);
+      toast(`concept not saved: ${String(e.message || e)}`, TOAST.sentence);
     } finally {
       busy = false;
     }
@@ -182,7 +183,7 @@ export function createConceptsEditor({
     const name = rows[sel]?.name;
     if (!name) return;
     const at = slidesOf(name);
-    if (!at.length) { toast(`“${name}” is on no slide yet — ⏎ to pick its shapes`, 2200); return; }
+    if (!at.length) { toast(`“${name}” is on no slide yet — ⏎ to pick its shapes`, TOAST.short); return; }
     const now = slide();
     const to = dir > 0 ? (at.find((n) => n > now) ?? at[0]) : ([...at].reverse().find((n) => n < now) ?? at.at(-1));
     goto(to);
@@ -270,7 +271,7 @@ export function createConceptsEditor({
   /** Open the list; `select` puts the cursor on that concept's row (the menu's Edit concepts…). */
   function open({ select: name = null } = {}) {
     if (el) { if (name) selectNamed(name); return; }
-    if (base() === null) { toast('concept colors are set in write mode — decklight <deck.html>', 3200); return; }
+    if (base() === null) { toast('concept colors are set in write mode — decklight <deck.html>', TOAST.normal); return; }
     el = document.createElement('div');
     el.className = 'decklight-narr decklight-record decklight-concepts';
     el.innerHTML = '<div class="narr-card" role="listbox" aria-label="Concept colors"></div>';

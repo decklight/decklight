@@ -20,6 +20,7 @@ import { pageDesignSystems } from './design-system.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { aiIcon } from './aiicon.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 /**
  * Wire the theme system to a deck.
@@ -228,7 +229,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
       });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `the server said ${r.status}`);
     } catch (e) {
-      toast(`the theme is on screen but not in the file — ${String(e.message || e)}`, 6000);
+      toast(`the theme is on screen but not in the file — ${String(e.message || e)}`, TOAST.sentence);
     }
   }
   // The cycle keys browse: the theme on screen changes on every press, and
@@ -410,12 +411,12 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
     const el = ensureTokenStyle(cand.name, cand.tokens, 'generated');
     el.media = 'all';
     deactivateTokenStyles(el);
-    if (!silent) toast(`✨ ${cand.name} — ⌃T re-roll · ⌃⇧T save`, 2800);
+    if (!silent) toast(`✨ ${cand.name} — ⌃T re-roll · ⌃⇧T save`, TOAST.normal);
     updateCanvas();
     return cand.name;
   }
   function rollTheme() {
-    if (brandLocked()) { toast(`this deck keeps to ${brandTitles()}'s themes — a generated theme is not on its palette`, 3200); return null; }
+    if (brandLocked()) { toast(`this deck keeps to ${brandTitles()}'s themes — a generated theme is not on its palette`, TOAST.normal); return null; }
     return adoptGenerated(generateTheme());
   }
   function saveGeneratedTheme(inputName) {
@@ -447,7 +448,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     } catch { /* download denied (headless etc.) — localStorage still has it */ }
-    toast(`saved ${name} — ${name}.css downloaded`, 2200);
+    toast(`saved ${name} — ${name}.css downloaded`, TOAST.short);
     return name;
   }
   // Crossing into a different pack while cycling needs a confirmation: the
@@ -477,7 +478,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
     const next = list[(i + dir + list.length) % list.length];
     if (PACKS && packOf(next) !== packOf(cur)) {
       cyclePending = { dir, name: next, timer: setTimeout(() => { cyclePending = null; }, 4000) };
-      toast(`⤳ ${packLabel(packOf(next))} pack next (${next}) — Cycle theme again confirms · Esc cancels`, 4000);
+      toast(`⤳ ${packLabel(packOf(next))} pack next (${next}) — Cycle theme again confirms · Esc cancels`, TOAST.long);
       return;
     }
     applyTheme(next, false, { deck: 'later' });
@@ -583,7 +584,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
           try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, '1'); } catch { /* no storage: say it each load */ }
           // a row in Check deck…, with the fix (PRESENTING_EDITING): the toast points there
           if (problem) problem(`"theme": "${configured}" is not one of ${brandTitles()}'s themes — opened on ${first} · 1 problem with a fix`, 'theme-off-brand');
-          else toast(`"theme": "${configured}" is not one of ${brandTitles()}'s themes — opened on ${first}; pick one with T, or show every theme to wear ${configured}`, 7000);
+          else toast(`"theme": "${configured}" is not one of ${brandTitles()}'s themes — opened on ${first}; pick one with T, or show every theme to wear ${configured}`, TOAST.error);
         }).catch(() => {});
       }
       return;
@@ -601,7 +602,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
     if (params.has('embedded') || params.has('capture')) return;
     const missing = [...document.querySelectorAll('meta[name="decklight-theme-missing"]')].map((m) => m.content);
     if (!missing.length) return;
-    toast(`${missing.length === 1 ? 'theme' : 'themes'} not on this machine: ${missing.join('; ')}`, 7000);
+    toast(`${missing.length === 1 ? 'theme' : 'themes'} not on this machine: ${missing.join('; ')}`, TOAST.error);
     for (const m of missing) debugLog('theme', `missing ${m}`);
   }
 
@@ -704,7 +705,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
     // marketplace — marked, or unmarked a moment ago — and marks like any other.
     const el = addedStyles.find((s) => s.dataset.theme === name);
     if (el?.tagName === 'STYLE' && !marked.has(name)) {
-      toast(`${name} is carried inside the deck — decklight theme add ${ref} to mark it instead`, 4200);
+      toast(`${name} is carried inside the deck — decklight theme add ${ref} to mark it instead`, TOAST.long);
       return;
     }
     const on = !marked.has(name);
@@ -720,7 +721,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
       if (!r.ok || !j.ok) {
         const why = [j.error, ...(j.problems ?? [])].filter(Boolean).join(' · ');
         if (caption) caption.textContent = why || `the edit server said ${r.status}`;
-        toast(`${ref}: ${j.error || 'refused'}`, 3600);
+        toast(`${ref}: ${j.error || 'refused'}`, TOAST.normal);
         return;
       }
       if (on) marked.add(name);
@@ -740,7 +741,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
         selectPickerRow(at, true);
       }
       toast(on ? `${name} marked — it will be part of the bundle · ${UNDO_CHORD} takes it back`
-        : `${name} unmarked — the bundle will leave it out`, 2800);
+        : `${name} unmarked — the bundle will leave it out`, TOAST.normal);
       debugLog('theme', `${ref} ${on ? 'marked' : 'unmarked'}`);
     } catch {
       if (caption) caption.textContent = 'the edit server did not answer';
@@ -1018,7 +1019,7 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
     // the one row that cannot be shown until it is marked: its bytes live at a
     // URL, and marking is the explicit act that reads them
     if (!addedThemes.has(name) && offered.get(name)?.remote) {
-      toast(`${name} is not on this machine yet — Space marks it, which reads it`, 3200);
+      toast(`${name} is not on this machine yet — Space marks it, which reads it`, TOAST.normal);
       return;
     }
     applyTheme(name, false, { deck: true });
@@ -1036,11 +1037,11 @@ export function createThemes({ root, config, params, toast, debugLog, overlays, 
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || `the server said ${r.status}`);
     } catch (e) {
-      toast(`not changed — ${String(e.message || e)}`, 6000);
+      toast(`not changed — ${String(e.message || e)}`, TOAST.sentence);
       return;
     }
     brandOnly = only;
-    toast(only ? `keeping to ${brandTitles()}'s themes · ${UNDO_CHORD} takes it back` : `every theme listed · ${UNDO_CHORD} takes it back`, 2600);
+    toast(only ? `keeping to ${brandTitles()}'s themes · ${UNDO_CHORD} takes it back` : `every theme listed · ${UNDO_CHORD} takes it back`, TOAST.short);
     if (pickerEl) setPickerView(homeView(), true);
     else pickerView = homeView();
   }

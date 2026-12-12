@@ -49,6 +49,7 @@ import {
   fontLine, effectiveBackground,
 } from './inspect-facts.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 /**
  * The theme's own colour tokens (themes/*.css), tried first when naming a
@@ -576,7 +577,7 @@ export function createInspector({
           }
           return editmode().saveStyles({ slide, index, edits });
         },
-        onError: (m) => toast(`not saved: ${m}`, 6000),
+        onError: (m) => toast(`not saved: ${m}`, TOAST.sentence),
         onDetach: (c) => editmode().detachConcept({ slide, index, path: c.path, tag: c.tag, el: c.el }),
         // the Concept row: the deck's concepts as chips, set in place (SVG_DIAGRAMS)
         concepts: editmode()?.available?.() && concepts() ? {

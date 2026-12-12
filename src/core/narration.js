@@ -40,6 +40,7 @@ import { UNDO_CHORD } from './undo-chord.js';
 import { TONES, cutNote } from '../../shared/tone-cue.mjs';
 import { clickMismatch, clickCounts, clickCountsShort, clickCause } from '../../shared/click-match.mjs';
 import { deckFetch } from './session.js';
+import { TOAST, TIMER } from './durations.js';
 
 /**
  * Should the "this deck has a voice-over" pill show on this load?
@@ -822,7 +823,7 @@ export function createNarration({
       if (!want || r.status !== 409) return null;
       const j = await r.json().catch(() => ({}));
       const plain = await deckFetch(PING_URL).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-      if (plain) toast(`${want}: ${j.why ?? j.error ?? 'unavailable'} — speaking with ${plain.engine}`, 4000);
+      if (plain) toast(`${want}: ${j.why ?? j.error ?? 'unavailable'} — speaking with ${plain.engine}`, TOAST.long);
       return plain;
     } catch { return null; } // no bridge — the picker still works, V just warns
   }
@@ -848,7 +849,7 @@ export function createNarration({
       liveCfg = { ...liveCfg, voice: liveVoices[0][0], defaultVoice: true };
       persistNarr();
       debugLog('tts', `voice ${was} is not on this bridge — using ${liveCfg.voice}`);
-      if (narrSet?.live) toast(`voice ${was} → ${liveCfg.voice} (this bridge speaks its own roster)`, 2600);
+      if (narrSet?.live) toast(`voice ${was} → ${liveCfg.voice} (this bridge speaks its own roster)`, TOAST.short);
     }
     useLiveVoice();
     return p;
@@ -877,7 +878,7 @@ export function createNarration({
     const note = toneCutSaid ? null : toneCut(liveStyle());
     if (!note) return;
     toneCutSaid = true;
-    toast(`tone ${note}`, 4200);
+    toast(`tone ${note}`, TOAST.long);
     debugLog('tts', `tone ${note}: ${liveStyle()}`);
   };
   const narrSets = [...narrationTracks(config.narration)];
@@ -1462,7 +1463,7 @@ export function createNarration({
       for (let i = 0; i < sentences.length; i++) {
         while (narrPaused) { // P holds the chain between sentences too
           if (stale()) return;
-          await new Promise((r) => setTimeout(r, 150));
+          await new Promise((r) => setTimeout(r, TIMER.pausePoll));
         }
         if (stale()) return;
         // ⟨PAUSE⟩ at the head of the beat: the build has landed, let it sit
@@ -1964,7 +1965,7 @@ export function createNarration({
       for (let i = 0; i < files.length; i++) {
         while (narrPaused) { // P holds the chain between segments too
           if (stale()) return;
-          await new Promise((r) => setTimeout(r, 150));
+          await new Promise((r) => setTimeout(r, TIMER.pausePoll));
         }
         if (stale()) return;
         narrAudio ??= new Audio();
@@ -2115,7 +2116,7 @@ export function createNarration({
     if (narrSet.live && !liveLeft(instance.state.slide, instance.state.step)) {
       toast(instance.state.slide >= instance.state.totalSlides
         ? 'nothing left to say — this is the end of the talk · ← goes back, Home starts over'
-        : 'nothing left to say from here — the rest of the deck has no notes', 5000);
+        : 'nothing left to say from here — the rest of the deck has no notes', TOAST.read);
       return;
     }
     if (narrSet.live) await probeLive();
@@ -2271,7 +2272,7 @@ export function createNarration({
     const el = hintEl;
     hintEl = null;
     el.classList.remove('show');
-    setTimeout(() => el.remove(), 260);   // after the fade
+    setTimeout(() => el.remove(), TIMER.fade);   // after the fade
   }
   /** The voice has been heard on this deck: retire the hint, now and later. */
   function narrationUsedHere() {
@@ -2446,7 +2447,7 @@ export function createNarration({
       flavor: why ?? 'a few seconds on camera become your talking head · no photo needed',
       blocked: why ?? null,
       commit: () => {
-        if (why) return toast(`make my portrait: ${why}`, 7000);
+        if (why) return toast(`make my portrait: ${why}`, TOAST.error);
         closeNarrPicker();
         film.open();
       },
@@ -2535,8 +2536,8 @@ export function createNarration({
       commit: () => {
         if (heads > 1) renderNarr('charvideo');
         else if (vids.length) applyCharacter('video', { engine: vids[0], portrait: bi?.portraits?.[0] ?? 'default' });
-        else if (filmFirst) toast('a talking head needs a portrait · Make my portrait… makes one', 6000);
-        else toast(`a talking head: ${videoWhy} — set it up once with ${LIPS_SETUP}, then restart decklight`, 9000);
+        else if (filmFirst) toast('a talking head needs a portrait · Make my portrait… makes one', TOAST.sentence);
+        else toast(`a talking head: ${videoWhy} — set it up once with ${LIPS_SETUP}, then restart decklight`, TOAST.instructions);
       },
     }));
     // where: one control for whoever is on screen (it was Solo for the
@@ -2557,7 +2558,7 @@ export function createNarration({
   async function previewSlide() {
     if (!workspaceTab && narrReturn) previewBack = narrReturn;
     if (!workspaceTab) closeNarrPicker();
-    if (!narrSet) { toast('choose who speaks first · V', 3200); return; }
+    if (!narrSet) { toast('choose who speaks first · V', TOAST.normal); return; }
     if (narrating) stopNarration('preview · from the top of the slide');
     const sl = instance.state.slide;
     if (instance.state.step !== 0) instance.goto(sl, 0);
@@ -2698,7 +2699,7 @@ export function createNarration({
   /** A library voice onto the account — the presenter's second ⏎ — then picked, like any voice. */
   async function addLibraryVoice(v) {
     libArmed = null;
-    toast(`adding “${v.name}” to your ElevenLabs voices…`, 2400);
+    toast(`adding “${v.name}” to your ElevenLabs voices…`, TOAST.short);
     try {
       const r = await deckFetch(LIBRARY_URL + '/add', {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -2708,12 +2709,12 @@ export function createNarration({
       if (!r.ok || !j.ok) throw new Error(j.error ?? `the bridge answered ${r.status}`);
       if (Array.isArray(j.voices) && j.voices.length) liveVoices = j.voices;
       debugLog('tts', `library: added ${v.name} (${v.id})`);
-      toast(`“${v.name}” is one of your ElevenLabs voices now`, 3200);
+      toast(`“${v.name}” is one of your ElevenLabs voices now`, TOAST.normal);
       liveDraft = v.name;
       if (liveStylable) renderNarr('tones');
       else applyLive(liveEngine ?? 'plain', '');
     } catch (e) {
-      toast(`“${v.name}” was not added — ${String(e.message ?? e)}`, 7000);
+      toast(`“${v.name}” was not added — ${String(e.message ?? e)}`, TOAST.error);
       if (narrEl && narrView === 'library') renderNarr('library');
     }
   }
@@ -2954,11 +2955,11 @@ export function createNarration({
     if (!j.ok) {
       if (j.rhubarb === false && quiet && rhubarbSaid) return;
       if (j.rhubarb === false) rhubarbSaid = true;
-      toast(j.error ?? 'lip-sync could not be made', 8000);
+      toast(j.error ?? 'lip-sync could not be made', TOAST.linger);
       return;
     }
     if (!j.total) { if (!quiet) toast('lip-sync is up to date'); return; }
-    toast(`lip-sync: cutting ${j.total} file${j.total === 1 ? '' : 's'} with Rhubarb — this takes a while`, 5000);
+    toast(`lip-sync: cutting ${j.total} file${j.total === 1 ? '' : 's'} with Rhubarb — this takes a while`, TOAST.read);
     watchLipsync(dir);
   }
   /** Poll the track list while a lip-sync job runs; the card repaints with its progress. */
@@ -2971,7 +2972,7 @@ export function createNarration({
       if (l?.job?.running) return;
       clearInterval(lipsWatch);
       lipsWatch = null;
-      if (l?.job?.error) toast(`lip-sync not made: ${l.job.error}`, 8000);
+      if (l?.job?.error) toast(`lip-sync not made: ${l.job.error}`, TOAST.linger);
       else if (l?.job) toast(`lip-sync: ${l.job.made} file${l.job.made === 1 ? '' : 's'} made`);
     }, 3000);
   }
@@ -2991,7 +2992,7 @@ export function createNarration({
       text: `Update lip-sync (${n} file${n === 1 ? '' : 's'})`,
       flavor: why ? '' : 'cut again from the audio with Rhubarb · nothing is re-recorded',
       blocked: why,
-      commit: () => (why ? toast(why, 5000) : updateLipsync(dirKey(t.dir))),
+      commit: () => (why ? toast(why, TOAST.read) : updateLipsync(dirKey(t.dir))),
     };
   }
   async function chooseTrackVoice(t, { slides = null, onSaved = null } = {}) {
@@ -3215,7 +3216,7 @@ export function createNarration({
         if (draft.cornerZoom !== (k.faceZoom ?? 1)) changes.zoom = draft.cornerZoom;
         if (Object.keys(changes).length) await saveFootage(draft.track.dir, changes);
         if (!placement) {
-          if (workspaceTab) toast('Footage settings saved for all filmed slides', 2200);
+          if (workspaceTab) toast('Footage settings saved for all filmed slides', TOAST.short);
           if (!workspaceTab && narrFace === draft && narrEl) renderNarr(draft.from);
           return;
         }
@@ -3225,7 +3226,7 @@ export function createNarration({
       });
       if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.status);
     } catch (e) {
-      toast(`could not save placement: ${e.message}`, 4000);
+      toast(`could not save placement: ${e.message}`, TOAST.long);
       return;
     } finally {
       draft.saving = false;
@@ -3243,7 +3244,7 @@ export function createNarration({
       }
     }
     refreshWritePreview();
-    toast(`placement saved · ${UNDO_CHORD} undoes it`, 3200);
+    toast(`placement saved · ${UNDO_CHORD} undoes it`, TOAST.normal);
     if (narrEl && narrFace === draft) renderNarr(workspaceTab ? 'face' : draft.from);
   }
   /** The live voice into a folder: the synthesized recorder, offered where a voice is added or kept. */
@@ -3255,7 +3256,7 @@ export function createNarration({
       flavor: why ? '' : `generates a recording of ${liveCfg.voice} · it then plays anywhere, no connection needed`,
       blocked: why,
       commit: () => {
-        if (why) return toast(why, 5000);
+        if (why) return toast(why, TOAST.read);
         closeNarrPicker();
         openRecordDialog();
       },
@@ -3283,7 +3284,7 @@ export function createNarration({
    */
   async function armDeleteVoice(t) {
     const base = editBase();
-    if (base == null) return toast('needs write mode: deleting a voice removes its files', 5000);
+    if (base == null) return toast('needs write mode: deleting a voice removes its files', TOAST.read);
     const del = narrDelete = { t, files: null, bytes: null, pending: true, error: null };
     // Cancel is the row selected: a stray ⏎ must not be the one that deletes
     narrSel = 1;
@@ -3320,7 +3321,7 @@ export function createNarration({
       if (narrSets.includes(t)) narrSets.splice(narrSets.indexOf(t), 1);
       narrKnown.delete(dirKey(t.dir));
       narrDelete = null;
-      toast(`🗑 ${name} deleted: ${j.files} file${j.files === 1 ? '' : 's'} removed from ${j.dir}/`, 4000);
+      toast(`🗑 ${name} deleted: ${j.files} file${j.files === 1 ? '' : 's'} removed from ${j.dir}/`, TOAST.long);
       if (!narrEl) return;
       if (workspaceTab) switchWorkspace('Voice');
       else renderNarr('tracks');
@@ -3393,14 +3394,14 @@ export function createNarration({
       if (beatPlayer?.btn === btn) return stopBeat();
       stopBeat();
       const src = await url();
-      if (!src) return toast('Nothing is recorded here yet.', 3000);
+      if (!src) return toast('Nothing is recorded here yet.', TOAST.normal);
       const audio = new Audio(src);
       beatPlayer = { audio, btn };
       btn.textContent = '■';
       audio.addEventListener('ended', () => { if (beatPlayer?.audio === audio) stopBeat(); });
       audio.play().catch((e) => {
         if (beatPlayer?.audio === audio) stopBeat();
-        toast('Could not play it: ' + String(e?.message ?? e), 4000);
+        toast('Could not play it: ' + String(e?.message ?? e), TOAST.long);
       });
     });
     btn.className = 'nw-listen';
@@ -3446,7 +3447,7 @@ export function createNarration({
     if (editBase() == null) return;
     for (const [key, text] of [...scriptEdits]) {
       const [slide, i] = key.split('/').map(Number);
-      saveBeatWords(slide, i, text).catch((e) => toast(`Slide ${slide}, beat ${i + 1} was not saved: ${e.message}`, 5000));
+      saveBeatWords(slide, i, text).catch((e) => toast(`Slide ${slide}, beat ${i + 1} was not saved: ${e.message}`, TOAST.read));
     }
   }
 
@@ -3502,7 +3503,7 @@ export function createNarration({
       const save = async () => {
         if (saving || why || field.value === original) return;
         const latest = notesDraftOf(slide);
-        if (writtenMarks((latest.split(CLICK_MARK)[i] ?? '').trim()) !== original) return toast('This beat changed elsewhere. Reopen Narration to review it.', 4000);
+        if (writtenMarks((latest.split(CLICK_MARK)[i] ?? '').trim()) !== original) return toast('This beat changed elsewhere. Reopen Narration to review it.', TOAST.long);
         const text = field.value;
         saving = true;
         paint({ text: 'saving…', kind: 'none' });
@@ -3516,7 +3517,7 @@ export function createNarration({
           repaints.forEach((again) => { if (!held && again === repaint) return; again(); });
         } catch (e) {
           if (chip.isConnected) paint({ text: 'not saved', kind: 'old', why: e.message });
-          toast(e.message, 4000);
+          toast(e.message, TOAST.long);
         } finally { saving = false; }
       };
       field.addEventListener('input', () => {
@@ -3581,7 +3582,7 @@ export function createNarration({
     await post({ ...args, hash, wav: encoded });
     priorScripts.delete(slide);
     rememberTracks(await knownTracks());
-    toast('Regenerated beat ' + (beat.seg + 1) + ' on slide ' + slide, 2400);
+    toast('Regenerated beat ' + (beat.seg + 1) + ' on slide ' + slide, TOAST.short);
   }
 
   /**
@@ -3815,7 +3816,7 @@ export function createNarration({
             config.narration ??= {}; config.narration.character ??= {};
             config.narration.character.svg = ref;
             character.setArtwork(ref);
-          } catch (e) { toast(e.message, 3500); }
+          } catch (e) { toast(e.message, TOAST.normal); }
           if (workspaceTab === 'Presenter' && narrView === 'face') renderNarr('face');
         }));
         art.querySelector('select').disabled = editBase() == null || choices.length === 1;
@@ -3911,7 +3912,7 @@ export function createNarration({
           const result = await r.json();
           if (!r.ok || !result.key) throw new Error(result.error || 'Could not sample the screen.');
           draft.faceKey = result.key;
-        } catch (e) { toast(e.message, 5000); }
+        } catch (e) { toast(e.message, TOAST.read); }
         finally { draft.sampling = false; }
       }
       if (draft === narrFace) renderNarr('face');
@@ -4093,7 +4094,7 @@ export function createNarration({
       if (!mine.length) {
         const record = () => {
           const why = micUnavailable();
-          if (why) return toast(why, 5000);
+          if (why) return toast(why, TOAST.read);
           closeNarrPicker();
           openMicRecorder();
         };
@@ -4140,7 +4141,7 @@ export function createNarration({
         text: `▶ Preview slide ${instance.state.slide}`,
         flavor: narrSet ? 'as the audience gets it: the voice, and who is on screen · stops at the end of the slide' : '',
         blocked: narrSet ? null : 'choose who speaks first',
-        commit: () => (narrSet ? previewSlide() : toast('choose who speaks first', 3200)),
+        commit: () => (narrSet ? previewSlide() : toast('choose who speaks first', TOAST.normal)),
       });
       // …and the way on, where a video can be made: it carries these two answers
       const exportIt = exportVideo();
@@ -4192,7 +4193,7 @@ export function createNarration({
         text: 'Writing tools…',
         flavor: openWriting() ? 'improve the script: audio tags · write for the ear · match the slide' : '',
         blocked: openWriting() ? null : 'needs write mode — it writes the notes',
-        commit: () => { const go = openWriting(); if (!go) { toast('the writing tools need write mode — they write the notes', 4000); return; } closeNarrPicker(); go(); },
+        commit: () => { const go = openWriting(); if (!go) { toast('the writing tools need write mode — they write the notes', TOAST.long); return; } closeNarrPicker(); go(); },
       });
     } else if (view === 'trackvoice' && narrVoiceChoice) {
       const choice = narrVoiceChoice;
@@ -4315,7 +4316,7 @@ export function createNarration({
           blocked: micUnavailable() || null,
           commit: () => {
             const why = micUnavailable();
-            if (why) return toast(why, 5000);
+            if (why) return toast(why, TOAST.read);
             closeNarrPicker();
             openMicRecorder({ dir: dirKey(t.dir), label: t.label, only: slides });
           },
@@ -4327,7 +4328,7 @@ export function createNarration({
           flavor: why ? '' : missingTrackVoice(k) ? 'choose the track’s voice first'
             : `~${voiceChars(slides).toLocaleString()} characters · the same voice and style`,
           blocked: why,
-          commit: () => (why ? toast(why, 5000) : armRevoice(t, slides)),
+          commit: () => (why ? toast(why, TOAST.read) : armRevoice(t, slides)),
         });
       }
       if (missingTrackVoice(k)) {
@@ -4345,7 +4346,7 @@ export function createNarration({
           flavor: 'the whole deck, a range, or this slide',
           commit: () => {
             const why = micUnavailable();
-            if (why) return toast(why, 5000);
+            if (why) return toast(why, TOAST.read);
             closeNarrPicker();
             openMicRecorder({ dir: dirKey(t.dir), label: t.label });
           },
@@ -4356,7 +4357,7 @@ export function createNarration({
           text: 'Regenerate other slides…',
           flavor: why ? '' : 'pick a range',
           blocked: why,
-          commit: () => (why ? toast(why, 5000) : rangePicker.open({
+          commit: () => (why ? toast(why, TOAST.read) : rangePicker.open({
             title: 'regenerate which slides?',
             total: instance.state.totalSlides, slide: instance.state.slide, chapters: chapters(),
             current: null,
@@ -4453,7 +4454,7 @@ export function createNarration({
               const result = await response.json();
               if (!response.ok || !result.ok) throw new Error(result.error || 'Could not sample the footage.');
               draft.faceKey = result.key;
-            } catch (e) { if (narrFace === draft) toast(e.message, 6000); }
+            } catch (e) { if (narrFace === draft) toast(e.message, TOAST.sentence); }
             finally { draft.sampling = false; }
           }
           if (narrFace === draft && narrEl) renderNarr('face');
@@ -4500,7 +4501,7 @@ export function createNarration({
         commit: () => openFacePlacement(from, isDefault ? 'slide' : 'deck'),
       });
       const blocked = editBase() == null ? 'needs write mode — it writes the deck' : null;
-      const save = (slides, face, placement = true) => () => (blocked ? toast(blocked, 4000) : saveFace(slides, face, placement));
+      const save = (slides, face, placement = true) => () => (blocked ? toast(blocked, TOAST.long) : saveFace(slides, face, placement));
       narrRows.push({ text: 'Place automatically', cur: draft.kind === 'auto', commit: () => change({ kind: 'auto' }) });
       if (!isDefault) {
         const WHERE = `on slide ${slide}`;
@@ -4739,8 +4740,8 @@ export function createNarration({
             deckFetch(VOICES_INSTALL_URL, { method: 'POST' })
               .then((r) => r.json())
               .then((j) => { if (!j?.ok) throw new Error(j?.error || 'refused'); })
-              .then(() => toast('System Settings opened — download a Siri voice, then restart decklight tts', 5200))
-              .catch(() => toast(liveCaveat, 6000));
+              .then(() => toast('System Settings opened — download a Siri voice, then restart decklight tts', TOAST.read))
+              .catch(() => toast(liveCaveat, TOAST.sentence));
           },
         });
       }
@@ -5107,7 +5108,7 @@ export function createNarration({
           if (row.preview.url) {
             previewAudio ??= new Audio();
             previewAudio.src = row.preview.url;
-            previewAudio.play().catch(() => toast('the sample would not play', 2400));
+            previewAudio.play().catch(() => toast('the sample would not play', TOAST.short));
             return;
           }
           previewClip(row.preview, btn);
@@ -5149,7 +5150,7 @@ export function createNarration({
   async function switchEngine(e) {
     if (!e?.name) return;
     if (!e.ready) {
-      return toast(e.fix ? `${e.name}: ${e.why} — ${e.fix}` : `${e.name}: ${e.why ?? 'unavailable'}`, 5000);
+      return toast(e.fix ? `${e.name}: ${e.why} — ${e.fix}` : `${e.name}: ${e.why ?? 'unavailable'}`, TOAST.read);
     }
     if (e.current) return renderNarr('voices');
     try {
@@ -5158,7 +5159,7 @@ export function createNarration({
       const panel = narrEl;
       const r = await deckFetch(forEngine(PING_URL, e.name));
       const j = await r.json();
-      if (!j.ok) return toast(`${e.name}: ${j.why ?? j.error}${j.fix ? ` — ${j.fix}` : ''}`, 5000);
+      if (!j.ok) return toast(`${e.name}: ${j.why ?? j.error}${j.fix ? ` — ${j.fix}` : ''}`, TOAST.read);
       if (!panel || panel !== narrEl) return;
       // The roster just changed under us, so the cached /ping must not be
       // replayed — and adoptBridge re-picks the voice if the one we held is
@@ -5168,10 +5169,10 @@ export function createNarration({
       debugLog('tts', `engine → ${j.engine} · ${j.model} · ${liveVoices.length} voice(s)`);
       if (narrSet?.live) persistNarr();
       toast(`⚡ engine: ${j.engine}${j.cost ? ` · ${j.cost}` : ''}`
-        + (narrSet?.live ? ' — this deck remembers it' : ' — pick a voice to keep it'), 3200);
-      if (j.caveat) toast(j.caveat, 6000);
+        + (narrSet?.live ? ' — this deck remembers it' : ' — pick a voice to keep it'), TOAST.normal);
+      if (j.caveat) toast(j.caveat, TOAST.sentence);
       renderNarr('voices');
-    } catch { toast(`${e.name}: the voice bridge did not answer`, 3000); }
+    } catch { toast(`${e.name}: the voice bridge did not answer`, TOAST.normal); }
   }
   function commitCustomTone() {
     const v = narrEl?.querySelector('.narr-input')?.value.trim();
@@ -5765,10 +5766,10 @@ export function createNarration({
       });
       const out = await r.json();
       if (!out?.ok) throw new Error(out?.error || `HTTP ${r.status}`);
-      toast(`↔ ${dir}/: ${out.moved ? `${out.moved} recording${out.moved === 1 ? '' : 's'} back on their slides — ${UNDO_CHORD} undoes it` : out.said}`, 4000);
+      toast(`↔ ${dir}/: ${out.moved ? `${out.moved} recording${out.moved === 1 ? '' : 's'} back on their slides — ${UNDO_CHORD} undoes it` : out.said}`, TOAST.long);
       debugLog('narr', `realign ${dir} → ${out.moved} moved`);
     } catch (e) {
-      toast(`↔ ${dir}/ was not realigned — ${String(e.message ?? e)}`, 7000);
+      toast(`↔ ${dir}/ was not realigned — ${String(e.message ?? e)}`, TOAST.error);
     }
     const tracks = await knownTracks();
     rememberTracks(tracks);
@@ -5856,7 +5857,7 @@ export function createNarration({
   async function startRecording({ track = null, resolved = null, again = null } = {}) {
     // the browser speaks to the speakers and gives no audio back: nothing to stitch
     if (!track && !again && onBrowser()) {
-      toast("the browser's voice cannot be recorded — start a bridge: decklight <deck.html>", 5000);
+      toast("the browser's voice cannot be recorded — start a bridge: decklight <deck.html>", TOAST.read);
       return;
     }
     const list = slidesWithNotes();
@@ -5876,7 +5877,7 @@ export function createNarration({
       }
     } catch (e) {
       if (run !== recRun) return;
-      toast(e.message, 5000);
+      toast(e.message, TOAST.read);
       renderRecordCard('confirm', { total: list.length, target: recTarget });
       return;
     }
@@ -5900,7 +5901,7 @@ export function createNarration({
     const target = recTarget ?? targetFor({ mine: false }, tracks);
     const existing = tracks.find((t) => dirKey(t.dir) === dirKey(target.dir));
     if (missingTrackVoice(existing)) {
-      toast('Set the track’s voice in the voice panel before regenerating it, or choose a new folder.', 5500);
+      toast('Set the track’s voice in the voice panel before regenerating it, or choose a new folder.', TOAST.read);
       renderRecordCard('confirm', { total: list.length, target });
       return;
     }
@@ -5973,7 +5974,7 @@ export function createNarration({
         if (run !== recRun) return;
         const reason = failureReason(e, engineName(request.engine));
         failed.push({ slide: sl, reason });
-        toast(`slide ${sl}: ${reason}`, 5000);
+        toast(`slide ${sl}: ${reason}`, TOAST.read);
       }
       done++;
       if (run === recRun) renderRecordCard('progress', { done, total: list.length, elapsedMs: Date.now() - t0 });
@@ -7374,7 +7375,7 @@ export function createNarration({
       audio.addEventListener('ended', () => { if (micPlayer?.audio === audio) stopPlay(); });
       audio.play().catch((e) => {
         if (micPlayer?.audio === audio) stopPlay();
-        toast(`could not play slide ${sl}: ${String(e?.message ?? e)}`, 4000);
+        toast(`could not play slide ${sl}: ${String(e?.message ?? e)}`, TOAST.long);
       });
     }));
   }
@@ -7746,7 +7747,7 @@ export function createNarration({
       rememberTracks(await knownTracks());
       if (run !== micRun) return;
       closeMicRecorder({ recordedDir: dir.name, recordedLabel: target.label });
-      toast(slidesDone > 1 ? slidesDone + ' slides recorded and saved' : 'Take saved for slide ' + list[from.s], 2800);
+      toast(slidesDone > 1 ? slidesDone + ' slides recorded and saved' : 'Take saved for slide ' + list[from.s], TOAST.normal);
       return;
     }
     renderMicCard('done', {
@@ -7931,8 +7932,8 @@ export function createNarration({
           body: JSON.stringify({ files: recordedDir, ext: 'wav', ...(recordedLabel ? { label: recordedLabel } : {}) }),
         }).then((r) => r.json()).then((out) => {
           if (!out?.ok) throw new Error(out?.error || 'the deck was not changed');
-          if (out.changed) toast(`The deck now plays this recording · ${UNDO_CHORD} undoes it`, 3600);
-        }).catch((e) => toast(`The recording is saved, but the deck does not list it yet: ${String(e.message || e)}`, 6000));
+          if (out.changed) toast(`The deck now plays this recording · ${UNDO_CHORD} undoes it`, TOAST.normal);
+        }).catch((e) => toast(`The recording is saved, but the deck does not list it yet: ${String(e.message || e)}`, TOAST.sentence));
       }
       if (workspaceTab) switchWorkspace(back === 'Presenter' ? 'Presenter' : 'Script');
     });
@@ -8099,7 +8100,7 @@ export function createNarration({
       const key = dirKey(dir);
       rememberTracks(await knownTracks());
       const k = knownOf({ dir: key });
-      if (!k) { toast('the recording could not be found', 5000); return; }
+      if (!k) { toast('the recording could not be found', TOAST.read); return; }
       if (!missingTrackVoice(k)) { onSaved(); return; }
       const t = narrSets.find((item) => dirKey(item.dir) === key) ?? { dir: key };
       openNarrPicker('tracks');
@@ -8232,7 +8233,7 @@ export function createNarration({
      * slide renders cannot give. The V panel's audition, with other words.
      */
     hear(text, btn = null) {
-      if (!liveFound && !onBrowser()) { toast('no live voice to hear it with — open the deck with: decklight <deck.html>', 3200); return; }
+      if (!liveFound && !onBrowser()) { toast('no live voice to hear it with — open the deck with: decklight <deck.html>', TOAST.normal); return; }
       const was = previewText;
       previewText = String(text ?? '');
       try { previewClip({ voice: liveCfg.voice, style: liveStyle() }, btn); } finally { previewText = was; }

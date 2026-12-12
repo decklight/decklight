@@ -19,6 +19,7 @@
 
 import { conceptSuggestions, lookAlikes, shapeLabel } from './concepts.js';
 import { UNDO_CHORD } from './undo-chord.js';
+import { TOAST } from './durations.js';
 
 const SHAPES = 'rect, circle, ellipse, polygon, path';
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -47,15 +48,15 @@ export function createConceptTools({ stage, editmode, choiceCard, toast, repaint
    */
   async function attach(els, name, { offer = true } = {}) {
     const em = editmode();
-    if (!em?.available?.()) { toast('concepts are set in write mode — decklight <deck.html>', 3200); return 0; }
+    if (!em?.available?.()) { toast('concepts are set in write mode — decklight <deck.html>', TOAST.normal); return 0; }
     const seen = new Set();
     const targets = els.map((el) => em.conceptTarget(el)).filter((t) => t && !seen.has(t.el) && seen.add(t.el))
       .filter((t) => t.name !== name);
-    if (!targets.length) { toast(name ? `already the “${name}” concept` : 'no concept to take off', 2200); return 0; }
+    if (!targets.length) { toast(name ? `already the “${name}” concept` : 'no concept to take off', TOAST.short); return 0; }
     try {
       await em.writeConcepts(targets, name);
     } catch (e) {
-      toast(`concept not saved: ${String(e.message || e)}`, 6000);
+      toast(`concept not saved: ${String(e.message || e)}`, TOAST.sentence);
       return 0;
     }
     for (const t of targets) {
@@ -69,7 +70,7 @@ export function createConceptTools({ stage, editmode, choiceCard, toast, repaint
     const who = targets.length === 1 && offer ? 'now' : `${plural(targets.length, 'shape')} now`;
     toast(name
       ? `${who} the “${name}” concept · ${UNDO_CHORD} takes it back`
-      : `${targets.length === 1 ? 'detached from its concept' : `${targets.length} shapes detached`} · ${UNDO_CHORD} takes it back`, 2600);
+      : `${targets.length === 1 ? 'detached from its concept' : `${targets.length} shapes detached`} · ${UNDO_CHORD} takes it back`, TOAST.short);
     if (name && offer && els.length === 1) offerLookAlikes(els[0], name);
     return targets.length;
   }

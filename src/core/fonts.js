@@ -30,6 +30,7 @@ import { pageDesignSystems } from './design-system.js';
 import { STACKS } from '../../shared/font-stacks.mjs';
 import { UNDO_CHORD } from './undo-chord.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 export { STACKS };
 
@@ -266,10 +267,10 @@ export function createFonts({
       if (!r.ok || !j.ok) throw new Error([j.error, ...(j.problems ?? []).slice(0, 1)].filter(Boolean).join(' · ') || `the edit server said ${r.status}`);
       f.used = j.used;
       toast(j.used ? `● the deck now uses ${j.ref} — its faces travel with it (bundle carries them) · ${UNDO_CHORD} takes it back`
-        : `○ dropped ${j.ref}`, 3600);
+        : `○ dropped ${j.ref}`, TOAST.normal);
       if (el) render();
     } catch (e) {
-      toast(`${f.qualified} — ${e.message ?? e}`, 6000);
+      toast(`${f.qualified} — ${e.message ?? e}`, TOAST.sentence);
     }
     return true;
   }

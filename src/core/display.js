@@ -8,6 +8,7 @@
 
 import { readPref, writePref } from './prefs.js';
 import { setupPinnedTitles, checkOverflow } from './slide-layout.js';
+import { TOAST } from './durations.js';
 
 /**
  * @param {object} o
@@ -67,7 +68,7 @@ export function createDisplay({ root, stage, config, printMode, deck, runtime, t
     writePref(DISPLAY_KEY, displayFill ? 'fill' : null);
     root.toggleAttribute('data-display-fill', displayFill);
     runtime.reflow?.();
-    toast(displayFill ? 'display: fills the screen' : `display: ${deckRatio()}`, 2200);
+    toast(displayFill ? 'display: fills the screen' : `display: ${deckRatio()}`, TOAST.short);
   }
   root.toggleAttribute('data-display-fill', displayFill);
 

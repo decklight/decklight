@@ -24,6 +24,8 @@
 //   otherwise cycling on slide 3 and stepping to slide 4 loses slide 3's edit,
 //   which the author saw applied and has every reason to believe was saved.
 
+import { TOAST } from './durations.js';
+
 /** The ring, in order. 'auto' means no attribute at all — the author's default. */
 export const LAYOUTS = ['auto', 'centered', 'pinned', 'top', 'split', 'split-flip'];
 
@@ -66,7 +68,7 @@ export function createLayoutCycler({
   function send(p) {
     post({ slide: p.slide, layout: p.name })
       .then(() => debugLog('layout', `slide ${p.slide}: ${p.name} → saved to file`))
-      .catch(() => toast('layout save failed — is the dev server still up?', 2200));
+      .catch(() => toast('layout save failed — is the dev server still up?', TOAST.short));
   }
 
   /** Send the pending pick, if any. Called on debounce, and on a slide change. */
@@ -86,7 +88,7 @@ export function createLayoutCycler({
   /** Step the current slide `dir` through its ring. */
   function cycle(dir) {
     if (!available()) {
-      toast(unavailableMessage(), 3200);
+      toast(unavailableMessage(), TOAST.normal);
       return;
     }
     const idx = slideOf();
@@ -96,7 +98,7 @@ export function createLayoutCycler({
     // and a ring pick would silently overwrite the reference.
     const current = sec.getAttribute('data-template') || '';
     if (current) {
-      toast(`layout: this slide is the ${current} template — the design system lays it out; Layout does not cycle it`, 3200);
+      toast(`layout: this slide is the ${current} template — the design system lays it out; Layout does not cycle it`, TOAST.normal);
       return;
     }
 
@@ -127,7 +129,7 @@ export function createLayoutCycler({
    */
   function pick(name, idx = slideOf()) {
     if (!available()) {
-      toast(unavailableMessage(), 3200);
+      toast(unavailableMessage(), TOAST.normal);
       return false;
     }
     const sec = sectionAt(idx);

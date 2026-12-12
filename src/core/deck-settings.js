@@ -23,6 +23,7 @@ import { uploadAsset } from './asset-upload.js';
 import { mountOverlay, isImeKey, closeOnBackdrop } from './overlay.js';
 import { createEditCommit } from './edit-commit.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 /** The corners a logo can sit in (DECK_ANATOMY). */
 export const LOGO_CORNERS = [['bottom-left', 'bottom left'], ['top-left', 'top left'], ['top-right', 'top right'], ['bottom-right', 'bottom right']];
@@ -103,7 +104,7 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
 
   async function open() {
     if (el) { close(); return; }
-    if (!editmode()?.available?.()) { toast('Deck settings… is write mode’s: the deck’s file is what it changes', 3600); return; }
+    if (!editmode()?.available?.()) { toast('Deck settings… is write mode’s: the deck’s file is what it changes', TOAST.normal); return; }
     overlays.opening();
     el = document.createElement('div');
     el.className = 'decklight-narr decklight-decksettings';
@@ -127,16 +128,16 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
   async function save() {
     if (!loaded?.editable || busy) return;
     const c = deckChanges(loaded, draft);
-    if (c.error) { toast(c.error, 3600); return; }
+    if (c.error) { toast(c.error, TOAST.normal); return; }
     if (!c.set && c.title === undefined) { close(); return; }
     busy = true;
     paintBusy(true);
     try {
       await commit.post(EDIT_ROUTES.postConfig, { ...(c.set ? { set: c.set } : {}), ...(c.title !== undefined ? { title: c.title } : {}) }, { quiet: false });
       close();
-      toast('deck settings saved: the deck reloads to show them', 3200);
+      toast('deck settings saved: the deck reloads to show them', TOAST.normal);
     } catch (e) {
-      toast(commit.notSaved('the deck’s settings', e), 6000);
+      toast(commit.notSaved('the deck’s settings', e), TOAST.sentence);
       paintBusy(false);
     } finally { busy = false; }
   }
@@ -205,7 +206,7 @@ export function createDeckSettings({ root, overlays, editmode, toast }) {
           e.stopPropagation();
           const file = await chooser();
           if (!file) return;
-          try { const src = await upload(file); lg[k] = path.value = src; put(); } catch (err) { toast(`the logo was not added: ${commit.why(err)}`, 6000); }
+          try { const src = await upload(file); lg[k] = path.value = src; put(); } catch (err) { toast(`the logo was not added: ${commit.why(err)}`, TOAST.sentence); }
         });
         wrap.append(line(Object.assign(document.createElement('span'), { className: 'ds-sub', textContent: label }), path, pick));
       }

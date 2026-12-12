@@ -94,6 +94,7 @@ import { IS_MAC } from './undo-chord.js';
 import { deckFetch } from './session.js';
 import { finishAuthorAnimations, invisibleContent } from './print-visibility.js';
 import { invisibleMessage, invisibleSaidOf } from '../../shared/invisible-in-print.mjs';
+import { TOAST } from './durations.js';
 
 const FIX_CHORD = IS_MAC ? '⌘⏎' : 'Ctrl+Enter';
 const FIX_ALL_CHORD = IS_MAC ? '⌘⇧⏎' : 'Ctrl+⇧Enter';
@@ -653,9 +654,9 @@ export function createDeckCheck({
   async function runFix(i, all = false) {
     const f = rows[i];
     const q = f ? fixOf(f) : null;
-    if (!q) { toast(f ? `no quick fix for ${f.rule}${askAgent() ? '' : ' — the agent could, with an agent CLI on this machine'}` : 'nothing selected', 2600); return false; }
-    if (busy) { toast('a fix is still landing', 1600); return true; }
-    if (all && !q.batch) { toast(`${f.rule} is fixed one slide at a time`, 2600); return true; }
+    if (!q) { toast(f ? `no quick fix for ${f.rule}${askAgent() ? '' : ' — the agent could, with an agent CLI on this machine'}` : 'nothing selected', TOAST.short); return false; }
+    if (busy) { toast('a fix is still landing', TOAST.brief); return true; }
+    if (all && !q.batch) { toast(`${f.rule} is fixed one slide at a time`, TOAST.short); return true; }
     if (f.slide) goto(f.slide);
     busy = true;
     paint();
@@ -668,8 +669,8 @@ export function createDeckCheck({
   async function runExplain(i) {
     const f = rows[i];
     const go = f ? explainOf(f) : null;
-    if (!go) { toast(f ? 'no agent CLI on this machine to explain it' : 'nothing selected', 2600); return false; }
-    if (busy) { toast('a fix is still landing', 1600); return true; }
+    if (!go) { toast(f ? 'no agent CLI on this machine to explain it' : 'nothing selected', TOAST.short); return false; }
+    if (busy) { toast('a fix is still landing', TOAST.brief); return true; }
     if (f.slide) goto(f.slide);
     busy = true;
     paint();
@@ -700,7 +701,7 @@ export function createDeckCheck({
       case 'ArrowUp': select(sel - 1); return true;
       case 'Enter': run(sel); return true;
       case 'Escape': close(); return true;
-      case 'f': case 'F': toast(`${FIX_CHORD} applies the row's fix${e.shiftKey ? `, ${FIX_ALL_CHORD} every slide` : ''}`, 2400); return true;
+      case 'f': case 'F': toast(`${FIX_CHORD} applies the row's fix${e.shiftKey ? `, ${FIX_ALL_CHORD} every slide` : ''}`, TOAST.short); return true;
       case 'e': runExplain(sel); return true;
       default: return false;   // the deck's: a panel beside the slide
     }

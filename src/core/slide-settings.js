@@ -227,6 +227,7 @@ export function stepChoices(steps, slide) {
 
 /** Put `set` (`{ name: value }`, as the server wrote it) on a slide's `<section>`: a string its value, true bare, null off. */
 import { applySlideAttrs } from './slide-attrs.js';
+import { TOAST } from './durations.js';
 export { applySlideAttrs } from './slide-attrs.js';
 
 export const QUIET_MS = 700;
@@ -272,7 +273,7 @@ export function createSlideSettings({ instance, runtime, editmode, toast, setHid
       return true;
     } catch (e) {
       if (sec && !reload) show(sec, before);
-      toast(commit.notSaved(`slide ${slide}’s ${what}`, e), 6000);
+      toast(commit.notSaved(`slide ${slide}’s ${what}`, e), TOAST.sentence);
       return false;
     }
   }
@@ -286,11 +287,11 @@ export function createSlideSettings({ instance, runtime, editmode, toast, setHid
     for (const e of edits) show(sectionAt(e.slide), e.set);
     try {
       await commit.post(EDIT_ROUTES.postSlideAttr, { edits });
-      if (breaks.length) toast(`slide ${breaks[0]} no longer morphs from slide ${slide}: they shared its morph`, 4200);
+      if (breaks.length) toast(`slide ${breaks[0]} no longer morphs from slide ${slide}: they shared its morph`, TOAST.long);
       return true;
     } catch (e) {
       for (const b of before) show(sectionAt(b.slide), b.set);
-      toast(commit.notSaved(`slide ${slide}’s morph`, e), 6000);
+      toast(commit.notSaved(`slide ${slide}’s morph`, e), TOAST.sentence);
       return false;
     }
   }
@@ -304,7 +305,7 @@ export function createSlideSettings({ instance, runtime, editmode, toast, setHid
     if (!sec) return false;
     const w = writeFor(field, input, fieldValue(sec, field));
     if (!w) return true;
-    if (w.error) { toast(w.error, 3200); return false; }
+    if (w.error) { toast(w.error, TOAST.normal); return false; }
     if (field.route === 'hidden') { await setHidden(slide, !!w.set[field.attr]); return true; }
     const before = beforeOf(sec, w.set);
     if (!field.reload) show(sec, w.set);

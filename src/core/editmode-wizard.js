@@ -9,6 +9,7 @@
 import { deckFetch } from './session.js';
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { isImeKey } from './overlay.js';
+import { TOAST } from './durations.js';
 
 /**
  * The wizard overlay for one engine.
@@ -32,26 +33,26 @@ export function createWizard(ctx) {
     // server, there is nothing to post a credential TO — and a prompt that
     // collected one anyway would be a phishing form with a deck around it.
     if (!ctx.editAvailable) {
-      toast(cannot('configuring an engine'), 3200);
+      toast(cannot('configuring an engine'), TOAST.normal);
       return;
     }
     let schema, prov;
     try {
       const r = await deckFetch(`${ctx.editBase}${EDIT_ROUTES.getWizard.path}?engine=${encodeURIComponent(engine)}`);
       const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j?.schema) { toast(j.error || `no wizard for ${engine}`, 3200); return; }
+      if (!r.ok || !j?.schema) { toast(j.error || `no wizard for ${engine}`, TOAST.normal); return; }
       // No provenance, no form (#232). Every string the schema itself puts on
       // screen — title, labels — was written by the plugin, so a card that
       // cannot say who is asking and where the answer goes in someone else's
       // words must not collect an answer at all.
       if (typeof j.from !== 'string' || !j.from
           || typeof j.provenance?.askedBy !== 'string' || typeof j.provenance?.sentTo !== 'string') {
-        toast(`the server did not say who is asking for these answers — not prompting`, 3200);
+        toast(`the server did not say who is asking for these answers — not prompting`, TOAST.normal);
         return;
       }
       schema = j.schema;
       prov = j.provenance;
-    } catch { toast('the edit server did not answer', 2600); return; }
+    } catch { toast('the edit server did not answer', TOAST.short); return; }
 
     overlays.opening();
     wizEl = document.createElement('div');
@@ -155,7 +156,7 @@ export function createWizard(ctx) {
         // again once it has been posted.
         debugLog('wizard', `${schema.engine} configured: ${JSON.stringify(j.stored)}`);
         closeWizard();
-        toast(`${schema.title} configured`, 2200);
+        toast(`${schema.title} configured`, TOAST.short);
       } catch (e) {
         status.textContent = `could not reach the edit server — ${String(e.message || e)}`;
         save.disabled = false;

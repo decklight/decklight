@@ -13,6 +13,7 @@ import { readPref, writePref } from './prefs.js';
 import { closeOnBackdrop, mountOverlay, selectInList } from './overlay.js';
 import { shortAge } from './devmode.js';
 import { UNDO_CHORD } from './undo-chord.js';
+import { TOAST } from './durations.js';
 
 /**
  * The history overlay, its preview, and restoring a version.
@@ -99,7 +100,7 @@ export function createHistoryOverlay(ctx) {
   const pushTagsOn = () => readPref(PUSH_TAGS_KEY) !== 'off';
   function setPushTags(on) {
     writePref(PUSH_TAGS_KEY, on ? null : 'off');
-    toast(on ? 'push: the branch and its tags' : 'push: the branch only — tags stay on this machine', 2600);
+    toast(on ? 'push: the branch and its tags' : 'push: the branch only — tags stay on this machine', TOAST.short);
   }
   // The more-info line under the preview — hash · age · subject · counts — is
   // the selected row said again in a sentence: off until asked for, since it
@@ -335,7 +336,7 @@ export function createHistoryOverlay(ctx) {
     // reaching for it during a presentation must be told where it went rather
     // than getting a shrug.
     if (!ctx.editAvailable) {
-      return toast(`the progress bar moved to J — ${cannot('history')}`, 3800);
+      return toast(`the progress bar moved to J — ${cannot('history')}`, TOAST.long);
     }
     const label = 'history';
     let entries = [];
@@ -343,11 +344,11 @@ export function createHistoryOverlay(ctx) {
     try {
       const r = await deckFetch(ctx.editBase + EDIT_ROUTES.getHistory.path);
       const j = await r.json();
-      if (!j.ok) return toast(`${label}: ${j.error}`, 3000);
+      if (!j.ok) return toast(`${label}: ${j.error}`, TOAST.normal);
       entries = j.entries || [];
       remote = j.remote || null;
-    } catch { return toast(`${label}: could not read the deck history`, 3000); }
-    if (!entries.length) return toast(`${label}: git has no record of this deck yet`, 3000);
+    } catch { return toast(`${label}: could not read the deck history`, TOAST.normal); }
+    if (!entries.length) return toast(`${label}: git has no record of this deck yet`, TOAST.normal);
     overlays.opening();
     restoreRows = entries;
     restoreArmed = false;
@@ -559,11 +560,11 @@ export function createHistoryOverlay(ctx) {
         body: JSON.stringify({ ref: entry.hash }),
       });
       const j = await r.json();
-      if (!j.ok) return toast(`restore failed: ${j.error}`, 3000);
-      if (!j.changed) return toast(`already at ${entry.hash}`, 2000);
+      if (!j.ok) return toast(`restore failed: ${j.error}`, TOAST.normal);
+      if (!j.changed) return toast(`already at ${entry.hash}`, TOAST.brief);
       // the write lands on disk; the watcher's reload brings the deck back up
-      toast(`restored ${entry.hash} — ${UNDO_CHORD} takes it back`, 2600);
-    } catch { toast('restore failed: the edit server did not answer', 3000); }
+      toast(`restored ${entry.hash} — ${UNDO_CHORD} takes it back`, TOAST.short);
+    } catch { toast('restore failed: the edit server did not answer', TOAST.normal); }
   }
   // typing surfaces — the textarea handles its own keys. Floating, each is
   // the modal it always was; docked, the deck's keys work whenever the caret

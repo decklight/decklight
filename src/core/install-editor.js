@@ -25,6 +25,7 @@ import { pageDesignSystems } from './design-system.js';
 import { boundedFetch } from './devmode.js';
 import { ringFor } from './layout.js';
 import { deckFetch } from './session.js';
+import { TOAST } from './durations.js';
 
 export function installEditor({
   root, config, params, instance, runtime, overlays, stage, printMode, captureMode,
@@ -187,7 +188,7 @@ export function installEditor({
       problemToast(`design ${systems.length === 1 ? 'system' : 'systems'} not on this machine: ${systems.map((x) => x.split(' — ')[0]).join('; ')}`
         + ` — ${systems.length === 1 ? '1 problem' : `${systems.length} problems`}`, { rule: 'ds-unresolved' });
     } else {
-      toast(`slide ${slides[0][0]}: ${slides[0][1]}${slides.length > 1 ? ` (and ${slides.length - 1} more)` : ''} — shown as plain content`, 7000);
+      toast(`slide ${slides[0][0]}: ${slides[0][1]}${slides.length > 1 ? ` (and ${slides.length - 1} more)` : ''} — shown as plain content`, TOAST.error);
     }
     for (const m of systems) debugLog('design-system', `missing ${m}`);
     for (const [n, why] of slides) debugLog('design-system', `slide ${n}: ${why}`);
@@ -308,7 +309,7 @@ export function installEditor({
       names: () => conceptsOn(stage, config.concepts ?? {}).map((c) => c.name),
       fill: (name) => conceptFill(name, config.concepts ?? {}),
       set: (el, name) => {
-        if (name !== null && !/^[a-z][a-z0-9-]{0,40}$/i.test(name)) { toast('a concept is a name: letters, digits and dashes, starting with a letter', 3200); return null; }
+        if (name !== null && !/^[a-z][a-z0-9-]{0,40}$/i.test(name)) { toast('a concept is a name: letters, digits and dashes, starting with a letter', TOAST.normal); return null; }
         return conceptTools.attach([el], name);
       },
       // Concept colors…, at `name`'s row: the inspector's way into the deck's concepts

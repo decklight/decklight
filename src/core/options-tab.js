@@ -29,6 +29,7 @@ import { pathFrom } from './colorpicker.js';
 import { nodeAtPath } from './authoring.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { CODE_LANGUAGES, FIT_MODES, calloutsOf, calloutsSpec, fitAttr, fitOf, languageOf, lineCount, specOf, stepError, stepsOf, toggleLine } from '../../shared/code-options.mjs';
+import { TOAST } from './durations.js';
 
 /** How long the fields rest before what they say is written: the chart grid's. */
 const QUIET_MS = 700;
@@ -256,7 +257,7 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
           state = copy(was);
           show();
           paint();
-          toast(failed, 6000);
+          toast(failed, TOAST.sentence);
         })
         .finally(() => { saving--; status(); });
       queue = p;
@@ -442,7 +443,7 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
         try {
           const { src } = await uploadAsset(em().base(), file, { ms: 600000 });
           done(src);
-        } catch (e) { toast(`could not use ${file.name} as the ${label}: ${String(e.message || e)}`, 6000); done(null); }
+        } catch (e) { toast(`could not use ${file.name} as the ${label}: ${String(e.message || e)}`, TOAST.sentence); done(null); }
       });
       document.body.append(pick);
       pick.click();
@@ -516,7 +517,7 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
       const next = { ...state };
       const p = queue.then(() => commit.send(EDIT_ROUTES.postElementOptions, { slide, index, path, tag: 'video', set }))
         .then(() => { saved = { ...saved, ...Object.fromEntries(Object.keys(set).map((k) => [k, next[k]])) }; },
-          (e) => { state = { ...was }; show(); toast(commit.notSaved('the video’s settings', e), 6000); paint(); })
+          (e) => { state = { ...was }; show(); toast(commit.notSaved('the video’s settings', e), TOAST.sentence); paint(); })
         .finally(() => { saving--; });
       queue = p;
       return commit.track(p);
@@ -601,7 +602,7 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
           await commit.post(EDIT_ROUTES.postElementOptions, { slide, index, path, tag: 'iframe', set: { [key]: v } });
           frame.setAttribute(key, v);
           was = v;
-        } catch (e) { toast(commit.notSaved(`the web page’s ${label.toLowerCase()}`, e), 6000); input.value = was; }
+        } catch (e) { toast(commit.notSaved(`the web page’s ${label.toLowerCase()}`, e), TOAST.sentence); input.value = was; }
       };
       input.addEventListener('keydown', (e) => {
         if (isImeKey(e)) return;
@@ -650,7 +651,7 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
         await commit.post(EDIT_ROUTES.postElementOptions, { slide, index, path, tag: 'p', set });
         for (const [k, v] of Object.entries(set)) { if (v === null) value.removeAttribute(k); else value.setAttribute(k, v === true ? '' : String(v)); }
         if (value.hasAttribute('data-count')) play();
-      } catch (e) { toast(commit.notSaved('the figure’s count', e), 6000); undo(); }
+      } catch (e) { toast(commit.notSaved('the figure’s count', e), TOAST.sentence); undo(); }
     };
     const on = Object.assign(document.createElement('input'), { type: 'checkbox', checked: value.hasAttribute('data-count') });
     on.setAttribute('aria-label', 'Count up');
@@ -668,7 +669,7 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
     const commitFrom = () => {
       const v = from.value.trim();
       if (v === was) return;
-      if (v && !/^-?\d{1,12}(?:\.\d{1,6})?$/.test(v)) { toast('a count starts from a plain number, like 0, 50 or 1.5', 4000); from.value = was; return; }
+      if (v && !/^-?\d{1,12}(?:\.\d{1,6})?$/.test(v)) { toast('a count starts from a plain number, like 0, 50 or 1.5', TOAST.long); from.value = was; return; }
       const before = was;
       was = v;
       write({ 'data-count-from': v || null }, () => { from.value = was = before; });
@@ -745,7 +746,7 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
         saved = { ...state };
         letGo();
         commit.reload('the terminal’s settings saved — the deck reloads to set it up again', { slide });
-      } catch (e) { toast(commit.notSaved('the terminal’s settings', e), 6000); }
+      } catch (e) { toast(commit.notSaved('the terminal’s settings', e), TOAST.sentence); }
       busy = false;
       paint();
     }

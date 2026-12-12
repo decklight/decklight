@@ -24,6 +24,7 @@ import { sizedOf } from './pictures.js';
 import { pathFrom } from './colorpicker.js';
 import { createEditCommit } from './edit-commit.js';
 import { contentWidth, overflows } from './resize-handles.js';
+import { TOAST } from './durations.js';
 
 const SIDES = ['n', 'e', 's', 'w'];
 const SAID = { n: 'top', e: 'right', s: 'bottom', w: 'left' };
@@ -165,7 +166,7 @@ export function createCanvas({ root, instance, editmode, editbar, toast, debugLo
   function start(e, side) {
     if (e.button !== 0 || !svg) return;
     e.preventDefault(); e.stopPropagation();
-    if (!editmode.available?.()) { toast(editmode.cannot?.('resizing the canvas') ?? 'this page cannot write the deck', 3200); return; }
+    if (!editmode.available?.()) { toast(editmode.cannot?.('resizing the canvas') ?? 'this page cannot write the deck', TOAST.normal); return; }
     const ctm = svg.getScreenCTM?.();
     if (!ctm) return;
     drag = { side, s: svg, x0: e.clientX, y0: e.clientY, ux: ctm.a, uy: ctm.d, art: artOf(svg), base: baseOf(svg), last: null, id: e.pointerId };
@@ -194,14 +195,14 @@ export function createCanvas({ root, instance, editmode, editbar, toast, debugLo
 
   async function save(s, out, was, what) {
     const at = addressOf(s);
-    if (!at) { putBack(s, was); toast('that diagram is the engine’s, not the file’s', 2600); return false; }
+    if (!at) { putBack(s, was); toast('that diagram is the engine’s, not the file’s', TOAST.short); return false; }
     try {
       await commit.post(EDIT_ROUTES.postElementCanvas, { slide: at.slide, index: at.index, path: at.path, tag: 'svg', ...out });
       debugLog('edit', `canvas: slide ${at.slide} element #${at.index} → ${out.viewBox.x} ${out.viewBox.y} ${out.viewBox.w} ${out.viewBox.h}${out.width ? ` · ${out.width} wide` : ''}`);
       return true;
     } catch (e) {
       putBack(s, was);
-      toast(commit.notSaved(what, e), 6000);
+      toast(commit.notSaved(what, e), TOAST.sentence);
       return false;
     }
   }
@@ -210,11 +211,11 @@ export function createCanvas({ root, instance, editmode, editbar, toast, debugLo
   async function fit(s) {
     if (!s || !viewOf(s)) return false;
     const art = artOf(s);
-    if (!art) { toast('nothing is drawn here yet: there is nothing to fit the canvas to', 2600); return false; }
+    if (!art) { toast('nothing is drawn here yet: there is nothing to fit the canvas to', TOAST.short); return false; }
     const base = baseOf(s);
     const out = apply(s, base, fitCanvas(art));
     const ok = await save(s, out, base.was, 'the canvas');
-    if (ok) toast('canvas fitted to the drawing', 1400);
+    if (ok) toast('canvas fitted to the drawing', TOAST.flash);
     place();
     return ok;
   }

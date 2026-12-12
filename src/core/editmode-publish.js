@@ -8,6 +8,7 @@
 
 import { deckFetch } from './session.js';
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
+import { TOAST } from './durations.js';
 
 /**
  * The Publish row.
@@ -71,13 +72,13 @@ export function createPublishing(ctx) {
       // is told now — not after a confirmation the publish was never going to
       // honour. The sentence is the SERVER's, shown as it arrived: the runtime
       // is not allowed to know what does the signing (test/sign.test.mjs).
-      if (!j.signing) { toast(`cannot publish — ${j.why}`, 8000); return; }
+      if (!j.signing) { toast(`cannot publish — ${j.why}`, TOAST.linger); return; }
       publishArmed = Date.now();
       publishPlan = j;
       toast(`publish to ${j.remote} ${j.branch}${j.url ? ` → ${j.url}` : ''}?`
-        + ' — pick the row again to confirm', 8000);
+        + ' — pick the row again to confirm', TOAST.linger);
     } catch (e) {
-      toast(`could not publish — ${e.message}`, 5200);
+      toast(`could not publish — ${e.message}`, TOAST.read);
     }
   }
   return {

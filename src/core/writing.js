@@ -27,6 +27,7 @@
 
 import { isImeKey, closeOnBackdrop, selectInList } from './overlay.js';
 import { aiIcon } from './aiicon.js';
+import { TOAST } from './durations.js';
 
 /**
  * The tools, in the order the card lists them. The `script` ones rewrite
@@ -173,7 +174,7 @@ export function createWritingPicker({ root, overlays, toast = () => {}, tools = 
     if (el) close();
     overlays.opening();
     const list = tools();
-    if (!list.length) { toast('no writing tool here — they need write mode and an agent CLI on the dev machine', 3200); return; }
+    if (!list.length) { toast('no writing tool here — they need write mode and an agent CLI on the dev machine', TOAST.normal); return; }
     before = first;
     instruction = '';
     tool = id ? list.find((t) => t.id === id) ?? null : null;

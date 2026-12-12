@@ -13,6 +13,7 @@ import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { pathFrom } from './colorpicker.js';
 import { createEditCommit } from './edit-commit.js';
 import { TURN_KINDS, TURN_ROLES } from '../../shared/conversation.mjs';
+import { TOAST } from './durations.js';
 
 const KIND_LABEL = { speech: 'Speech', thought: 'Thought', 'tool-call': 'Tool call' };
 
@@ -46,7 +47,7 @@ export function createConversationMenu({ editmode, toast }) {
     out.push({ label: 'Add a turn after', run: () => { close(); write(t, 'add'); } });
     const alone = turn.parentElement.querySelectorAll(':scope > :not(aside, script, style, template)').length <= 1;
     out.push(alone
-      ? { label: 'Remove this turn', disabled: true, run: () => toast('a conversation keeps one turn: remove the conversation instead', 3200) }
+      ? { label: 'Remove this turn', disabled: true, run: () => toast('a conversation keeps one turn: remove the conversation instead', TOAST.normal) }
       : { label: 'Remove this turn', run: () => { close(); write(t, 'remove'); } });
     return out;
   }
@@ -56,15 +57,15 @@ export function createConversationMenu({ editmode, toast }) {
     const turn = turnOf(t);
     if (!turn || t.index == null) return false;
     const path = pathFrom(t.top, turn);
-    if (!path?.length) { toast('that turn is the engine’s, not the file’s', 2600); return false; }
+    if (!path?.length) { toast('that turn is the engine’s, not the file’s', TOAST.short); return false; }
     try {
       await commit.post(EDIT_ROUTES.postElementTurn, { slide: t.slide, index: t.index, path, tag: turn.tagName.toLowerCase(), op, value }, { quiet: false });
       toast(op === 'add' ? 'a turn added after it: double-click it to type its words'
         : op === 'remove' ? 'turn removed'
-          : op === 'role' ? `now said by ${value}` : `now a ${KIND_LABEL[value].toLowerCase()}`, 2400);
+          : op === 'role' ? `now said by ${value}` : `now a ${KIND_LABEL[value].toLowerCase()}`, TOAST.short);
       return true;
     } catch (e) {
-      toast(`turn not changed: ${commit.why(e)}`, 6000);
+      toast(`turn not changed: ${commit.why(e)}`, TOAST.sentence);
       return false;
     }
   }
