@@ -75,7 +75,7 @@ test('the transcript is read in the speaker view, not in a card over the slides'
   // the view itself is driven in a real browser.
   const { readFileSync } = await import('node:fs');
   const src = (f) => readFileSync(new URL(`../src/core/${f}`, import.meta.url), 'utf8');
-  const speaker = src('speaker.js');
+  const speaker = src('speaker.js') + src('speaker-popup.js');   // the popup's document is its own module
   assert.match(speaker, /<button id="script"/, 'the speaker view has a script button');
   assert.match(speaker, /window\.__decklightSpeakerScript = /, 'the deck can turn the script view on');
   assert.match(speaker, /transcript: \(\) => instance\.transcript\?\.data\?\.\(\)/, 'the bridge carries the transcript');
