@@ -26,6 +26,7 @@ import { runtimeState } from './runtime-state.js';
 // of appearing before their step.
 
 import { escapeHtml as esc } from '../../shared/escape.mjs';
+import { html, raw } from './html.js';
 import { parseChart } from '../../shared/chart-spec.mjs';
 
 // Reading a chart's JSON is shared with the Data tab and `decklight check`
@@ -227,8 +228,8 @@ export function pieArcs(values, cx, cy, r, r0 = 0) {
 const TEXT = 'fill="var(--d-text)"';
 
 function seriesOpen(s, si) {
-  return `<g class="chart-series" data-series="${si + 1}" data-name="${esc(s.name)}"` +
-    (s.concept ? ` data-concept="${esc(s.concept)}"` : '') + '>';
+  return String(html`<g class="chart-series" data-series="${si + 1}" data-name="${s.name}"${
+    s.concept ? html` data-concept="${s.concept}"` : ''}>`);
 }
 
 // non-stroke series content carries .draw-fade, so under data-build="draw" it
@@ -486,14 +487,14 @@ export function chartSvg(spec) {
   const over = []; // words over the series: a rule's (they stand for the whole build, as the chrome does)
 
   if (spec.title) {
-    chrome.push(`<text class="chart-title" x="14" y="24" font-size="15" font-weight="600" ${TEXT}>${esc(spec.title)}</text>`);
+    chrome.push(String(html`<text class="chart-title" x="14" y="24" font-size="15" font-weight="600" ${raw(TEXT)}>${spec.title}</text>`));
   }
   if (legendOn(spec)) {
     const items = spec.series.map((s) => ({ name: s.name, w: s.name.length * 6.6 + 24 }));
     let lx = spec.width - 14 - items.reduce((a, i) => a + i.w, 0);
     spec.series.forEach((s, si) => {
       chrome.push(`<rect class="chart-swatch" x="${f(lx)}" y="14" width="11" height="11" rx="2" fill="${fillVar(si)}" stroke="var(--d-stroke)" stroke-width="1"/>`);
-      chrome.push(`<text class="chart-legend" x="${f(lx + 16)}" y="24" font-size="12" ${TEXT}>${esc(s.name)}</text>`);
+      chrome.push(String(html`<text class="chart-legend" x="${f(lx + 16)}" y="24" font-size="12" ${raw(TEXT)}>${s.name}</text>`));
       lx += items[si].w;
     });
   }
@@ -503,7 +504,7 @@ export function chartSvg(spec) {
   else axisChart(spec, chrome, out, over);
 
   const label = spec.title ? `${spec.title} — ${spec.type} chart` : `${spec.type} chart`;
-  return `<svg class="chart-svg" viewBox="0 0 ${spec.width} ${spec.height}" role="img" aria-label="${esc(label)}" preserveAspectRatio="xMidYMid meet">` +
+  return String(html`<svg class="chart-svg" viewBox="0 0 ${spec.width} ${spec.height}" role="img" aria-label="${label}" preserveAspectRatio="xMidYMid meet">`) +
     `<g class="chart-chrome" data-build-stay>${chrome.join('')}</g>` +
     out.join('') +
     (over.length ? `<g class="chart-over" data-build-stay>${over.join('')}</g>` : '') +
