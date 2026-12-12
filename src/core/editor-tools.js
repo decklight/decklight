@@ -61,7 +61,6 @@ export function installEditorTools({
   const deckSettings = createDeckSettings({ root, overlays, editmode: () => editmode, toast });
   instance._deckSettings = deckSettings;
   const findReplace = createFindReplace({ root, overlays, toast, instance: () => instance, editmode: () => editmode });
-  instance._findReplace = findReplace;
   // Turn into ▸ on the element menu: a text block made another kind (turn-into.js)
   editmode.setTurnInto(createTurnInto({ instance: () => instance, editmode: () => editmode, toast }));
   editmode.setConversationMenu(createConversationMenu({ editmode: () => editmode, toast }));

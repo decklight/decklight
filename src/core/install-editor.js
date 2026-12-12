@@ -27,7 +27,7 @@ import { ringFor } from './layout.js';
 import { deckFetch } from './session.js';
 
 export function installEditor({
-  root, config, params, instance, overlays, stage, printMode, captureMode,
+  root, config, params, instance, runtime, overlays, stage, printMode, captureMode,
   toast, actionToast, problemToast, progressToast, debugLog, debugReload, copyText,
   choiceCard, fonts, languages, narration, review, sources, themes, deckCheck,
   notesDraftOf, notesSegs, toggleCaptions, toggleEditor, deckHistory, cycleLayout,
@@ -131,7 +131,7 @@ export function installEditor({
   const editmode = createEditMode({
     connection,
     present, upstream,
-    root, config, params, printMode, toast, actionToast, progress: progressToast, debugLog, debugReload, overlays, instance,
+    root, config, params, printMode, toast, actionToast, progress: progressToast, debugLog, debugReload, overlays, instance, runtime,
     notesSegs, notesDraft: notesDraftOf,
     // a migration's skill the agent does not have yet: where it goes (#893)
     choiceCard,
@@ -168,7 +168,6 @@ export function installEditor({
   });
   editmode.setStyleClip(styleClip);
   editmode.setEditConcepts((name) => conceptsEditor.open({ select: name }));
-  instance._concepts = { tools: conceptTools, editor: conceptsEditor };
   // an add left a look to offer, before the reload it caused (SPEC
   // DESIGN_SYSTEMS): offered once the page knows it is authoring
   editmode.settled().then(() => { if (editmode.available()) lookOffer.resume(); });

@@ -15,7 +15,7 @@ import { landing } from './outside-edit.js';
  * @param {import('./editmode-context.js').EditContext} ctx
  */
 export function createReloadHandling(ctx) {
-  const { debugLog, debugReload, errText, instance, root, toast } = ctx;
+  const { debugLog, debugReload, errText, instance, root, runtime, toast } = ctx;
   // ── a reload that waits for what is typed (drafts.js) ────────────────────
   // The file changed, so the page reloads; but not over a sentence half typed
   // into the notes, the HTML editor, a comment or the agent prompt. While
@@ -120,7 +120,7 @@ export function createReloadHandling(ctx) {
    */
   function patchInPlace(patch, land, why) {
     const secs = instance._sections ?? [];
-    if (!instance.sync || !instance.refreshSlide || instance._slideOpsInPlace?.() === false) return false;
+    if (!instance.sync || !instance.refreshSlide || runtime.slideOpsInPlace?.() === false) return false;
     if (!Array.isArray(patch.slides) || !patch.slides.length || patch.total !== secs.length) return false;
     const swaps = [];
     for (const s of patch.slides) {
@@ -146,8 +146,8 @@ export function createReloadHandling(ctx) {
       const to = landing(here, [land], { follow });
       if (to.slide !== here.slide || swaps.some(({ n }) => n === to.slide)) instance.goto(to.slide, to.step, { force: true });
       // the speaker window's previews load the deck again (speaker.js)
-      instance._deckRev = (instance._deckRev ?? 0) + 1;
-      instance._afterSlideOp?.();
+      runtime.deckRev = (runtime.deckRev ?? 0) + 1;
+      runtime.afterSlideOp?.();
       for (const { n } of swaps) ctx.notesRefresh?.(n);
       if (ctx.menuTarget && swaps.some(({ n }) => n === ctx.menuTarget.slide)) ctx.closeElementMenu();
       instance._notify();

@@ -41,7 +41,7 @@ export function createHistoryOverlay(ctx) {
   // one the slide finder uses), so once the frame is up we only ever message it.
   let previewSlide = 1;
   // The build on that slide, and how many it has. Only the frame knows the
-  // count — it reports it after every move (engine.js `_reportToParent`) — so
+  // count — it reports it after every move (engine.js `runtime.reportToParent`) — so
   // it is null from the moment the preview leaves a slide until it hears.
   let previewStep = 0, previewSteps = null;
   let previewDoc = null; // the commit the preview frame is showing, by hash

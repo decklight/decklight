@@ -46,10 +46,12 @@ test('an audio tag shows as a cue — direction to read, not words to say — an
 test('the QR is offered only when a remote is actually running', () => {
   // no dev server, or a dev server started without --remote
   assert.equal(speakerState(fakeDeck(), 'deck.html').qr, null);
-  assert.equal(speakerState(fakeDeck({ __remoteQr: null }), 'deck.html').qr, null);
+  assert.equal(speakerState(fakeDeck(), 'deck.html', { remoteQr: null }).qr, null);
 
   const url = 'http://192.168.1.4:8788/deck/remote/qr.svg';
-  assert.equal(speakerState(fakeDeck({ __remoteQr: url }), 'deck.html').qr, url);
+  assert.equal(speakerState(fakeDeck(), 'deck.html', { remoteQr: url }).qr, url);
+  // …and it comes from the runtime, not from the instance a page script can write
+  assert.equal(speakerState(fakeDeck({ __remoteQr: url }), 'deck.html').qr, null);
 });
 
 test('state carries the position the popup renders from', () => {

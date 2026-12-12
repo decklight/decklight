@@ -428,6 +428,9 @@ export function parseHash(hash) {
 
 export function init(userConfig = {}) {
   const params = new URLSearchParams(location.search);
+  // what this deck's modules hand each other, off the public instance (runtime.js)
+  /** @type {import('./runtime.js').Runtime} */
+  const runtime = {};
   const config = { ...DEFAULTS, ...userConfig };
   if (params.has('embedded')) config.controls = false;
   const printMode = params.has('print');
@@ -726,11 +729,11 @@ export function init(userConfig = {}) {
   // rehearse is S (or ⌥⏎) in the speaker window itself.
   function speakerView() {
     if (!instance.state.totalSlides) return;
-    const w = instance.__speakerWin;
+    const w = runtime.speakerWin;
     if (w && !w.closed) {
-      try { w.focus(); } catch { /* out of reach: the open below replaces it */ return void (instance.__speakerWin = openSpeakerView(instance)); }
+      try { w.focus(); } catch { /* out of reach: the open below replaces it */ return void (runtime.speakerWin = openSpeakerView(instance, runtime)); }
       toast('speaker view brought to the front — S there switches speak ⇄ rehearse', 2600);
-    } else instance.__speakerWin = openSpeakerView(instance);
+    } else runtime.speakerWin = openSpeakerView(instance, runtime);
   }
   const sources = createSources({
     root, overlays, toast,
@@ -1092,9 +1095,9 @@ export function init(userConfig = {}) {
   // The speaker popup, opened if it is not already — for the palette rows
   // that drive something inside it.
   function speakerWindow() {
-    const w = instance.__speakerWin;
+    const w = runtime.speakerWin;
     if (w && !w.closed) return w;
-    return (instance.__speakerWin = openSpeakerView(instance));
+    return (runtime.speakerWin = openSpeakerView(instance, runtime));
   }
 
   // The rows themselves are data in palette-rows.js. This is what they run:
@@ -1839,7 +1842,7 @@ export function init(userConfig = {}) {
       // Re-aim at whatever is on stage now, including a replacement slide.
       const current = this._sections[this.state.slide - 1];
       watchOverflow(printMode ? this._sections : current ? [current] : []);
-      this._afterSync?.();
+      runtime.afterSync?.();
       if (printMode || root.__decklight !== this) return;
       if (!current) {
         this._requestedStep = null;
@@ -2102,8 +2105,8 @@ export function init(userConfig = {}) {
     },
 
     _notify() {
-      if (this.__notifySpeaker) this.__notifySpeaker();
-      this._reportToParent?.();
+      runtime.notifySpeaker?.();
+      runtime.reportToParent?.();
     },
   };
 
@@ -2293,7 +2296,7 @@ export function init(userConfig = {}) {
   // which a window's opener can read whatever origin the popup ended up on.
   let speakerPoll = 0;
   instance.__onSpeakerWin = function syncSpeakerOpen() {
-    const w = instance.__speakerWin;
+    const w = runtime.speakerWin;
     const open = !!w && !w.closed;
     root.classList.toggle('speaker-open', open);
     if (open && !speakerPoll) speakerPoll = setInterval(syncSpeakerOpen, 1000);
@@ -3044,7 +3047,7 @@ export function init(userConfig = {}) {
   // The speaker view's bridge, on every load and not only once the view is
   // opened: a speaker window open across a reload finds the new page's and
   // reconnects (speaker.js). Not in a preview frame, which has no view of its own.
-  if (!printMode && !params.has('embedded')) installSpeakerBridge(instance);
+  if (!printMode && !params.has('embedded')) installSpeakerBridge(instance, runtime);
 
   // A click or a tap on the slide is "next" (PRESENTING_NAVIGATION), as the
   // spec and the welcome card have always said and the deck did not do. Not
@@ -3230,10 +3233,10 @@ export function init(userConfig = {}) {
   instance.refreshSlide = refreshSlide;
   // A slide op made in place (editmode-slideops.js): not in a deck of chapters, whose
   // outline is built once; and an overview that is open is drawn again.
-  instance._slideOpsInPlace = () => !hasMarkersDOM && !playlist;
+  runtime.slideOpsInPlace = () => !hasMarkersDOM && !playlist;
   // a slide's group changed in place (the Slide tab's Step): its run is numbered and drawn again
   instance._redrawSteps = () => { instance._steps = setupSteps(instance._sections); };
-  instance._afterSlideOp = () => {
+  runtime.afterSlideOp = () => {
     try { sessionStorage.removeItem(OVERVIEW_OPEN_KEY); } catch { /* nothing kept */ }
     if (overviewEl) { toggleOverview(); toggleOverview(); }
   };
@@ -3306,7 +3309,7 @@ export function init(userConfig = {}) {
     const name = transitionName(to?.getAttribute('data-transition'), instance.config.transition);
     bleedNow(name === 'none' ? 0 : cssDurationMs(getComputedStyle(root).getPropertyValue('--transition-duration'), 350));
   });
-  instance._afterSync = () => bleedNow(0);   // a re-sync may have changed the art (a live edit)
+  runtime.afterSync = () => bleedNow(0);   // a re-sync may have changed the art (a live edit)
 
   if (!printMode) {
     const syncBgVideos = () => {
@@ -3413,7 +3416,7 @@ export function init(userConfig = {}) {
   const rangePicker = createRangePicker({ root, overlays });
   const choiceCard = createChoiceCard({ root, overlays });
   const narration = createNarration({
-    root, stage, config, params, printMode, toast, logOnly, debugLog, overlays, instance,
+    root, stage, config, params, printMode, toast, logOnly, debugLog, overlays, instance, runtime,
     // where the hash sends this load: past the first build of the first slide
     // is a talk in progress, not a first view — the same rule onboarding keeps
     openedMidTalk: (() => {
@@ -3506,7 +3509,7 @@ export function init(userConfig = {}) {
   instance.toggleProgress = toggleProgress; // the palette's Progress bar row, and API callers
 
   let authoring, editbar, styleClip, addContent, clipboard, deckSettings, findReplace, openInEditor;
-  const access = createEditorConnection({ root, config, params, printMode, captureMode, instance, overlays, toast, actionToast, debugLog, debugReload });
+  const access = createEditorConnection({ root, config, params, printMode, captureMode, instance, runtime, overlays, toast, actionToast, debugLog, debugReload });
   let editmode = access.readOnly;
   const reader = createReaderPanels({ root, instance, overlays, narration, notesDraftOf });
   inspector = reader.inspector;
@@ -3529,7 +3532,7 @@ export function init(userConfig = {}) {
       editmode, authoring, editbar, styleClip, addContent, clipboard, deckSettings, findReplace, openInEditor,
       marketplaces, designSystems, conceptsEditor, slideTemplates, conceptTools, layoutPicker, inspector,
     } = editor.installEditor({
-      root, config, params, instance, overlays, stage, printMode, captureMode,
+      root, config, params, instance, runtime, overlays, stage, printMode, captureMode,
       toast, actionToast, problemToast, progressToast, debugLog, debugReload, copyText,
       choiceCard, fonts, languages, narration, review, sources, themes, deckCheck,
       notesDraftOf, notesSegs, toggleCaptions, toggleEditor, deckHistory, cycleLayout,
@@ -3846,7 +3849,7 @@ export function init(userConfig = {}) {
   // the panel around it steps the builds (the history's ◀ ▶), and only the
   // deck knows how many a slide has — a late build provider can still grow it.
   if (params.has('embedded') && window.parent !== window) {
-    instance._reportToParent = () => {
+    runtime.reportToParent = () => {
       const { slide, step, totalSlides: total } = instance.state;
       const steps = instance._records[slide - 1]?.groups.length ?? 0;
       window.parent.postMessage({ __decklightPreviewState: { slide, step, steps, total } }, '*');

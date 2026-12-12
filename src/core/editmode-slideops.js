@@ -13,7 +13,7 @@ import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
  * @param {import('./editmode-context.js').EditContext} ctx
  */
 export function createSlideOps(ctx) {
-  const { cannot, commit, debugLog, errText, instance, openElementMenu, overlays, root, toast, undoToast } = ctx;
+  const { cannot, commit, debugLog, errText, instance, openElementMenu, overlays, root, runtime, toast, undoToast } = ctx;
   /**
    * The five things you do to a slide as a whole — new, duplicate, delete, up,
    * down (SPEC PRESENTING, write mode). Until now every one of them meant
@@ -35,7 +35,7 @@ export function createSlideOps(ctx) {
   // the kinds New slide ▸ offers (tools/starters.mjs owns their markup)
   const NEW_SLIDE_KINDS = [['bullets', 'Title and bullets'], ['text', 'Title and text'], ['columns', 'Two columns'], ['section', 'Section title'], ['big-number', 'Big number'], ['blank', 'Blank']];
   function canDoInPlace(op, slide) {
-    if (!instance.sync || instance._slideOpsInPlace?.() === false) return false;
+    if (!instance.sync || runtime.slideOpsInPlace?.() === false) return false;
     if (op === 'duplicate' && instance._sections[slide - 1]?.querySelector(LIVE)) return false;
     return true;
   }
@@ -74,7 +74,7 @@ export function createSlideOps(ctx) {
     instance.sync();
     if (instance.state.totalSlides !== j.total) throw new Error(`the page has ${instance.state.totalSlides} slides, the file ${j.total}`);
     instance.goto(j.slide, 0, { force: true });
-    instance._afterSlideOp?.();
+    runtime.afterSlideOp?.();
   }
   async function slideOp(op, { slide = instance.state.slide, to = null, kind = null, typeTitle = true, section = null } = {}) {
     if (!ctx.editAvailable) { toast(cannot('editing slides'), 3200); return; }
