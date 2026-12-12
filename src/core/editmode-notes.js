@@ -23,7 +23,7 @@ import { SAVE_CHORD_HINT } from './undo-chord.js';
  * @param {import('./editmode-context.js').EditContext} ctx
  */
 export function createNotesEditor(ctx) {
-  const { debugLog, instance, mountTypingCard, notesDraft, root, toast, typingCard, writeFetch } = ctx;
+  const { debugLog, instance, mountTypingCard, notesDraft, root, runtime, toast, typingCard, writeFetch } = ctx;
   /** After a save's reload: the notes card back open where the author was, caret and scroll included (#646). */
   function reopenNotes() {
     let rec = null;
@@ -106,7 +106,7 @@ export function createNotesEditor(ctx) {
   // buttons still move it anywhere, remembered per deck.
   const notesDock = createDock({
     root,
-    reflow: () => instance._reflow?.(),
+    reflow: () => runtime.reflow?.(),
     getEl: () => editEl,
     closeLabel: 'close (esc)',
     defaultMode: 'bottom',

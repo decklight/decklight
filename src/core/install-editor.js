@@ -295,13 +295,13 @@ export function installEditor({
   instance.on('slide', () => layoutPicker.cancel());
   root.addEventListener('decklight:layout', () => layoutPicker.cancel());
   const { addContent, clipboard, deckSettings, findReplace, openInEditor, pictures } = installEditorTools({
-    root, instance, editmode, authoring, editbar, overlays,
+    root, instance, runtime, editmode, authoring, editbar, overlays,
     toast, actionToast, debugLog, choiceCard, styleClip, setHidden,
     inspector: () => inspector,
     overviewSlide,
   });
   inspector = createInspector({
-    root, overlays, toast, copyText,
+    root, overlays, toast, copyText, runtime,
     pictures: () => pictures,
     // the Colors tab's Concept row: the deck's concepts, and an attach in place
     concepts: () => (conceptTools ? {
@@ -324,22 +324,22 @@ export function installEditor({
   });
   // the inspector's tabs are a list a feature adds its own to (addTab); the
   // render harnesses reach it here, as they reach pictures and shapes
-  instance._inspector = inspector;
+  runtime.inspector = inspector;
   // the Slide tab, beside Info with nothing selected (PRESENTING_EDITING):
   // the slide's chapter, transition, hidden, planned time and background, set in place
-  inspector.addTab(createSlideSettings({ instance: () => instance, editmode: () => editmode, toast, setHidden, pictures: () => pictures }).tab, { after: 'info' });
+  inspector.addTab(createSlideSettings({ instance: () => instance, runtime, editmode: () => editmode, toast, setHidden, pictures: () => pictures }).tab, { after: 'info' });
   // the Builds tab (builds-panel.js): the slide's clicks in play order, with or without a selection
   // a node's build settings changed in place (build-edit.js): the Builds tab's, Build ▸'s, Animate ▸'s
   const buildEdit = createBuildEdit({ instance, editmode, toast });
   editmode.setBuildEdit(buildEdit);
-  instance._buildEdit = buildEdit;   // a build changed in place, for the render harnesses
+  runtime.buildEdit = buildEdit;   // a build changed in place, for the render harnesses
   inspector.addTab(createBuildsPanel({
     instance: () => instance, select: (node) => editbar.selectNode(node, { exact: true }),
     edit: buildEdit, writable: () => !!editmode.available?.(), toast,
     waiting: { shown: () => editbar?.showWaiting(), set: (v) => editbar.setShowWaiting(v), onChange: (fn) => editbar.onWaitingChange(fn) },
   }).tab, { after: 'data' });
   // a selected block's settings as fields: a code block's language, line numbers, fit and steps
-  inspector.addTab(createOptionsTab({ instance: () => instance, editmode: () => editmode, toast }).tab, { after: 'data' });
+  inspector.addTab(createOptionsTab({ instance: () => instance, runtime, editmode: () => editmode, toast }).tab, { after: 'data' });
   // the content editor's way back to the inspector (its HTML tab's other end)
   editmode.setInspectorOpener?.(() => inspector?.open());
   // a review just finished: show what it found; what the panel lists changed under it: read again
@@ -348,13 +348,13 @@ export function installEditor({
   // the clipped badge on write mode's slide number: Check deck…, on that slide's row
   editmode.setCheckOpener?.((select) => deckCheck.open(select));
   // the review a quick fix opens (#907): its candidate, stops and decisions, for a headless probe
-  instance._fixReview = editmode.fixReview;
+  runtime.fixReview = editmode.fixReview;
 
   // the element menu's Inspect, Colors… and Type… (PRESENTING): select what
   // the menu was opened on, then show it in the inspector on that tab
-  instance._selection = () => editbar.selected();   // what is selected, for the render harnesses
-  instance._selectionAll = () => editbar.selectedAll();   // everything selected, the primary first
-  instance._selectNode = (node, opts) => editbar.selectNode(node, opts);   // and a node inside a block selected, as the breadcrumb does
+  runtime.selection = () => editbar.selected();   // what is selected, for the render harnesses
+  runtime.selectionAll = () => editbar.selectedAll();   // everything selected, the primary first
+  runtime.selectNode = (node, opts) => editbar.selectNode(node, opts);   // and a node inside a block selected, as the breadcrumb does
   editmode.setInspect((t, tab, side = null) => {
     if (t?.node) editbar.selectNode(t.node, { exact: true });
     inspector.open({ tab, side });

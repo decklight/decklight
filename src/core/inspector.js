@@ -62,7 +62,7 @@ const LAST = /^--(ansi|hl|tm|term)-/;
 
 export function createInspector({
   root, overlays, toast, copyText,
-  instance, stage, editmode, editbar, review, narration, sources,
+  instance, runtime, stage, editmode, editbar, review, narration, sources,
   concepts = () => null,
   brand = () => null,
   pictures = () => null,
@@ -71,7 +71,7 @@ export function createInspector({
 }) {
   const dock = createDock({
     root,
-    reflow: () => instance()._reflow?.(),
+    reflow: () => runtime.reflow?.(),
     getEl: () => el,
     closeLabel: 'close (I)',
     defaultMode: 'right',

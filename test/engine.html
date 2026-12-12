@@ -2199,6 +2199,9 @@
                       // the deck's own slide number on, for write mode's to stand in for (lockmode)
                       : HARNESS_MODE === 'lockmode' ? { slideNumber: 'n/N' }
                       : {});
+    // the runtime's internals the checks below drive: the shapes editor, the
+    // selection, Add (src/core/runtime.js). Loaded with ?decklight-test, so present.
+    const RT = Decklight.__runtime(deck.root);
 
     const ovSelected = () => [...document.querySelectorAll('.decklight-overview-grid .ov-cell')].findIndex((c) => c.classList.contains('ov-selected'));
     const press = (k, opts = {}) => document.body.dispatchEvent(
@@ -2973,7 +2976,7 @@
         const controlsHidden = () => !!document.querySelector('.decklight-controls') && getComputedStyle(document.querySelector('.decklight-controls')).display === 'none';
         r.speakerViewHidesTheArrows = rootEl.classList.contains('speaker-open') && (controlsHidden() || !document.querySelector('.decklight-controls'));
         fakeSpeaker.closed = true;
-        deck.__onSpeakerWin();
+        RT.onSpeakerWin();
         r.speakerClosedShowsThem = !rootEl.classList.contains('speaker-open') && !controlsHidden();
         rootEl.classList.remove('fs-chrome-hidden');
         r.paletteHasFsChrome = (() => { press('/'); for (const ch of 'arrows') press(ch);
@@ -3750,7 +3753,7 @@
         // four changes, one write: slide numbers, chapter label, a logo chosen, the title
         await choose(dd('slideNumber').querySelector('select'), '4 / 12');
         dd('chapterLabel').querySelector('input').click();
-        deck._deckSettings.setChooser(async () => new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'logo.svg', { type: 'image/svg+xml' }));
+        RT.deckSettings.setChooser(async () => new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'logo.svg', { type: 'image/svg+xml' }));
         dd('logo').querySelector('.ins-btn').click();
         await settle(); await settle();
         r.logoUploaded = CALLS.post.some((c) => c.u.includes('/deck/edit/asset') && c.body.file === 'logo.svg')
@@ -3938,7 +3941,7 @@
         const stepRow = () => q('.ins-settings dd[data-key="step"]');
         r.noStepOutsideARun = !!stepRow() && stepRow().hidden === true;
         sec(2).setAttribute('data-steps', 'Plan, Build');
-        deck._redrawSteps();
+        RT.redrawSteps();
         await settle(); await settle();
         r.stepListsTheGroups = stepRow()?.hidden === false
           && [...field('step').options].map((o) => o.textContent).join('|') === 'the first: Plan|Plan|Build' && field('step').value === '';
@@ -3950,7 +3953,7 @@
         r.stepBackToTheFirst = posts('/deck/edit/slide/attr').pop()?.set?.['data-step'] === null && !sec(2).hasAttribute('data-step')
           && sec(2).querySelector('.decklight-steps .steps-current')?.textContent === 'Plan';
         sec(2).removeAttribute('data-steps');
-        deck._redrawSteps();
+        RT.redrawSteps();
         await settle();
 
         // a transition: on the slide at once, one quiet write, and "the deck's" takes it off
@@ -4025,7 +4028,7 @@
         // kept while its key holds and destroyed when the slide, the tab or
         // the selection moves on
         const P = '.decklight-inspector';
-        const ins = deck._inspector;
+        const ins = RT.inspector;
         const tabIds = () => [...document.querySelectorAll(`${P} .ins-tab`)].map((b) => b.dataset.tab).join(',');
         const chosen = () => document.querySelector(`${P} .ins-tab[aria-selected="true"]`)?.dataset.tab ?? null;
         const probe = () => document.querySelector(`${P} .probe-pane`);
@@ -4639,8 +4642,8 @@
         if (mode === 'shapedrag') {
           // a plain click selects, and writes nothing; the box wears its handles
           await clickOn(box);
-          r.clickSelects = deck._selection()?.node === box && geometry().length === 0;
-          r.boxHasHandles = deck._shapes.handles().length === 8;
+          r.clickSelects = RT.selection()?.node === box && geometry().length === 0;
+          r.boxHasHandles = RT.shapes.handles().length === 8;
           r.nestedOnItsPanel = /--d-fill-2-in/.test(box.style.fill);
           // a press that wanders two pixels is still a click
           const c0 = centre(box);
@@ -4653,13 +4656,13 @@
           window.dispatchEvent(new Event('blur'));
           ptr('pointermove', document.body, c0.x + 60, c0.y, { pointerType: 'mouse', buttons: 0 });
           await settle();
-          r.blurRestoresTheMove = movedBeforeBlur && !group.hasAttribute('transform') && geometry().length === 0 && !deck._shapes.busy();
+          r.blurRestoresTheMove = movedBeforeBlur && !group.hasAttribute('transform') && geometry().length === 0 && !RT.shapes.busy();
           ptr('pointerdown', box, c0.x, c0.y);
           ptr('pointermove', document.body, c0.x + 30, c0.y, { pointerType: 'mouse', buttons: 1 });
           const movedBeforeButtonLoss = group.hasAttribute('transform');
           ptr('pointermove', document.body, c0.x + 60, c0.y, { pointerType: 'mouse', buttons: 0 });
           await settle();
-          r.lostButtonCancelsTheMove = movedBeforeButtonLoss && !group.hasAttribute('transform') && geometry().length === 0 && !deck._shapes.busy();
+          r.lostButtonCancelsTheMove = movedBeforeButtonLoss && !group.hasAttribute('transform') && geometry().length === 0 && !RT.shapes.busy();
           // the drag: a box and its label are one group, moved by a translate in the svg's units, off its panel
           const dx = 330 * k; const dy = 20 * k;
           await dragFrom(box, centre(box), dx, dy);
@@ -4668,7 +4671,7 @@
             && w.edits.length === 1 && w.edits[0].tag === 'g' && JSON.stringify(w.edits[0].path) === '[2]';
           r.rightNumbersScaled = w?.edits[0].attr === 'transform' && w.edits[0].value === 'translate(330 20)' && group.getAttribute('transform') === 'translate(330 20)';
           r.nestingFollows = /--d-fill-3\)/.test(box.style.fill) && !/-in/.test(box.style.fill);
-          r.stillSelected = deck._selection()?.node === box;
+          r.stillSelected = RT.selection()?.node === box;
           // ⇧ keeps it on one axis: a box with its label loose beside it takes the label along
           await clickOn(loose);
           await dragFrom(loose, centre(loose), 40 * k, 25 * k, { shiftKey: true });
@@ -4677,7 +4680,7 @@
             && loose.getAttribute('y') === '40' && looseLabel.getAttribute('x') === '680';
           // resize: the corner handle; the centred label stays centred
           await clickOn(box);
-          const se = deck._shapes.handles().find((h) => h.hx === 1 && h.hy === 1)?.el;
+          const se = RT.shapes.handles().find((h) => h.hx === 1 && h.hy === 1)?.el;
           await dragFrom(se, centre(se), 40 * k, 20 * k);
           const w3 = geometry()[2];
           r.resizeOneWrite = geometry().length === 3 && edit(w3, [2, 0], 'width')?.value === 220 && edit(w3, [2, 0], 'height')?.value === 90
@@ -4685,8 +4688,8 @@
           r.labelStaysCentred = edit(w3, [2, 1], 'x')?.value === 170 && edit(w3, [2, 1], 'y')?.value === 155;
           // a line wears a handle at each end; dragging one moves that end
           await clickOn(line);
-          r.lineHasTwoEnds = deck._shapes.handles().length === 2;
-          const end = deck._shapes.handles().find((h) => h.end === 2)?.el;
+          r.lineHasTwoEnds = RT.shapes.handles().length === 2;
+          const end = RT.shapes.handles().find((h) => h.end === 2)?.el;
           await dragFrom(end, centre(end), 20 * k, 10 * k);
           const w4 = geometry()[3];
           r.lineEndMoves = edit(w4, [3], 'x2')?.value === 340 && edit(w4, [3], 'y2')?.value === 155 && !edit(w4, [3], 'x1') && line.getAttribute('x2') === '340';
@@ -4704,17 +4707,17 @@
           press('Escape');
           ptr('pointerup', document.body, c1.x + 30, c1.y + 30);
           await settle();
-          r.escapeGivesUp = geometry().length === 5 && loose.getAttribute('x') === x0 && !deck._shapes.busy();
+          r.escapeGivesUp = geometry().length === 5 && loose.getAttribute('x') === x0 && !RT.shapes.busy();
           // nothing leaves the canvas (the svg draws nothing past its viewBox): a line's end dragged above it stops at
           // its top edge, a box dragged past its right edge stops against it, a corner pulled past the bottom stops there
           await clickOn(line);
-          const endOut = deck._shapes.handles().find((h) => h.end === 2)?.el;
+          const endOut = RT.shapes.handles().find((h) => h.end === 2)?.el;
           await dragFrom(endOut, centre(endOut), 0, -400 * k);
           r.lineEndHeldOnCanvas = line.getAttribute('y2') === '0' && line.getAttribute('x2') === '340' && edit(geometry()[5], [3], 'y2')?.value === 0;
           await clickOn(loose);
           await dragFrom(loose, centre(loose), 600 * k, 0);
           r.moveHeldOnCanvas = loose.getAttribute('x') === '640' && looseLabel.getAttribute('x') === '720' && edit(geometry()[6], [4], 'x')?.value === 640;
-          const seOut = deck._shapes.handles().find((h) => h.hx === 1 && h.hy === 1)?.el;
+          const seOut = RT.shapes.handles().find((h) => h.hx === 1 && h.hy === 1)?.el;
           await dragFrom(seOut, centre(seOut), 0, 900 * k);
           r.resizeHeldOnCanvas = loose.getAttribute('height') === '260' && edit(geometry()[7], [4], 'height')?.value === 260;
           r.PASS = r.scaledStage && r.clickSelects && r.boxHasHandles && r.nestedOnItsPanel && r.jitterIsNoDrag && r.dragIsOneWrite && r.rightNumbersScaled
@@ -4747,7 +4750,7 @@
             && a.at?.x === at.x && a.at?.y === at.y && a.quiet === true;
           const added = authored().at(-1);
           r.landsOnTheSlide = authored().length === n0 + 1 && added.tagName.toLowerCase() === 'g' && added.querySelector('rect')?.getAttribute('x') === String(at.x - 80);
-          r.newBoxSelected = deck._selection()?.node === added.querySelector('rect');
+          r.newBoxSelected = RT.selection()?.node === added.querySelector('rect');
           const typing = document.querySelector('.dl-label-edit');
           r.straightIntoItsWords = !!typing && document.activeElement === typing && typing.value === 'Box';
           if (typing) {
@@ -4767,7 +4770,7 @@
           const copy = authored()[3];
           r.duplicateAsksForTheGroup = d?.op === 'duplicate' && JSON.stringify(d.path) === '[2]' && d.tag === 'g';
           r.copyAfterIt = copy?.tagName.toLowerCase() === 'g' && copy !== group && copy.getAttribute('transform') === 'translate(16 16)' && copy.previousElementSibling === group;
-          r.copySelected = deck._selection()?.node === copy?.querySelector('rect');
+          r.copySelected = RT.selection()?.node === copy?.querySelector('rect');
           // a line ends in the diagram's own arrowhead, by the id the page gave it
           await menuAt(svg, px, sb.top + sb.height * 0.1);
           row('Shape ▸')?.click();
@@ -4787,7 +4790,7 @@
           await settle(); await settle();
           const dm = authored().at(-1);
           r.diamondAsked = shapes().at(-1)?.kind === 'diamond';
-          r.diamondSelected = !!dm?.querySelector('polygon[data-shape="diamond"]') && deck._selection()?.node === dm.querySelector('polygon');
+          r.diamondSelected = !!dm?.querySelector('polygon[data-shape="diamond"]') && RT.selection()?.node === dm.querySelector('polygon');
           r.diamondIntoItsWords = document.querySelector('.dl-label-edit')?.value === 'Decision';
           r.PASS = r.scaledStage && r.menuOffersAdd && r.allKinds && r.addsWhereTheMenuOpened && r.landsOnTheSlide && r.newBoxSelected
             && r.straightIntoItsWords && r.itsWordsSaved && r.duplicateAsksForTheGroup && r.copyAfterIt && r.copySelected && r.lineUsesTheLiveMarker
@@ -4832,7 +4835,7 @@
         const authored = () => [...svg.children].filter((c) => !c.matches('.draw-head, .draw-mask'));
         const num = (el, a) => parseFloat(el.getAttribute(a));
         const at = (x) => JSON.stringify(x);
-        const dot = (side) => deck._shapes.dots().find((d) => d.side === side)?.el;
+        const dot = (side) => RT.shapes.dots().find((d) => d.side === side)?.el;
         r.scaledStage = k > 0.05 && Math.abs(k - 1) > 0.1;
 
         if (mode === 'connectors') {
@@ -4842,13 +4845,13 @@
           r.routedAtLoad = num(wire, 'y1') === 110 && num(wire, 'x1') > 40 && num(wire, 'x1') < 200 && onEllipse(num(wire, 'x2'), num(wire, 'y2'));
           // a selected box shows its four dots
           await clickAt(q('.cn-db-box'), toScreen(570, 45));
-          r.dotsOnABox = deck._shapes.dots().length === 4 && deck._shapes.handles().length === 8;
+          r.dotsOnABox = RT.shapes.dots().length === 4 && RT.shapes.handles().length === 8;
           // a drag from one: the wire follows the pointer, the node under it is lit, the drop makes a connector
           const lc = centre(dot('left')); const apiC = centre(q('.cn-api-box'));
           ptr('pointerdown', dot('left'), lc.x, lc.y);
           const mid = toScreen(380, 75);
           ptr('pointermove', document.body, mid.x, mid.y);
-          r.wireFollows = !!document.querySelector('.dl-wire-ghost line') && !document.querySelector('.dl-wire-target') && deck._shapes.busy();
+          r.wireFollows = !!document.querySelector('.dl-wire-ghost line') && !document.querySelector('.dl-wire-target') && RT.shapes.busy();
           ptr('pointermove', document.body, apiC.x, apiC.y);
           r.nodeLit = !!document.querySelector('.dl-wire-target') && q('.cn-api').classList.contains('dl-wire-lit');
           release(apiC);
@@ -4861,14 +4864,14 @@
           r.connectorOnSlide = !!made?.classList.contains('cn-new') && made.getAttribute('data-from') === 'database'
             && q('.cn-db-group').getAttribute('data-node') === 'database' && /url\(#svg\d+-cn-arr\)/.test(made.getAttribute('marker-end'))
             && !document.querySelector('.dl-wire-ghost') && !q('.dl-wire-lit');
-          r.newOneSelected = deck._selection()?.node === made && deck._shapes.handles().length === 2;
+          r.newOneSelected = RT.selection()?.node === made && RT.shapes.handles().length === 2;
           // dropped on the canvas: nothing is made
           await clickAt(q('.cn-db-box'), toScreen(570, 45));
           const n0 = posts('connector').length;
           const tc = centre(dot('top')); const empty = toScreen(400, 150);
           ptr('pointerdown', dot('top'), tc.x, tc.y); ptr('pointermove', document.body, empty.x, empty.y); release(empty);
           await settle();
-          r.canvasMakesNothing = posts('connector').length === n0 && !document.querySelector('.dl-wire-ghost') && !deck._shapes.busy();
+          r.canvasMakesNothing = posts('connector').length === n0 && !document.querySelector('.dl-wire-ghost') && !RT.shapes.busy();
           // Esc gives a wire up
           ptr('pointerdown', dot('top'), tc.x, tc.y); ptr('pointermove', document.body, apiC.x, apiC.y);
           press('Escape');
@@ -4886,7 +4889,7 @@
           r.wiresFollowLive = num(wire, 'x1') === 200 && Math.abs(num(wire, 'y1') - 190.7) < 0.1 && num(made, 'y2') > 140;
           // a resize of the cache: its connector in the same write
           await clickAt(q('.cn-cache'), toScreen(400, 255));
-          const east = deck._shapes.handles().find((h) => h.hx === 1 && h.hy === 0)?.el;
+          const east = RT.shapes.handles().find((h) => h.hx === 1 && h.hy === 0)?.el;
           const ec = centre(east);
           await drag(east, ec, { x: ec.x + 40 * k, y: ec.y }, { ctrlKey: true });
           const rs = posts('geometry').at(-1);
@@ -4894,21 +4897,21 @@
             && rs.edits.some((x) => at(x.path) === '[4]' && x.attr === 'x2' && x.value === num(wire, 'x2')) && onEllipse(num(wire, 'x2'), num(wire, 'y2'), 420, 100);
           // a connector's ends: dragged onto another node, it is reconnected
           await clickAt(wire);
-          r.wireWearsItsEnds = deck._selection()?.node === wire && deck._shapes.handles().length === 2 && deck._shapes.dots().length === 0;
-          const e2 = deck._shapes.handles().find((h) => h.end === 2).el;
+          r.wireWearsItsEnds = RT.selection()?.node === wire && RT.shapes.handles().length === 2 && RT.shapes.dots().length === 0;
+          const e2 = RT.shapes.handles().find((h) => h.end === 2).el;
           await drag(e2, centre(e2), toScreen(600, 50));
           const rc = posts('connector').at(-1);
           r.reconnectAsked = rc?.op === 'reconnect' && rc.end === 'to' && at(rc.node.path) === '[2]' && rc.node.tag === 'g' && at(rc.wire) === at({ path: [4], tag: 'line' })
             && rc.geometry.x2 === '560';
-          r.reconnected = q('.cn-wire') === wire && wire.getAttribute('data-to') === 'database' && num(wire, 'x2') === 560 && deck._selection()?.node === wire;
+          r.reconnected = q('.cn-wire') === wire && wire.getAttribute('data-to') === 'database' && num(wire, 'x2') === 560 && RT.selection()?.node === wire;
           // dropped on the canvas, an attached end lets go where it is
-          const e1 = deck._shapes.handles().find((h) => h.end === 1).el;
+          const e1 = RT.shapes.handles().find((h) => h.end === 1).el;
           await drag(e1, centre(e1), toScreen(300, 120));
           const dt = posts('connector').at(-1);
           r.detachAsked = dt?.op === 'detach' && dt.end === 'from' && Math.abs(parseFloat(dt.geometry.x1) - 300) < 1 && Math.abs(parseFloat(dt.geometry.y1) - 120) < 1;
           r.detached = !wire.hasAttribute('data-from') && Math.abs(num(wire, 'x1') - 300) < 1 && wire.getAttribute('data-to') === 'database';
           // that free end dragged past the top of the diagram is held at the canvas's edge: an svg draws nothing past its viewBox
-          const e1out = deck._shapes.handles().find((h) => h.end === 1)?.el;
+          const e1out = RT.shapes.handles().find((h) => h.end === 1)?.el;
           if (e1out) await drag(e1out, centre(e1out), toScreen(300, -150), { ctrlKey: true });
           const held = posts('geometry').at(-1);
           r.freeEndHeldOnCanvas = num(wire, 'y1') === 0 && Math.abs(num(wire, 'x1') - 300) < 1
@@ -4917,11 +4920,11 @@
           const hand = q('.cn-hand');
           await clickAt(hand);
           const c0 = posts('connector').length; const g1 = posts('geometry').length;
-          const h1 = deck._shapes.handles().find((h) => h.end === 1)?.el;
+          const h1 = RT.shapes.handles().find((h) => h.end === 1)?.el;
           await drag(h1, centre(h1), toScreen(690, 225));
           r.panelInsideDoesNotCatch = posts('connector').length === c0 && posts('geometry').length === g1 + 1 && !hand.hasAttribute('data-from');
           // its other end dropped on a node attaches it
-          const h2 = deck._shapes.handles().find((h) => h.end === 2)?.el;
+          const h2 = RT.shapes.handles().find((h) => h.end === 2)?.el;
           await drag(h2, centre(h2), toScreen(420, 250));
           const hc = posts('connector').at(-1);
           r.handLineAttaches = hc?.op === 'reconnect' && hc.end === 'to' && at(hc.node.path) === '[3]' && hc.node.tag === 'ellipse'
@@ -5032,7 +5035,7 @@
           const slideNo = deck._sections.indexOf(sec) + 1;
           r.tokenStep = !!step && step.getAttribute('data-along-wire') === 'api-cache' && step.getAttribute('data-build-style') === 'travel'
             && deck.state.slide === slideNo && deck.state.step === deck._records[slideNo - 1].groups.length;
-          const token = deck._travel.tokenOf(step);
+          const token = RT.travel.tokenOf(step);
           r.tokenDrawn = !!token && token.previousElementSibling !== null && [...bent.parentNode.children].indexOf(token) > [...bent.parentNode.children].indexOf(bent)
             && [...bent.parentNode.children].indexOf(token) < [...bent.parentNode.children].indexOf(label);
           r.PASS = Object.values(r).every((v) => v === true);
@@ -5057,7 +5060,7 @@
           r.elbowAsked = rt?.op === 'route' && rt.route === 'elbow' && at(rt.wire) === at({ path: [4], tag: 'line' }) && rt.geometry?.d === 'M 200 75 L 400 75 L 400 190';
           const bent = q('.cn-wire');
           r.lineBecomesPath = bent?.tagName === 'path' && bent !== wire && bent.getAttribute('data-route') === 'elbow' && bent.getAttribute('d') === rt.geometry.d
-            && bent.getAttribute('fill') === 'none' && deck._selection()?.node === bent && !wire.isConnected;
+            && bent.getAttribute('fill') === 'none' && RT.selection()?.node === bent && !wire.isConnected;
           // the path that replaced the line is the selection: it glows (no box), its ⋯ beside the middle of its stroke
           const handleBy = (w) => {
             const h = document.querySelector('.dl-handle')?.getBoundingClientRect(); const m = w.getScreenCTM(); const p = w.getPointAtLength(w.getTotalLength() / 2);
@@ -5094,19 +5097,19 @@
           ptr('pointerdown', b, from.x, from.y);
           const near = toScreen(52, 160);   // its left edge 2 units off a's
           for (const f of [0.2, 0.6, 1]) ptr('pointermove', document.body, from.x + (near.x - from.x) * f, from.y + (near.y - from.y) * f);
-          r.guidesShown = deck._shapes.guides().length === 3 && deck._shapes.guides().every((g) => g.classList.contains('dl-guide-x'));
+          r.guidesShown = RT.shapes.guides().length === 3 && RT.shapes.guides().every((g) => g.classList.contains('dl-guide-x'));
           r.snapsLive = b.getAttribute('x') === '40';
           ptr('pointerup', document.body, near.x, near.y);
           b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: near.x, clientY: near.y }));
           await settle(); await settle();
           const w = posts('geometry')[0];
-          r.snappedWritten = w?.edits.find((x) => x.attr === 'x')?.value === 40 && deck._shapes.guides().length === 0;
+          r.snappedWritten = w?.edits.find((x) => x.attr === 'x')?.value === 40 && RT.shapes.guides().length === 0;
           // ⌘/Ctrl held: no snap, no guides
           const from2 = toScreen(50, 210);
           ptr('pointerdown', b, from2.x, from2.y);
           const off = toScreen(52, 160);
           ptr('pointermove', document.body, off.x, off.y, { ctrlKey: true });
-          r.noGuidesWithCtrl = deck._shapes.guides().length === 0;
+          r.noGuidesWithCtrl = RT.shapes.guides().length === 0;
           ptr('pointermove', document.body, off.x + 1, off.y, { ctrlKey: true });
           ptr('pointerup', document.body, off.x + 1, off.y, { ctrlKey: true });
           await settle(); await settle();
@@ -5153,7 +5156,7 @@
         r.frontOnThePage = drawnOrder(svg) === 'so-b so-c so-a';
         r.keysWorn = ['so-a', 'so-b', 'so-c'].map((c) => svg.querySelector(`.${c}`).getAttribute('data-build-order')).join(',') === '1,2,3';
         r.playsAsBefore = plays() === before;
-        r.stillSelected = deck._selection()?.node === a;
+        r.stillSelected = RT.selection()?.node === a;
 
         // at the front: Move up greyed, Move down is backward
         await menuOn(a);
@@ -5196,7 +5199,7 @@
         const posts = (what) => CALLS.post.filter((c) => c.u.includes(`/deck/edit/element/${what}`)).map((c) => c.body);
         const wait = () => new Promise((f) => setTimeout(f, 400));
         const rect = (g) => g.querySelector('rect');
-        const sel = () => deck._selectionAll?.() ?? [];
+        const sel = () => RT.selectionAll?.() ?? [];
         const A = q('.ss-a'); const B = q('.ss-b'); const C = q('.ss-c');
 
         // ⇧-click: one shape, then two more of the same diagram
@@ -5243,13 +5246,13 @@
           && Math.abs(parseFloat(B.querySelector('text').getAttribute('x')) - (parseFloat(rect(B).getAttribute('x')) + parseFloat(rect(B).getAttribute('width')) / 2)) < 0.6;
 
         // Colors: a fill picked for all of them, one write
-        await deck._shapes.styleMany(sel(), [{ prop: 'fill', value: 'var(--d-fill-5)' }]);
+        await RT.shapes.styleMany(sel(), [{ prop: 'fill', value: 'var(--d-fill-5)' }]);
         await settle();
         const st = posts('style').at(-1);
         r.colorsOnAll = st?.edits.length === 3 && [A, B, C].every((g) => rect(g).style.fill === 'var(--d-fill-5)');
 
         // ⌘C: the three shapes' sources, one clip; ⌘V in their diagram: all three duplicated in one write, the copies selected
-        r.sourcesRead = await until(() => deck._clipboard.ready());
+        r.sourcesRead = await until(() => RT.clipboard.ready());
         const cd = new DataTransfer();
         document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: cd, bubbles: true, cancelable: true }));
         const clipHtml = cd.getData('text/html');
@@ -5316,8 +5319,8 @@
         const chord = (code, o = {}) => key(code.slice(3).toLowerCase(), { code, metaKey: mac, ctrlKey: !mac, ...o });
         const posts = (what) => CALLS.post.filter((c) => c.u.includes(`/deck/edit/element/${what}`)).map((c) => c.body);
         const wait = () => new Promise((f) => setTimeout(f, 400));
-        const sel = () => deck._selectionAll?.() ?? [];
-        const one = () => deck._selection?.()?.node ?? null;
+        const sel = () => RT.selectionAll?.() ?? [];
+        const one = () => RT.selection?.()?.node ?? null;
         const pathOf = (n) => { const p = []; for (let e = n; e !== svg; e = e.parentElement) p.unshift([...e.parentElement.children].filter((c) => !c.matches('.draw-head, .draw-mask')).indexOf(e)); return p; };
         const rows = () => [...document.querySelectorAll('.decklight-ctxmenu .cm-row')];
         const row = (t) => rows().find((x) => (x.firstChild?.textContent ?? '').trim() === t);
@@ -5370,7 +5373,7 @@
           && !geo[0].edits.some((e) => e.path.length > 1) && geo[0].edits.some((e) => e.path.join('.') === '2') && one() === G;
 
         // ⌘C ⌘V: the group's source on the clipboard, pasted as a duplicate of it, the copy selected; ⌫ removes the copy as one node
-        r.sourceRead = await until(() => deck._clipboard.ready());
+        r.sourceRead = await until(() => RT.clipboard.ready());
         const cd = new DataTransfer();
         document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: cd, bubbles: true, cancelable: true }));
         const pd = new DataTransfer();
@@ -5459,18 +5462,18 @@
         r.stepKept = deck.state.step === 4;
 
         // "all at once": the group one step, on B's click, C and D's after it
-        await deck._buildEdit.set(G, { self: true }, 'the whole of it on one click');
+        await RT.buildEdit.set(G, { self: true }, 'the whole of it on one click');
         await settle(); await settle();
         r.allAtOnce = clicks() === JSON.stringify([['gb-a'], [null], ['gb-c']]) && G.getAttribute('data-build-order') === '2' && G.classList.contains('build-step');
-        await deck._buildEdit.set(G, { self: false }, 'one step per item');
+        await RT.buildEdit.set(G, { self: false }, 'one step per item');
         await settle(); await settle();
         r.perItemAgain = clicks() === was;
 
         // Ungroup (⇧⌘G): the four clicks still as they were
         await click(rect('gb-b'));
         // a second click went inside the group: Esc steps back up to it
-        if (deck._selection?.()?.node !== G) { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle(); }
-        r.groupSelected = deck._selection?.()?.node === G;
+        if (RT.selection?.()?.node !== G) { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle(); }
+        r.groupSelected = RT.selection?.()?.node === G;
         await chord({ shiftKey: true });
         const up = posts('group').at(-1);
         r.ungrouped = up?.op === 'ungroup' && up.groups?.length === 4 && !svg.querySelector('g[data-group]');
@@ -5494,7 +5497,7 @@
         const ptr = (type, el, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0 }));
         const writes = () => CALLS.post.filter((c) => c.u.includes('/deck/edit/element/canvas')).map((c) => c.body);
         const vb = () => svg.getAttribute('viewBox').split(/\s+/).map(Number);
-        const handle = (side) => deck._canvas.handles().find((h) => h.side === side)?.el;
+        const handle = (side) => RT.canvas.handles().find((h) => h.side === side)?.el;
         const dragEdge = async (side, dx, dy) => {
           const h = handle(side);
           if (!h) return false;
@@ -5511,8 +5514,8 @@
         ptr('pointerdown', svg, empty.x, empty.y); ptr('pointerup', svg, empty.x, empty.y);
         svg.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: empty.x, clientY: empty.y }));
         await settle();
-        r.canvasSelected = deck._selection()?.node === svg;
-        r.edgesAndCorners = deck._canvas.handles().length === 4 && document.querySelectorAll('.dl-pic-handle').length === 4;
+        r.canvasSelected = RT.selection()?.node === svg;
+        r.edgesAndCorners = RT.canvas.handles().length === 4 && document.querySelectorAll('.dl-pic-handle').length === 4;
 
         // the right edge out by 75 units: more room, the svg wider by as much (600 × 875 / 800), the box the same size on screen
         const k = svg.getScreenCTM().a;
@@ -5572,8 +5575,8 @@
         // the diamond selected: eight handles, as a box has
         const dia = q('.sr-diamond');
         await clickAt(dia, toScreen(300, 100));
-        const hs = deck._shapes.handles();
-        r.handlesOnTheDiamond = deck._selection()?.node === dia && hs.length === 8;
+        const hs = RT.shapes.handles();
+        r.handlesOnTheDiamond = RT.selection()?.node === dia && hs.length === 8;
         // its bottom right handle out by (40, 20): the points written again for 200,40 to 440,260
         const br = hs.find((h) => h.hx === 1 && h.hy === 1)?.el;
         if (br) {
@@ -5584,7 +5587,7 @@
           const changed = dia.getAttribute('points') !== before;
           window.dispatchEvent(new Event('blur'));
           await settle();
-          r.blurRestoresTheResize = changed && dia.getAttribute('points') === before && geometry().length === 0 && !deck._shapes.busy();
+          r.blurRestoresTheResize = changed && dia.getAttribute('points') === before && geometry().length === 0 && !RT.shapes.busy();
           ptr('pointerdown', br, c.x, c.y);
           for (const f of [0.3, 1]) ptr('pointermove', document.body, c.x + 40 * k * f, c.y + 20 * k * f);
           ptr('pointerup', document.body, c.x + 40 * k, c.y + 20 * k);
@@ -5601,7 +5604,7 @@
         await new Promise((f) => setTimeout(f, 400));
         const cyl = q('.sr-store');
         await clickAt(cyl, toScreen(580, 180));
-        const top = deck._shapes.handles().find((h) => h.hx === 0 && h.hy === -1)?.el;
+        const top = RT.shapes.handles().find((h) => h.hx === 0 && h.hy === -1)?.el;
         if (top) {
           const b = top.getBoundingClientRect(); const c = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
           ptr('pointerdown', top, c.x, c.y);
@@ -5617,7 +5620,7 @@
         await new Promise((f) => setTimeout(f, 400));
         const pay = q('.sr-pay-box'); const words = q('.sr-pay-text');
         const dragHandle = async (hx, hy, dx) => {
-          const h = deck._shapes.handles().find((x) => x.hx === hx && x.hy === hy)?.el;
+          const h = RT.shapes.handles().find((x) => x.hx === hx && x.hy === hy)?.el;
           if (!h) return false;
           const b = h.getBoundingClientRect(); const c = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
           ptr('pointerdown', h, c.x, c.y);
@@ -5680,7 +5683,7 @@
         const dashed = svg.querySelector('.ls-wire');
         // a drawn stroke's dashes are its mask's to draw: the node is rebuilt, masked, still a step, selected
         r.rebuiltMasked = dashed !== wire && !wire.isConnected && dashed.classList.contains('draw-stroke') && dashed.hasAttribute('data-draw-masked')
-          && masks() === 1 && /^6(px)?,? 4(px)?$/.test(dashed.style.strokeDasharray) && deck._selection()?.node === dashed;
+          && masks() === 1 && /^6(px)?,? 4(px)?$/.test(dashed.style.strokeDasharray) && RT.selection()?.node === dashed;
         r.stepsKept = steps() === steps0;
         await into(dashed, 'Wire ▸');
         r.dashedTicked = !!row('✓ Dashed') && !!row('Solid');
@@ -5724,13 +5727,13 @@
         await choose('Pill');
         r.pill = posts('geometry')[1]?.edits[0]?.value === 40 && box.getAttribute('ry') === '40';
         // the bottom handle up by 20 units: the pill's corners follow its new height
-        if (deck._selection()?.node !== box) {
+        if (RT.selection()?.node !== box) {
           const c = centre(box);
           for (const type of ['pointerdown', 'pointerup']) box.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: c.x, clientY: c.y, pointerId: 1, isPrimary: true, button: 0 }));
           box.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: c.x, clientY: c.y }));
           await settle();
         }
-        const hb = deck._shapes.handles().find((h) => h.hx === 0 && h.hy === 1)?.el;
+        const hb = RT.shapes.handles().find((h) => h.hx === 0 && h.hy === 1)?.el;
         const k = plain.getScreenCTM().a;
         if (hb) {
           const c = centre(hb);
@@ -6448,7 +6451,7 @@
         const moveKey = (k) => press(k, { ctrlKey: true, shiftKey: true });
         const ctx = (el) => { const b = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 5, clientY: b.top + 5 })); };
         const row = (label) => [...document.querySelectorAll('.decklight-ctxmenu .cm-row')].find((n) => n.childNodes[0]?.textContent === label);
-        const selectedTop = () => deck._selection()?.top ?? null;
+        const selectedTop = () => RT.selection()?.top ?? null;
         if (mode !== 'movereselect') { deck.goto(mode === 'moveinplace' ? 6 : 5, 0); await settle(); }
 
         if (mode === 'moveatdepth') {
@@ -6460,7 +6463,7 @@
           // siblings, by its path, in place.
           deck.goto(8, 0); await settle();
           const col = $('.mv-col');
-          const sel = () => deck._selection();
+          const sel = () => RT.selection();
           const mac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform);
           const chordD = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', code: 'KeyD', metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
           const posts = (route) => CALLS.post.filter((c) => c.u.includes(route)).map((c) => c.body);
@@ -6539,7 +6542,7 @@
           r.oneMoveAsked = moves().length === 1 && b?.slide === 5 && b?.index === 3 && b?.to === 2 && b?.tag === 'p' && b?.quiet === true && typeof b?.from === 'string';
           r.movedInPlace = order(5) === 'mv-h,mv-a,mv-b,mv-list' && reloads === 0;
           r.notesStayLast = secs()[4].lastElementChild?.matches('aside.notes') === true;
-          r.selectionFollows = selectedTop() === $('.mv-b') && $('.mv-b').classList.contains('dl-selected') && deck._selection()?.index === 2;
+          r.selectionFollows = selectedTop() === $('.mv-b') && $('.mv-b').classList.contains('dl-selected') && RT.selection()?.index === 2;
           r.PASS = r.menuHasMoveRows && r.rowsSayTheirChords && r.upGreyedAtTheTop && r.greyedRowWritesNothing && r.downGreyedAboveTheNotes
             && r.oneMoveAsked && r.movedInPlace && r.notesStayLast && r.selectionFollows;
         } else if (mode === 'movekeys') {
@@ -6672,7 +6675,7 @@
         r.askedAsAList = sent?.kind === 'bullets' && JSON.stringify(sent?.words) === '["First <strong>point</strong>","Second point"]' && sent?.index === 0 && sent?.quiet === true;
         const ul = active().querySelector(':scope > ul');
         r.listAfterTheTitle = !!ul && [...active().children].indexOf(ul) === 1 && ul.querySelectorAll('li').length === 2 && !ul.querySelector('[style], span, div');
-        r.selectedNotTyped = deck._selection()?.top === ul && !document.querySelector('[contenteditable="true"]');
+        r.selectedNotTyped = RT.selection()?.top === ul && !document.querySelector('[contenteditable="true"]');
         // one line of plain text: a paragraph after the list
         paste(document.body, (dt) => dt.setData('text/plain', 'Just a <sentence>'));
         await settle(); await settle();
@@ -6820,7 +6823,7 @@
         const beforeUp = CALLS.post.filter((c) => c.u.includes('/deck/edit/asset')).length;
         const big = new File(['x'], 'huge.mp4', { type: 'video/mp4' });
         Object.defineProperty(big, 'size', { value: 250e6 });
-        await deck._addContent?.addVideos?.([big], { slide: 4, sec: active() });
+        await RT.addContent?.addVideos?.([big], { slide: 4, sec: active() });
         r.videoOverTheCapRefused = CALLS.post.filter((c) => c.u.includes('/deck/edit/asset')).length === beforeUp
           && [...document.querySelectorAll('.decklight-toast')].some((n) => /huge\.mp4 was not added: a video on a slide is at most 200 MB, and it is 250 MB/.test(n.textContent));
         // dropped on the slide: placed the same way
@@ -6926,7 +6929,7 @@
         const right = active().querySelector('.ac-r');
         // the left column selected (a click on its heading selects the column), Add ▾ › Text
         click(left.querySelector('h3')); await settle();
-        r.columnSelected = deck._selection()?.top === left && deck._selection()?.node === left;
+        r.columnSelected = RT.selection()?.top === left && RT.selection()?.node === left;
         await add('Text');
         const sent = inserts().at(-1);
         r.askedForTheColumn = sent?.slide === 5 && sent?.index === 1 && !sent?.path && sent?.kind === 'text';
@@ -6934,10 +6937,10 @@
         r.landsInsideTheColumn = !!p && [...left.children].indexOf(p) === 2 && !active().querySelector(':scope > p');
         r.slideKeepsItsPair = [...active().querySelectorAll(':scope > div')].length === 2 && !right.classList.contains('split-footer')
           && !left.classList.contains('split-footer');
-        r.newBlockSelectedAndTyped = deck._selection()?.node === p && deck._selection()?.top === left && !!p?.isContentEditable;
+        r.newBlockSelectedAndTyped = RT.selection()?.node === p && RT.selection()?.top === left && !!p?.isContentEditable;
         await stopTyping();
         // a block inside the column picked (the breadcrumb's way): the page says which, and the new one goes after it
-        deck._selectNode(right.querySelector('h3'), { exact: true }); await settle();
+        RT.selectNode(right.querySelector('h3'), { exact: true }); await settle();
         await add('Heading');
         const inner = inserts().at(-1);
         r.saysWhichBlock = inner?.index === 2 && JSON.stringify(inner?.path) === '[0]';
@@ -6990,7 +6993,7 @@
         const h1s = () => [...active().querySelectorAll(':scope > h1')];
         r.chordDuplicates = taken.defaultPrevented && dups().length === 1 && dups()[0].slide === 1 && dups()[0].index === 0 && dups()[0].tag === 'h1'
           && dups()[0].quiet === true && !dups()[0].path;
-        r.copyInPlaceSelected = h1s().length === 2 && h1s()[1].classList.contains('dl-selected') && deck._selection()?.index === 1 && reloads === 0;
+        r.copyInPlaceSelected = h1s().length === 2 && h1s()[1].classList.contains('dl-selected') && RT.selection()?.index === 1 && reloads === 0;
         // nothing selected: the chord is the browser's, nothing written
         press('Escape'); await settle();
         const free = chord('d');
@@ -7098,7 +7101,7 @@
         const rows = () => [...document.querySelectorAll('.decklight-ctxmenu .cm-row')];
         const row = (label) => rows().find((n) => n.textContent === label);
         const rightClick = (el) => { const b = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 5, clientY: b.top + 5 })); };
-        const chooseFile = (name) => deck._pictures.setChooser(async () => new File(['<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>'], name, { type: 'image/svg+xml' }));
+        const chooseFile = (name) => RT.pictures.setChooser(async () => new File(['<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>'], name, { type: 'image/svg+xml' }));
 
         if (mode === 'picturepaste') {
           // A picture from the clipboard (PRESENTING_EDITING): ⌘V with a
@@ -7161,7 +7164,7 @@
           // columns is selected as itself.
           click(top); await settle();
           const handles = () => [...document.querySelectorAll('.dl-pic-handle')];
-          r.fourHandles = handles().length === 4 && deck._pictures.handled() === top;
+          r.fourHandles = handles().length === 4 && RT.pictures.handled() === top;
           const se = handles().find((h) => h.dataset.corner === 'se');
           const hr = se.getBoundingClientRect(); const ir = top.getBoundingClientRect();
           r.handleOnTheCorner = Math.abs(hr.left + hr.width / 2 - (ir.right + 4)) <= 2 && Math.abs(hr.top + hr.height / 2 - (ir.bottom + 4)) <= 2;
@@ -7197,7 +7200,7 @@
             && Math.round(top.getBoundingClientRect().width / deck._scale) === 400;
           // the picture in the figure in the columns: selected as itself, written by its path
           click(fig); await settle();
-          r.nestedSelectedAsItself = deck._selection()?.node === fig && deck._pictures.handled() === fig && handles().length === 4;
+          r.nestedSelectedAsItself = RT.selection()?.node === fig && RT.pictures.handled() === fig && handles().length === 4;
           const sw = handles().find((h) => h.dataset.corner === 'sw').getBoundingClientRect();
           pe(handles().find((h) => h.dataset.corner === 'sw'), 'pointerdown', sw.left + 6, sw.top + 6);
           pe(window, 'pointermove', sw.left - 30, sw.top + 6);
@@ -7227,7 +7230,7 @@
           field().value = 'not this';
           field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
           await settle();
-          r.escCancels = picPosts().length === 1 && field()?.value === 'Q3 revenue' && deck._selection()?.node === top
+          r.escCancels = picPosts().length === 1 && field()?.value === 'Q3 revenue' && RT.selection()?.node === top
             && !!document.querySelector('.decklight-inspector');
           // Replace…: the upload, then the same element pointed at the new file
           chooseFile('fresh.svg');
@@ -7269,7 +7272,7 @@
           // Reported, not yet gated: authoredIndex counts the layer until its
           // own fix lands (claude/fix-element-index-past-background)
           click(sec.querySelector('h2')); await settle();
-          r.indexSkipsTheLayer = deck._selection()?.index === 0;
+          r.indexSkipsTheLayer = RT.selection()?.index === 0;
           press('Escape'); await settle();
           click(slideBtn); await settle();
           r.removeOffered = !!row('Remove background') && !!row('Change background picture…');
@@ -7751,7 +7754,7 @@
         const expected = () => Math.max(0.5, Math.min(1, deck._scale * 1.4));
         const fitTo = async (w, h) => {
           Object.assign(root.style, { right: 'auto', bottom: 'auto', width: `${w}px`, height: `${h}px` });
-          deck._reflow(); await settle(); await settle();
+          RT.reflow(); await settle(); await settle();
         };
         await fitTo(520, 292);
         r.heroScale = Math.round(deck._scale * 1000) / 1000;
@@ -8565,7 +8568,7 @@
         r.clickOpensCheckOnTheRow = picked?.dataset.rule === 'overflow' && picked.querySelector('.dc-where')?.textContent === '5';
         // and Check deck's row says what the badge says (#1183)
         r.checkRowNamesIt = /a list runs \d+px past what the slide shows/.test(picked?.textContent ?? '');
-        deck._deckCheck.close();
+        RT.deckCheck.close();
         await settle();
         deck.goto(1); await settle();
         r.goneOnACleanSlide = !!num() && !badge();
@@ -9168,7 +9171,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.noRowOnAtStart = !document.querySelector(`${P} .bl-on`);
         rows()[1].querySelector('.bl-go').click(); await settle(); await settle();
         r.rowStepsTheSlide = deck.state.slide === 3 && deck.state.step === 2;
-        r.rowSelectsItsPoint = deck._selection()?.node === two;
+        r.rowSelectsItsPoint = RT.selection()?.node === two;
         r.tabStaysWithASelection = document.querySelector(`${P} .ins-tab[data-tab="builds"]`)?.getAttribute('aria-selected') === 'true'
           || document.querySelector(`${P} .ins-tab[data-tab="builds"]`)?.classList.contains('ins-on') === true;
         r.rowMarkedOn = rows()[1]?.classList.contains('bl-on') && rows()[0]?.classList.contains('bl-past');
@@ -9177,7 +9180,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.markFollowsTheKeys = deck.state.step === 3 && rows()[2]?.classList.contains('bl-on');
         // a code row selects its block
         rows()[4].querySelector('.bl-go').click(); await settle(); await settle();
-        r.codeRowSelectsTheBlock = deck.state.step === 5 && deck._selection()?.top === sec.querySelector('pre');
+        r.codeRowSelectsTheBlock = deck.state.step === 5 && RT.selection()?.top === sec.querySelector('pre');
         r.infoHasNoBuildsRow = !document.querySelector(`${P} dd[data-key="builds"]`);
         r.PASS = Object.entries(r).every(([k, v]) => k === 'PASS' || v === true);
         sink.textContent = 'DECKLIGHT-ENGINE-RESULTS ' + JSON.stringify(r);
@@ -9193,7 +9196,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const sec = document.querySelector('.decklight-stage > section.active');
         const $s = (c) => sec.querySelector(c);
         const click = (el, o = {}) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...o }));
-        const all = () => deck._selectionAll?.() ?? [];
+        const all = () => RT.selectionAll?.() ?? [];
         const tops = () => all().map((t) => t.top.className.split(' ').find((c) => c.startsWith('ms-')) ?? t.top.tagName.toLowerCase()).join(',');
         const posts = (name) => CALLS.post.filter((q) => q.u.includes(`/deck/edit/element/${name}`));
         const last = (name) => posts(name).at(-1)?.body;
@@ -9281,7 +9284,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         document.querySelector(`${P} .ins-tab[data-tab="builds"]`)?.click(); await settle();
         const rows = () => [...document.querySelectorAll(`${P} .bl-row`)];
         r.stagesAreRows = rows().map((x) => `${x.querySelector('.bl-fx')?.textContent} ${x.querySelector('.bl-label')?.textContent}`).join('|') === 'draw a shape|stroke to stop 1|stroke to stop 2';
-        deck._selectNode(long, { exact: true }); await settle();
+        RT.selectNode(long, { exact: true }); await settle();
         const stages = document.querySelector(`${P} .bl-stages`);
         const pace = document.querySelector(`${P} .bl-pace`);
         r.offeredOnAStroke = stages?.value === '1' && pace?.value === '' && [...pace.options].map((o) => o.textContent).join() === 'default,slow,fast';
@@ -9290,7 +9293,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.aDrawWriteReloads = last()?.quiet === undefined
           && JSON.parse(sessionStorage.getItem('decklight-edit-reselect:' + location.pathname) ?? 'null')?.path?.join() === '0';
         sessionStorage.removeItem('decklight-edit-reselect:' + location.pathname);
-        deck._selectNode(short, { exact: true }); await settle();
+        RT.selectNode(short, { exact: true }); await settle();
         r.readsItsStages = document.querySelector(`${P} .bl-stages`)?.value === '2';
         const p2 = document.querySelector(`${P} .bl-pace`);
         p2.value = '600'; p2.dispatchEvent(new Event('change')); await settle();
@@ -9300,7 +9303,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.oneStageTakesItOff = last()?.drawStops === null;
         sessionStorage.removeItem('decklight-edit-reselect:' + location.pathname);
         // a stop placed by a click on the stroke: a quarter of the way along it
-        deck._selectNode(long, { exact: true }); await settle();
+        RT.selectNode(long, { exact: true }); await settle();
         const at = (f) => { const m = long.getScreenCTM(); const x = 10 + 280 * f; return { x: m.a * x + m.c * 15 + m.e, y: m.b * x + m.d * 15 + m.f }; };
         const downAt = (p) => long.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, composed: true, clientX: p.x, clientY: p.y, button: 0 }));
         const nWrites = writes().length;
@@ -9309,7 +9312,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         press('Escape'); await settle();
         downAt(at(0.25)); await settle();
         r.escPlacesNothing = !document.documentElement.classList.contains('dl-placing-stop') && writes().length === nWrites;
-        deck._selectNode(long, { exact: true }); await settle();
+        RT.selectNode(long, { exact: true }); await settle();
         document.querySelector(`${P} .bl-place-stop`)?.click(); await settle();
         downAt(at(0.25)); await settle(); await settle();
         r.clickPlacesAStop = writes().length === nWrites + 1 && last()?.drawStops === '0.25 1' && JSON.stringify(last()?.path) === '[0]';
@@ -9389,10 +9392,10 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         deck.refreshSlide(sec, { scan: true }); await settle(); await settle();
         r.tableRowsNamedApart = /Tools fail Retry budget/.test(labels()) && /Models guess Schema checks/.test(labels()) && !/failRetry/.test(labels());
         const [tr1, tr2] = tbl.querySelectorAll('tbody tr');
-        const moves = deck._buildEdit.clickMoves(tr2.querySelector('td'));
+        const moves = RT.buildEdit.clickMoves(tr2.querySelector('td'));
         r.cellMenuIsItsRows = moves?.el === tr2 && typeof moves.withPrevious === 'function' && moves.ownClick === null
-          && deck._buildEdit.clickMoves(tr1.querySelector('td'))?.el === tr1;
-        r.headerIsNoStep = deck._buildEdit.clickMoves(tbl.querySelector('th')) === null;
+          && RT.buildEdit.clickMoves(tr1.querySelector('td'))?.el === tr1;
+        r.headerIsNoStep = RT.buildEdit.clickMoves(tbl.querySelector('th')) === null;
         tbl.remove(); deck.refreshSlide(sec, { scan: true }); await settle();
         r.PASS =Object.entries(r).every(([k, v]) => k === 'PASS' || v === true);
         sink.textContent = 'DECKLIGHT-ENGINE-RESULTS ' + JSON.stringify(r);
@@ -9447,7 +9450,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.pointStays = last()?.stay === true && JSON.stringify(last()?.path) === '[1]' && two.hasAttribute('data-build-stay') && groups() === 4
           && !two.classList.contains('build-step');
         // the list selected: all at once, then one step per item again
-        deck._selectNode(ul, { exact: true }); await settle();
+        RT.selectNode(ul, { exact: true }); await settle();
         const radios = () => [...document.querySelectorAll(`${P} .bl-radio`)];
         r.listOffersBoth = radios().map((x) => x.value).join() === 'each,once' && radios()[0].checked;
         radios()[1].checked = true; radios()[1].dispatchEvent(new Event('change')); await settle();
@@ -9455,24 +9458,24 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         radios()[0].checked = true; radios()[0].dispatchEvent(new Event('change')); await settle();
         r.perItemAgain = last()?.self === false && !ul.hasAttribute('data-build-self') && groups() === 4;
         // the point kept back, selected: its box is ticked, and unticking puts it back on its click
-        deck._selectNode(two, { exact: true }); await settle();
+        RT.selectNode(two, { exact: true }); await settle();
         const stay = document.querySelector(`${P} .bl-stay`);
         r.stayTicked = stay?.checked === true;
         stay.checked = false; stay.dispatchEvent(new Event('change')); await settle();
         r.backOnItsClick = last()?.stay === false && !two.hasAttribute('data-build-stay') && groups() === 5;
         // the intro line has no build: a step added, then removed
-        deck._selectNode(intro, { exact: true }); await settle();
+        RT.selectNode(intro, { exact: true }); await settle();
         document.querySelector(`${P} .bl-add`)?.click(); await settle();
         r.stepAdded = last()?.effect === '' && last()?.index === 1 && intro.hasAttribute('data-build') && intro.getAttribute('data-build') === '' && groups() === 6;
         r.addedShown = intro.getAttribute('data-build-state') !== 'pending';
-        deck._selectNode(intro, { exact: true }); await settle();
+        RT.selectNode(intro, { exact: true }); await settle();
         document.querySelector(`${P} .bl-drop`)?.click(); await settle();
         r.stepRemoved = last()?.effect === null && !intro.hasAttribute('data-build') && !intro.classList.contains('build-step') && groups() === 5;
         r.oneWriteEach = writes().length === 7;
         r.noReload = !CALLS.post.some((c) => c.u.includes('/deck/edit/element/effect'));
         // a token along a wire (BUILD_ENTRANCES, travel): its row names the nodes its wire
         // joins, and has its pace, its arrival and repeat in place of an effect; ✕ takes its element off
-        deck._selectNode(null); await settle();
+        RT.selectNode(null); await settle();
         sec.insertAdjacentHTML('beforeend', `<svg class="bt-svg" viewBox="0 0 300 100" width="300"><rect data-node="orders" x="0" y="30" width="60" height="40"/>`
           + `<rect data-node="agent" x="240" y="30" width="60" height="40"/><line data-from="orders" data-to="agent" data-wire="orders-agent" x1="60" y1="50" x2="240" y2="50" stroke="#888" stroke-width="2"/>`
           + `<g class="bt-step" data-build="travel" data-along-wire="orders-agent"></g></svg>`);
@@ -9536,7 +9539,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         document.querySelector(`${P} .ins-tab[data-tab="builds"]`)?.click(); await settle();
         r.checkboxAgrees = !!box() && box().checked === false;
         [...document.querySelectorAll(`${P} .bl-row`)][2]?.querySelector('.bl-go')?.click(); await settle(); await settle();
-        r.rowStepsToItsClick = deck.state.step === 3 && full(three) && deck._selection()?.node === three;
+        r.rowStepsToItsClick = deck.state.step === 3 && full(three) && RT.selection()?.node === three;
         deck.goto(3, 1); await settle();
         box().click(); await settle();
         r.checkboxShowsThem = deckEl.classList.contains('dl-show-waiting') && dimmed(two) && !chipShown() && localStorage.getItem(KEY) === null;
@@ -9581,7 +9584,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
           r.keyTaken = sessionStorage.getItem('decklight-edit-reselect:' + location.pathname) === null;
           r.landsOnTheSlide = deck.state.slide === 3;
           r.stepsToShowIt = deck.state.step === 3;
-          r.selectsThePoint = deck._selection()?.top === ul && deck._selection()?.node === three;
+          r.selectsThePoint = RT.selection()?.top === ul && RT.selection()?.node === three;
           r.PASS = Object.entries(r).every(([k, v]) => k === 'PASS' || v === true);
           sink.textContent = 'DECKLIGHT-ENGINE-RESULTS ' + JSON.stringify(r);
           return;
@@ -9596,7 +9599,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const box = three.getBoundingClientRect();
         r.waitingTakesTheClick = three.contains(document.elementFromPoint(box.left + 8, box.top + box.height / 2));
         click(three); await settle();
-        r.selectsTheList = deck._selection()?.top === ul && ul.classList.contains('dl-selected');
+        r.selectsTheList = RT.selection()?.top === ul && ul.classList.contains('dl-selected');
         r.stepsToThePoint = deck.state.step === 3 && three.getAttribute('data-build-state') !== 'pending';
         // the bare default build: the menu says so, and its remove row sends null
         bar().querySelector('.eb-build').click(); await settle();
@@ -9609,7 +9612,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
           && !ul.hasAttribute('data-build') && !three.classList.contains('build-step') && deck._records[2]?.groups.length === 0;
         // a point selected on its own: Build ▸ is about it, and writes to it
         deck.goto(3, 0); await settle();
-        deck._selectNode(two, { exact: true }); await settle();
+        RT.selectNode(two, { exact: true }); await settle();
         bar().querySelector('.eb-build').click(); await settle();
         r.pointHasNoBuildOfItsOwn = !rows().some((n) => n.textContent.startsWith('✓ '));
         rows().find((n) => n.textContent === 'zoom')?.click(); await settle();
@@ -9617,14 +9620,14 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
           && two.getAttribute('data-build') === 'zoom' && deck._records[2]?.groups.length === 1;
         r.givenABuildItStaysShown = deck.state.step === 1 && two.getAttribute('data-build-state') !== 'pending';
         // a draw build carries more than marks: written the old way, and the page it reloads selects it again
-        deck._selectNode(two, { exact: true }); await settle();
+        RT.selectNode(two, { exact: true }); await settle();
         bar().querySelector('.eb-build').click(); await settle();
         rows().find((n) => n.textContent === 'draw')?.click(); await settle();
         r.drawReloads = sent()?.effect === 'draw' && sent()?.quiet === undefined && two.getAttribute('data-build') === 'zoom'
           && JSON.parse(sessionStorage.getItem('decklight-edit-reselect:' + location.pathname) ?? 'null')?.path?.join() === '1';
         sessionStorage.removeItem('decklight-edit-reselect:' + location.pathname);
         // Animate ▸: a loop on what is selected, in place
-        deck._selectNode(sec.querySelector('h2')); await settle();
+        RT.selectNode(sec.querySelector('h2')); await settle();
         const ctxOn = (el) => { const b = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 5, clientY: b.top + 5 })); };
         ctxOn(sec.querySelector('h2')); await settle();
         rows().find((n) => n.textContent.startsWith('Animate ▸'))?.click(); await settle();
@@ -10812,10 +10815,10 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const fireOn = (el, type) => el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
         fireOn(dbox, 'click');
         await settle();
-        r.slottedClickPicksTheShape = deck._selection?.()?.node === dbox;
+        r.slottedClickPicksTheShape = RT.selection?.()?.node === dbox;
         fireOn(dsvg, 'click');
-        r.slottedCanvasPicksTheSvg = deck._selection?.()?.node === dsvg;
-        if (deck._selection?.()) press('Escape');
+        r.slottedCanvasPicksTheSvg = RT.selection?.()?.node === dsvg;
+        if (RT.selection?.()) press('Escape');
         fireOn(dlabel, 'dblclick');
         await settle();
         const lbox = document.querySelector('.dl-label-edit');
@@ -11455,10 +11458,10 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
           { key: 's4', kind: 'changed', slide: 4, was: 4, title: 'Four', notesOnly: true, notes: { before: 'Short.', after: 'A little longer, said.' } },
         ], left: [{ slide: 3, why: 'the agent changed the words — the prompt allows only tags and emphasis' }] };
         await settle();
-        deck._fixReview.open('c1');
+        RT.fixReview.open('c1');
         await settle(); await settle();
         const fr = document.querySelector(FR);
-        r.opensInTextMode = fr?.dataset.mode === 'text' && view() === 'diff' && deck._fixReview.state()?.mode === 'text';
+        r.opensInTextMode = fr?.dataset.mode === 'text' && view() === 'diff' && RT.fixReview.state()?.mode === 'text';
         r.titleCountsTheChanges = /script: written for the ear · 2 changes/.test(fr?.querySelector('.fr-title')?.textContent ?? '');
         r.railListsTheSlides = JSON.stringify(rows().map((x) => [x.state, x.n, x.title, x.cur])) === JSON.stringify([['open', '2', 'Two', true], ['open', '4', 'Four', false], ['left', '3', 'slide 3', false]]);
         r.leftRowSaysWhy = /changed the words/.test(rows()[2]?.why ?? '');
@@ -11516,13 +11519,13 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         // a bullet at its own build, and so is a caption
         const sec3 = deck._sections[2];
         const differ = (b, a) => b.map((x, k) => (x !== a[k] ? k : -1)).filter((k) => k >= 0);
-        const before3 = deck._fixReview.reveals(deck, 3);
+        const before3 = RT.fixReview.reveals(deck, 3);
         sec3.querySelector('h2').textContent = 'Three, retitled';
         sec3.querySelectorAll('li')[1].textContent = 'second, reworded';
-        const after3 = deck._fixReview.reveals(deck, 3);
+        const after3 = RT.fixReview.reveals(deck, 3);
         r.revealsPerBuild = before3?.length === 4 && JSON.stringify(differ(before3, after3)) === '[0,2]';
         sec3.querySelectorAll('aside.notes p')[2].textContent = 'One, said again.';
-        r.captionAtItsBuild = JSON.stringify(differ(after3, deck._fixReview.reveals(deck, 3))) === '[1]';
+        r.captionAtItsBuild = JSON.stringify(differ(after3, RT.fixReview.reveals(deck, 3))) === '[1]';
         window.__candidate = null;
         r.PASS = r.revealsPerBuild && r.captionAtItsBuild && r.wWalksEveryBuild && r.wBackToChanged
           && r.opensInTextMode && r.titleCountsTheChanges && r.railListsTheSlides && r.leftRowSaysWhy && r.railHeads
@@ -12217,7 +12220,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         window.addEventListener('message', (e) => { if (e.source === frame.contentWindow && e.data?.__decklightPreviewState) reports.push(e.data.__decklightPreviewState); });
         // Re-attached, not just re-pointed: a frame that has been to another
         // origin will not navigate to a file:// page, but a fresh one will.
-        frame.src = 'engine.html?mode=buildchild&embedded#/1/0';
+        frame.src = 'engine.html?mode=buildchild&embedded&decklight-test#/1/0';
         { const at = frame.parentNode, next = frame.nextSibling; frame.remove(); at.insertBefore(frame, next); }
         await until(() => reports.length > 0, 80);
         r.frameReports = reports.at(-1)?.slide === 1 && reports.at(-1)?.steps === 0 && reports.at(-1)?.total >= 3;
@@ -12298,7 +12301,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const kid = (q) => {
           const f = document.createElement('iframe');
           f.style.cssText = 'width:640px;height:360px';
-          f.src = `engine.html?mode=captionchild&embedded${q}`;
+          f.src = `engine.html?mode=captionchild&embedded&decklight-test${q}`;
           document.body.appendChild(f);
           return f;
         };
@@ -12466,7 +12469,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const I = '.decklight-inspector';
         const q = (s) => document.querySelector(`${I} ${s}`);
         const fire = (el, type, opts = {}) => el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, ...opts }));
-        const sel = () => deck._selection?.();
+        const sel = () => RT.selection?.();
         const root = () => document.querySelector('.decklight');
         await settle();
         deck.goto(5);
@@ -12897,15 +12900,15 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         // Count up: written bare on the value, shown at once and played
         // the count it plays is recorded as it starts: the harness's clock may run its end before the next look
         const started = [];
-        const start0 = deck._figures.start;
-        deck._figures.start = (el) => { start0(el); if (deck._figures.running().includes(el)) started.push(el.textContent); };
+        const start0 = RT.figures.start;
+        RT.figures.start = (el) => { start0(el); if (RT.figures.running().includes(el)) started.push(el.textContent); };
         const on = box('data-count');
         on.checked = true; on.dispatchEvent(new Event('change', { bubbles: true }));
         await settle(); await settle();
         const first = posts()[0]?.body;
         r.countWritten = first?.tag === 'p' && first.set['data-count'] === true && first.slide === 5 && first.index === 1 && JSON.stringify(first.path) === '[0]';
         r.countShownAndPlayed = value().hasAttribute('data-count') && started.length === 1 && started[0] === '1,500';
-        deck._figures.start = start0;
+        RT.figures.start = start0;
         // Start from: a plain number, written as it is entered; anything else refused in a sentence, nothing written
         const from = box('data-count-from');
         from.value = 'lots'; from.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -12915,10 +12918,10 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         await settle(); await settle();
         r.fromWritten = posts().at(-1)?.body.set['data-count-from'] === '400' && value().getAttribute('data-count-from') === '400';
         // (the harness's clock runs the count's own end timer between settles: start it again, then paint one frame)
-        deck._figures.stop(value()); deck._figures.start(value());
-        deck._figures.tick(performance.now() + 1);
+        RT.figures.stop(value()); RT.figures.start(value());
+        RT.figures.tick(performance.now() + 1);
         r.playsFromThere = /^4\d\d$/.test(value().textContent);
-        deck._figures.finish();
+        RT.figures.finish();
         r.endsAsWritten = value().textContent === '1,500' && !value().classList.contains('figure-counting');
         r.PASS = Object.entries(r).every(([k, v]) => k === 'PASS' || v === true);
       }
@@ -12944,7 +12947,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         tick('autoplay', true);
         await settle();
         r.arrivalTurnsMutedOn = box('muted')?.checked && /muted with it/.test(q('.ins-opt-note')?.textContent ?? '');
-        r.shownAtOnce = video().hasAttribute('muted') && !video().hasAttribute('autoplay') && deck._slideMedia?.playsOnArrival?.(video()) === true;
+        r.shownAtOnce = video().hasAttribute('muted') && !video().hasAttribute('autoplay') && RT.slideMedia?.playsOnArrival?.(video()) === true;
         tick('loop', true);
         await pause();
         const first = posts()[0]?.body;
@@ -12953,7 +12956,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         tick('muted', false);
         await settle();
         r.unmutingStopsArrival = !box('autoplay')?.checked && /no longer plays/.test(q('.ins-opt-note')?.textContent ?? '')
-          && deck._slideMedia?.playsOnArrival?.(video()) === false;
+          && RT.slideMedia?.playsOnArrival?.(video()) === false;
         await pause();
         r.unmuteWritten = posts().at(-1)?.body.set.muted === null && posts().at(-1)?.body.set.autoplay === null;
         // a poster, chosen and copied beside the deck
@@ -13093,7 +13096,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         await settle();
         fire(chart().querySelector('.chart-bar'), 'click');
         await settle();
-        r.chartSelected = deck._selection?.()?.top === chart();
+        r.chartSelected = RT.selection?.()?.top === chart();
         press('i');
         await settle();
         const tabs = [...document.querySelectorAll(`${I} .ins-tab`)].map((b) => b.dataset.tab).join(',');
@@ -13127,7 +13130,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.badMarked = shrank && cell(2, 0).classList.contains('dg-bad') && cell(2, 0).getAttribute('aria-invalid') === 'true' && bar3() === h45;
         key(cell(2, 0), 'Escape');
         r.escPutsTheCellBack = cell(2, 0).value === '45' && !cell(2, 0).classList.contains('dg-bad') && !!document.querySelector(I)
-          && deck._selection?.()?.top === chart();
+          && RT.selection?.()?.top === chart();
         await pause();
         r.badNotWritten = posts().length === 1;
 
@@ -13812,7 +13815,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const total0 = deck.state.totalSlides;
         press('o'); await settle();
         press('ArrowRight'); await settle();   // slide 2 chosen
-        r.readOnChoosing = await until(() => deck._clipboard.slideReady(2));
+        r.readOnChoosing = await until(() => RT.clipboard.slideReady(2));
         const c1 = clip('copy');
         const html = c1.dt.getData('text/html');
         r.copiesTheFilesSlide = c1.prevented && html === '<!--decklight:slide--><section data-layout="centered"><h2>Slide 2 as filed</h2><aside class="notes"><p>Its notes.</p></aside></section>';
@@ -13831,7 +13834,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         await settle();
         const rows = [...document.querySelectorAll('.decklight-ctxmenu .cm-row')].map((n) => n.firstChild?.textContent ?? n.textContent);
         r.slideMenuRows = rows.includes('Copy slide') && rows.includes('Paste slide');
-        r.menuReadsTheSlide = await until(() => deck._clipboard.slideReady(deck.state.slide));
+        r.menuReadsTheSlide = await until(() => RT.clipboard.slideReady(deck.state.slide));
         press('Escape');
         r.PASS = Object.entries(r).every(([k, v]) => k === 'PASS' || v === true);
       }
@@ -13862,7 +13865,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         deck.goto(1, 0); await settle();
         const p = sec.querySelector('.ep-p');
         click(p); await settle();
-        r.sourceReadOnSelect = await until(() => deck._clipboard.ready());
+        r.sourceReadOnSelect = await until(() => RT.clipboard.ready());
         const c1 = clip('copy');
         const html = c1.dt.getData('text/html');
         r.copyIsTheFilesSource = c1.prevented && html === '<!--decklight:element-->' + EP_SOURCE[1];
@@ -13881,10 +13884,10 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.pasteSentAfterTheSelection = c2.prevented && sent?.slide === 1 && sent?.index === 1 && sent?.html.startsWith('<p class="ep-p" data-build') && !sent?.html.includes('decklight:element');
         r.pageCleansTheClip = typeof sent?.html === 'string' && !/<script/i.test(sent.html) && sent.html.includes('Words to <b>copy</b>');
         // a clip with nothing to clean is sent exactly as it was copied
-        r.cleanClipSentAsCopied = sent?.html !== undefined && deck._clipboard.clean(EP_SOURCE[3]) === EP_SOURCE[3]
-          && deck._clipboard.clean('<p>a</p><img src="x.png" onerror="e()">') === '<p>a</p><img src="x.png">';
+        r.cleanClipSentAsCopied = sent?.html !== undefined && RT.clipboard.clean(EP_SOURCE[3]) === EP_SOURCE[3]
+          && RT.clipboard.clean('<p>a</p><img src="x.png" onerror="e()">') === '<p>a</p><img src="x.png">';
         const pasted = sec.children[2];
-        r.shownAndSelected = sec.children.length === before + 1 && pasted?.matches('p.ep-p') && deck._selection()?.top === pasted;
+        r.shownAndSelected = sec.children.length === before + 1 && pasted?.matches('p.ep-p') && RT.selection()?.top === pasted;
 
         // what the server left out, and a picture this deck lacks, are said
         window.EP_SAYS = { dropped: ['a script'], missing: ['assets/chart.png'] };
@@ -13897,7 +13900,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         // cut: the clipboard filled, then the remove ⌫ makes
         const list = sec.querySelector('.ep-list');
         click(list); await settle();
-        await until(() => deck._clipboard.ready());
+        await until(() => RT.clipboard.ready());
         const c3 = clip('cut');
         await settle(); await settle();
         r.cutIsCopyAndRemove = c3.dt.getData('text/html') === '<!--decklight:element-->' + EP_SOURCE[2]
@@ -13905,7 +13908,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
 
         // words selected on the page are the browser's to copy, and so is a box being typed in
         click(p); await settle();
-        await until(() => deck._clipboard.ready());
+        await until(() => RT.clipboard.ready());
         const range = document.createRange(); range.selectNodeContents(p.querySelector('b'));
         getSelection().removeAllRanges(); getSelection().addRange(range);
         r.selectedWordsAreTheBrowsers = !clip('copy').prevented;
@@ -13924,7 +13927,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const rect = sec.querySelector('.ep-box');
         rect.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
         await settle();
-        await until(() => deck._clipboard.ready());
+        await until(() => RT.clipboard.ready());
         const c4 = clip('copy');
         r.shapeCopiedAsAShape = c4.dt.getData('text/html').startsWith('<!--decklight:shape-->');
         const sd = new DataTransfer(); sd.setData('text/html', c4.dt.getData('text/html'));
@@ -13943,8 +13946,8 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const theList = sec.querySelector('.ep-list') ?? sec.querySelector('ul');
         click(theList); await settle();
         shift(firstP); await settle();
-        r.severalSelected = (deck._selectionAll?.() ?? []).length === 2;
-        await until(() => deck._clipboard.ready());
+        r.severalSelected = (RT.selectionAll?.() ?? []).length === 2;
+        await until(() => RT.clipboard.ready());
         const c5 = clip('copy');
         const many = c5.dt.getData('text/html');
         r.severalCopiedInOrder = c5.prevented && many.startsWith('<!--decklight:element-->' + EP_SOURCE[1]) && many.includes('\n<ul') && many.indexOf('<p') < many.indexOf('<ul')
@@ -13994,7 +13997,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         const p = s1.querySelector('.br-p');
 
         click(p); await settle();
-        r.twoSideHandles = handles().length === 2 && handle('w') && handle('e') && deck._blockResize.handled() === p;
+        r.twoSideHandles = handles().length === 2 && handle('w') && handle('e') && RT.blockResize.handled() === p;
         const pr = p.getBoundingClientRect(), er = handle('e').getBoundingClientRect();
         r.handleOnTheSide = Math.abs(er.left + er.width / 2 - (pr.right + 4)) <= 2 && Math.abs(er.top + er.height / 2 - (pr.top + pr.height / 2)) <= 2;
         const w0 = Math.round(pr.width / deck._scale);
@@ -14018,13 +14021,13 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         r.doubleClickIsAutomatic = styles().pop()?.edits[0].value === null && !p.style.maxWidth;
         // a point means its list
         click(s1.querySelector('.br-list li')); await settle();
-        r.aPointMeansItsList = deck._blockResize.handled() === s1.querySelector('.br-list') && handles().length === 2;
+        r.aPointMeansItsList = RT.blockResize.handled() === s1.querySelector('.br-list') && handles().length === 2;
         // a diagram selected whole: the pictures' corners, its width written
         const svg = s1.querySelector('.br-svg');
         const sr = svg.getBoundingClientRect();
         svg.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: sr.right - 4, clientY: sr.bottom - 4 }));
         await settle();
-        r.diagramHasCorners = handles().length === 4 && deck._pictures.handled() === svg;
+        r.diagramHasCorners = handles().length === 4 && RT.pictures.handled() === svg;
         if (r.diagramHasCorners) {
           await dragBy('se', -60);
           const pw = pics().pop() ?? {};
@@ -14064,7 +14067,7 @@ r.notesFillsTheGutter = fills(n.el, n.ta);
         document.querySelector('.decklight-inspector .ins-pick').click();
         for (const t of ['pointerdown', 'mousedown', 'mouseup', 'click']) col.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true }));
         await settle();
-        r.columnBlockSelected = deck._selection()?.node === col && deck._blockResize.handled() === col;
+        r.columnBlockSelected = RT.selection()?.node === col && RT.blockResize.handled() === col;
         // narrower first (it fills its column), then as wide as the pointer goes
         await dragBy('e', -150);
         const narrowedInColumn = styles().length;

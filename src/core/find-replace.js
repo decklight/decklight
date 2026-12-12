@@ -48,7 +48,7 @@ export function acrossFormatting(sections, find, { caseSensitive = false, wholeW
   return more;
 }
 
-export function createFindReplace({ root, overlays, toast, instance, editmode }) {
+export function createFindReplace({ root, overlays, toast, instance, runtime, editmode }) {
   const commit = createEditCommit(editmode);
   let el = null;
   let onResize = null;
@@ -58,7 +58,7 @@ export function createFindReplace({ root, overlays, toast, instance, editmode })
   const em = () => editmode();
   const dock = createDock({
     root,
-    reflow: () => instance()?._reflow?.(),
+    reflow: () => runtime.reflow?.(),
     getEl: () => el,
     closeLabel: 'close (esc)',
     defaultMode: 'right',

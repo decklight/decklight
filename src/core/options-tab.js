@@ -112,7 +112,7 @@ const h = (tag, cls, text) => {
   return el;
 };
 
-export function createOptionsTab({ instance, editmode, toast }) {
+export function createOptionsTab({ instance, runtime, editmode, toast }) {
   const em = () => editmode();
   const editing = () => !!(em()?.available?.() && em()?.elementEditOn?.());
   // the block last shown: a change sets its lines up again, so the line that
@@ -459,7 +459,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
     const commit = createEditCommit(em());
     const { slide, index } = target;
     const path = target.top === video ? [] : pathFrom(target.top, video);
-    const media = () => instance()._slideMedia;
+    const media = () => runtime.slideMedia;
     const el = h('div', 'ins-options');
     const TOGGLES = [['controls', 'Controls', 'the player’s own play, pause and timeline'], ['loop', 'Loop', 'starts again when it ends'],
       ['muted', 'Muted', 'no sound'], ['autoplay', 'Play when the slide arrives', 'it starts as its slide comes on, muted']];
@@ -643,7 +643,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
       dd.append(node);
       grid.append(dt, dd);
     };
-    const play = () => { const f = instance()?._figures; f?.stop(value); f?.start(value); };
+    const play = () => { const f = runtime.figures; f?.stop(value); f?.start(value); };
     const write = async (set, undo) => {
       try {
         if (!path) throw new Error('the figure is not where the file has it');
@@ -684,7 +684,7 @@ export function createOptionsTab({ instance, editmode, toast }) {
     row('data-count-from', 'Start from', 'where the count starts (0 when empty)', from);
     grid.append(h('div', 'ins-opt-note', 'Print, the overview and reduced motion show the value as written.'));
     el.append(grid);
-    return { el, value, destroy() { instance()?._figures?.stop(value); } };
+    return { el, value, destroy() { runtime.figures?.stop(value); } };
   }
 
   // ── a terminal's settings (TERMINAL_PLAYER) ─────────────────────────────

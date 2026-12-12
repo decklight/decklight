@@ -237,7 +237,7 @@ export const QUIET_MS = 700;
  * background picture's (pictures.js), so the tab's Picture… and Remove are
  * the Slide menu's rows.
  */
-export function createSlideSettings({ instance, editmode, toast, setHidden, pictures = () => null }) {
+export function createSlideSettings({ instance, runtime, editmode, toast, setHidden, pictures = () => null }) {
   const commit = createEditCommit(editmode);
   const em = () => editmode();
   const sectionAt = (n) => instance()._sections?.[n - 1] ?? null;
@@ -254,7 +254,7 @@ export function createSlideSettings({ instance, editmode, toast, setHidden, pict
    */
   function show(sec, set) {
     applySlideAttrs(sec, set);
-    if (touchesSteps(set)) instance()._redrawSteps?.();
+    if (touchesSteps(set)) runtime.redrawSteps?.();
     const background = touchesBackground(set);
     const relayout = touchesLayout(set);
     if (background || relayout) instance().refreshSlide?.(sec, { background, scan: false, relayout });

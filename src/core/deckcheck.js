@@ -181,7 +181,7 @@ export const slideCalled = (f) => {
 const fixSubject = (f) => `fix: ${f.rule}${f.slide ? ` on ${slideCalled(f)}` : ''}`;
 
 export function createDeckCheck({
-  root, overlays, toast = () => {}, instance, goto, measureOverflow, labelOverflows = () => [], slideTitle,
+  root, overlays, toast = () => {}, instance, runtime, goto, measureOverflow, labelOverflows = () => [], slideTitle,
   suggestions = () => [], accept = () => null,
   agentFindings = () => [],
   // the deck's own print view (`?print`, in the theme on screen), loaded off-screen for invisible-in-print
@@ -208,7 +208,7 @@ export function createDeckCheck({
 
   const dock = createDock({
     root,
-    reflow: () => instance()?._reflow?.(),
+    reflow: () => runtime.reflow?.(),
     getEl: () => el,
     closeLabel: 'close (esc)',
     defaultMode: 'right',

@@ -76,7 +76,7 @@ import { deckFetch } from './session.js';
 // subjects, and here the text has travelled further.
 
 export function createReview({
-  root, params, overlays, instance, toast, debugLog,
+  root, params, overlays, instance, runtime, toast, debugLog,
   sections = () => [], titleOf, bodyOf, editBase = () => null, editReady = () => Promise.resolve(),
 }) {
   let el = null;
@@ -110,7 +110,7 @@ export function createReview({
   const hiddenLine = (n) => el_('div', 'rv-skipped', `${n} done hidden · D shows them`);
   const dock = createDock({
     root,
-    reflow: () => instance._reflow?.(),
+    reflow: () => runtime.reflow?.(),
     getEl: () => el,
     closeLabel: 'close (M)',
     name: 'Comments',

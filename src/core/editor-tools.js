@@ -17,7 +17,7 @@ import { createOpenInEditor } from './open-in-editor.js';
 
 /** Wire the slide editing tools to the edit session and selection bar. */
 export function installEditorTools({
-  root, instance, editmode, authoring, editbar, overlays,
+  root, instance, runtime, editmode, authoring, editbar, overlays,
   toast, actionToast, debugLog, choiceCard, styleClip, inspector, overviewSlide, setHidden,
 }) {
   // Moving things within a slide (element-move.js): the menu's Move rows, Control-Shift-↑ / ↓ and the handle's drag
@@ -25,7 +25,7 @@ export function installEditorTools({
     root, instance, editmode, toast, debugLog, select: (el) => editbar.selectNode(el, { exact: true }),
   }));
   // Several selected (several.js): ⇧-click adds to the selection, and what changes one changes all, one undo
-  const several = createSeveral({ instance, editmode, editbar, toast, styleClip: () => styleClip, shapes: () => instance._shapes });
+  const several = createSeveral({ instance, editmode, editbar, toast, styleClip: () => styleClip, shapes: () => runtime.shapes });
   editmode.setSeveral(several, () => editbar.selectedAll());
   // Open in your editor (open-in-editor.js): a slide or an element at its
   // line in the deck file, in the author's code editor, asked once which
@@ -44,8 +44,8 @@ export function installEditorTools({
     // a slide copied and pasted (Slide ▸, ⌘C / ⌘V in the overview): the overview's chosen cell, else the slide on screen
     overviewSlide, currentSlide: () => instance.state.slide });
   editmode.setClipboard?.(clipboard);
-  instance._clipboard = clipboard;
-  instance._addContent = addContent;   // the render harness drives Add's video path through it
+  runtime.clipboard = clipboard;
+  runtime.addContent = addContent;   // the render harness drives Add's video path through it
   // Pictures after the drop (pictures.js, PRESENTING_EDITING): resize, alt,
   // replace, caption, and the slide's background, each shown at once. A
   // background is the engine's to draw: its layer again for the one slide,
@@ -56,11 +56,11 @@ export function installEditorTools({
   });
   editmode.setPictures(pictures);
   // how wide a block may be: side handles on a chart, text, a list, a quote, a table, code (block-resize.js)
-  instance._blockResize = createBlockResize({ root, instance: () => instance, editmode: () => editmode, editbar: () => editbar, toast });
+  runtime.blockResize = createBlockResize({ root, instance: () => instance, editmode: () => editmode, editbar: () => editbar, toast });
   // Deck-wide settings and Find/Replace are also reachable from the palette.
   const deckSettings = createDeckSettings({ root, overlays, editmode: () => editmode, toast });
-  instance._deckSettings = deckSettings;
-  const findReplace = createFindReplace({ root, overlays, toast, instance: () => instance, editmode: () => editmode });
+  runtime.deckSettings = deckSettings;
+  const findReplace = createFindReplace({ root, overlays, toast, instance: () => instance, runtime, editmode: () => editmode });
   // Turn into ▸ on the element menu: a text block made another kind (turn-into.js)
   editmode.setTurnInto(createTurnInto({ instance: () => instance, editmode: () => editmode, toast }));
   editmode.setConversationMenu(createConversationMenu({ editmode: () => editmode, toast }));
@@ -76,16 +76,16 @@ export function installEditorTools({
       { label: 'Deck settings…', run: () => deckSettings.open() },
     ];
   });
-  instance._pictures = pictures;
+  runtime.pictures = pictures;
   // A diagram's shapes moved, resized, added and duplicated (shapes.js): over
   // the selection the bar makes, through the element menu's rows
   const shapes = createShapes({ root, instance, editmode, editbar, authoring, toast, debugLog });
   editmode.setShapes(shapes);
-  instance._shapes = shapes;
+  runtime.shapes = shapes;
   // a diagram's canvas: more room or less from its edges, fitted to the drawing (canvas.js)
   const canvas = createCanvas({ root, instance, editmode, editbar, toast, debugLog });
   editmode.setCanvas?.(canvas);
-  instance._canvas = canvas;
+  runtime.canvas = canvas;
 
   return { addContent, clipboard, deckSettings, findReplace, openInEditor, pictures };
 }

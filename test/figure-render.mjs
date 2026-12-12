@@ -11,7 +11,7 @@
  *
  * `data-count` counts a value up when its step arrives. A headless render
  * never paints a frame, so the count is driven here by its own clock
- * (`deck._figures.tick`): the DOM reads as written until a frame is painted,
+ * (the runtime's `figures.tick`): the DOM reads as written until a frame is painted,
  * a frame writes the value on its way there in the value's own format, and
  * the end, a step back, the overview, reduced motion and the printed page all
  * show the value as written.
@@ -56,7 +56,7 @@ window.matchMedia = (q) => (/reduced-motion/.test(q) ? { matches: false, media: 
 <script src="${path.join(root, 'dist/decklight.js')}"></script>
 <script>
 const deck = Decklight.init({ hash: true, transition: 'none' });
-const F = deck._figures;
+const F = Decklight.__runtime(deck.root).figures;
 const value = (id) => document.querySelector('#' + id + ' [data-figure]') ?? document.querySelector('#' + id);
 const box = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
 // where each value is drawn against its figure's box, and how large
@@ -71,7 +71,7 @@ setTimeout(() => {
   out.theme = { size: parseFloat(getComputedStyle(value('alone')).fontSize), body: parseFloat(sizeOf),
     accent: getComputedStyle(document.querySelector('.decklight')).getPropertyValue('--figure-ink').trim() || getComputedStyle(document.querySelector('.decklight')).getPropertyValue('--accent').trim() };
   out.chars = [...document.querySelectorAll('[data-figure]')].map((v) => v.style.getPropertyValue('--figure-chars'));
-  if (!location.search) {
+  if (!/[?&](print|capture)/.test(location.search)) {
     deck.goto(2, 0); out.alone = fig(value('alone'));
     out.aloneSlide = { dense: document.querySelector('.decklight-stage > section.active').getAttribute('data-dense'), overflow: document.querySelector('.decklight-stage > section.active').getAttribute('data-overflow') };
     const row = () => [...document.querySelectorAll('#row [data-figure]')];
@@ -127,8 +127,11 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(64)} ${detail}`);
 };
+// the page reads the runtime's drivers through Decklight.__runtime, which
+// answers only a page loaded with ?decklight-test (src/core/runtime.js)
+const testFlag = (query) => { const [q, hash] = query.split('#'); return `${q ? `${q}&` : '?'}decklight-test${hash != null ? `#${hash}` : ''}`; };
 const run = (file, query) => resultsFrom(
-  dumpDom(`file://${file}${query}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'figure-render' }), 'FIGURE', query);
+  dumpDom(`file://${file}${testFlag(query)}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'figure-render' }), 'FIGURE', query);
 
 // ── a light and a dark theme, the layouts and the count ────────────────────
 for (const theme of ['porcelain', 'aurora']) {

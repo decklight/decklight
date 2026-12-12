@@ -20,7 +20,7 @@ import { SAVE_CHORD_HINT } from './undo-chord.js';
  * @param {import('./editmode-context.js').EditContext} ctx
  */
 export function createContentEditor(ctx) {
-  const { closeElementMenu, instance, overlays, root, selectElementRow, toast, writeFetch } = ctx;
+  const { closeElementMenu, instance, overlays, root, runtime, selectElementRow, toast, writeFetch } = ctx;
   // "Edit content (HTML)" — the element's raw outerHTML, read fresh from the
   // FILE (never the live DOM: the engine mutates elements in place, so what
   // the player sees is not what a Save should write back over).
@@ -40,7 +40,7 @@ export function createContentEditor(ctx) {
   // next to the editor — you change a `y=` while looking at the box it moves.
   const editorDock = createDock({
     root,
-    reflow: () => instance._reflow?.(),
+    reflow: () => runtime.reflow?.(),
     getEl: () => contentEl,
     closeLabel: 'close (esc)',
     // in the slot, so it takes the place of whatever panel was open; not a
