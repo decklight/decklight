@@ -28,6 +28,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const SRC = readFileSync(path.join(here, '../src/core/engine.js'), 'utf8');
 // the palette's rows are data in their own module
 const ROWS = readFileSync(path.join(here, '../src/core/palette-rows.js'), 'utf8');
+// …and the ? help card in its own
+const HELP = readFileSync(path.join(here, '../src/core/help-card.js'), 'utf8');
 
 /** The `case 'x': case 'X':` labels of the deck's own key switch. */
 function boundKeys() {
@@ -62,10 +64,10 @@ function paletteRows() {
   return rows;
 }
 
-/** Every `<tr><td>KEY</td><td>what it does</td></tr>` in the ? overlay. */
+/** Every `<tr><td>KEY</td><td>what it does</td></tr>` in the ? card. */
 function helpRows() {
   const rows = [];
-  for (const m of SRC.matchAll(/<tr><td>([^<]+)<\/td><td>([^<]*)<\/td><\/tr>/g)) {
+  for (const m of HELP.matchAll(/<tr><td>([^<]+)<\/td><td>([^<]*)<\/td><\/tr>/g)) {
     rows.push({ key: m[1].trim(), what: m[2].trim() });
   }
   assert.ok(rows.length > 20, `only ${rows.length} help rows parsed`);
@@ -181,7 +183,7 @@ test('one key per action: the aliases and the palette-only toggles stay unbound'
 test('the help says which keys answer only in a context', () => {
   // ⏎ and ⌫ on a selection, the formatting chords while typing, the
   // overview's N · D · ⌫ and the inspector's E were bound and listed nowhere.
-  const ctx = [...SRC.matchAll(/<tr class="help-ctx"><td>([^<]+)<\/td><td>([^<]*)<\/td><\/tr>/g)].map((m) => m[2]);
+  const ctx = [...HELP.matchAll(/<tr class="help-ctx"><td>([^<]+)<\/td><td>([^<]*)<\/td><\/tr>/g)].map((m) => m[2]);
   for (const want of [/selected element/, /while editing text: bold/, /while editing text: highlight · strike through/, /in the overview/, /in the inspector/]) {
     assert.ok(ctx.some((t) => want.test(t)), `no context row matching ${want}`);
   }
