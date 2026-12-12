@@ -85,7 +85,7 @@ const RULES = [
   [/^(shared\/edit-routes\.mjs|cli\/edit-route-contract\.mjs|src\/core\/(request-timeout|session)\.js)$/, ALL, 'editor request routing and timeouts'],
 
   // ── subsystems, each with a harness that is about it ────────────────────
-  [/^src\/core\/narration(-captions|-hint)?\.js$/, [...NARRATION, 'record-render', 'character-render'],
+  [/^src\/core\/narration(-captions|-hint|-mic-check)?\.js$/, [...NARRATION, 'record-render', 'character-render'],
     'narration drives playback, the recorder and the character overlay'],
   [/^src\/core\/character\.js$/, ['character-render', ...NARRATION], 'the talking head'],
   [/^src\/core\/character-art\.js$/, ['character-render'], 'the head it draws'],

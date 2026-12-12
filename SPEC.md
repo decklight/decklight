@@ -2556,7 +2556,7 @@ decklight/
                  state and keyboard: themes.js (switching, packs, generator, picker), sources.js (SLIDE_SOURCES: what a
                  slide is standing on, and its editor), inspector.js + inspect-facts.js (the I key: all about the slide
                  or the selection), narration.js (voice, captions,
-                 character, the recorders; its parts in narration-*.js: narration-captions.js, the C bar; narration-hint.js, the voice-over hint), editmode.js (the probe, the event stream, undo/redo, and the
+                 character, the recorders; its parts in narration-*.js: narration-captions.js, the C bar; narration-hint.js, the voice-over hint; narration-mic-check.js, the recorder card's microphone check), editmode.js (the probe, the event stream, undo/redo, and the
                  assembly of the editor's modules, each a factory handed the one context editmode-context.js types:
                  editmode-commit.js, -lock.js, -reload.js, -fixes.js, -agent.js, -notes.js, -element.js, -slideops.js,
                  -content.js, -history.js, -wizard.js, -handover.js, -rewrite.js, -publish.js), hud.js (clock, progress, ink, transcript),
