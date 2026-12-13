@@ -29,9 +29,9 @@ module or an export that does not exist.
 `npm run verify` runs its harnesses side by side, `VERIFY_JOBS` at a time
 (half your cores, at most six; `VERIFY_JOBS=1` is the old serial run, output
 streamed), each harness rendering every page in one headless browser of its
-own. Three that measure the real clock (`record-render`, `edit-e2e` and
+own. Two that measure the real clock (`record-render` and
 `narration-render:record`) run after the rest, alone. On a 12-thread Windows
-laptop that is ~11 minutes, against ~19 serial. While you are iterating on one
+laptop that is ~8 minutes, against ~19 serial. While you are iterating on one
 subsystem, most of it is still waiting for harnesses that cannot see your
 change.
 
