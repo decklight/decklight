@@ -26,7 +26,7 @@ import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 import { linkRuntime } from '../cli/runtime-link.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -171,11 +171,11 @@ setTimeout(async () => {
 // Virtual time: the walk is ~150 ms a slide and ~300 ms a theme, so the inline
 // deck's 46 themes need ~105 s of it (a budget far past that makes Chrome's
 // teardown watchdog kill the dump before it is read)
-function render(file, ctx, budget) {
+async function render(file, ctx, budget) {
   const source = linkRuntime(readFileSync(file, 'utf8'));
   const at = source.lastIndexOf('</body>');
   writeFileSync(file, source.slice(0, at) + PROBE + source.slice(at));
-  const html = dumpDom(`file://${file}`, { fileAccess: true, budget, maxBuffer: 64 * 1024 * 1024, who: 'starter-render' });
+  const html = await dumpPage(`file://${file}`, { fileAccess: true, budget, maxBuffer: 64 * 1024 * 1024, who: 'starter-render' });
   return resultsOrExit(html, 'STARTER', ctx);
 }
 
@@ -204,7 +204,7 @@ const inline = scaffold('inline', '--inline');
 const themeCount = fs.readdirSync(path.join(pkg, 'themes')).filter((f) => f.endsWith('.css')).length;
 
 for (const [label, file, themes, budget] of [['linked', linked, 1, 30_000], ['inline', inline, themeCount, 150_000]]) {
-  const r = render(file, label, budget);
+  const r = await render(file, label, budget);
   check(`${label}: no runtime errors`, r.errors, []);
   check(`${label}: themes walked`, r.themes, themes);
   check(`${label}: every slide has notes`, r.notes, r.slides);

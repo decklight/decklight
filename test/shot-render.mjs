@@ -37,7 +37,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { chromeBin, chromeArgs } from '../tools/chrome.mjs';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 import { serveForRender, CSP } from '../cli/serve.mjs';
 
 const run = promisify(execFile);
@@ -73,7 +73,7 @@ writeFileSync(deck, `<!doctype html>
 
 // ── vuln: the old path — file:// with --allow-file-access-from-files ──────────
 const vuln = resultsOrExit(
-  dumpDom(`file://${deck}`, { fileAccess: true, budget: 5000, who: 'shot-render(vuln)', quietStderr: true }),
+  await dumpPage(`file://${deck}`, { fileAccess: true, budget: 5000, who: 'shot-render(vuln)', quietStderr: true }),
   'SHOTSEC', 'file:// + --allow-file-access-from-files');
 
 // ── fixed: the new path — http://127.0.0.1 under the present CSP ──────────────
@@ -166,7 +166,7 @@ writeFileSync(quirksDeck, `<link rel="stylesheet" href="${fileUrl('dist/deckligh
 ${TABLE_PROBE}
 `);
 const quirks = resultsOrExit(
-  dumpDom(`file://${quirksDeck}`, { budget: 5000, who: 'shot-render(quirks)', quietStderr: true }),
+  await dumpPage(`file://${quirksDeck}`, { budget: 5000, who: 'shot-render(quirks)', quietStderr: true }),
   'DOCTYPE', 'a doctype-less deck, opened as a file');
 
 console.log('shot-render results:', JSON.stringify({ vuln, fixed, cspHeader, served, quirks }, null, 2));

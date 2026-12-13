@@ -27,7 +27,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -175,14 +175,14 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(60)} ${detail}`);
 };
-const run = (query) => resultsOrExit(
-  dumpDom(`file://${file}${query}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'lines-render' }), 'LINES', query);
+const run = async (query) => resultsOrExit(
+  await dumpPage(`file://${file}${query}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'lines-render' }), 'LINES', query);
 const DIM = (v) => typeof v === 'number' && v < 1;
 const LIT = (v) => v === 1;
 
 // ── live ────────────────────────────────────────────────────────────────────
 {
-  const r = run('');
+  const r = await run('');
   check('ends lit: its last step still dims while it is on screen', DIM(r.thenLast), `opacity ${r.thenLast}`);
   check('ends lit: the next build lifts it, with no step of its own', LIT(r.thenNext), `opacity ${r.thenNext}`);
   check('ends lit: stepping back onto its last step dims again', DIM(r.thenBack), `opacity ${r.thenBack}`);
@@ -195,7 +195,7 @@ const LIT = (v) => v === 1;
 
 // ── callouts (#1182) ────────────────────────────────────────────────────────
 {
-  const r = run('');
+  const r = await run('');
   const seen = (b) => b.each.map((c) => c.seen);
   check('callouts: none before the first step', seen(r.gut0).every((v) => v === 0), JSON.stringify(seen(r.gut0)));
   check('callouts: the step\'s own arrives with it', JSON.stringify(seen(r.gut1)) === '[1,0,0]', JSON.stringify(seen(r.gut1)));
@@ -252,7 +252,7 @@ const LIT = (v) => v === 1;
 
 // ── print: every stepped block whole, unless it asks for its last step ─────
 {
-  const r = run('?print');
+  const r = await run('?print');
   check('print: a walk that ends lit is whole', LIT(r.at.lit) && LIT(r.at.then), `lit ${r.at.lit} then ${r.at.then}`);
   check('print: a plain walk is whole too', LIT(r.at.plain), `opacity ${r.at.plain}`);
   check('print: data-lines-print="last" keeps the last step', DIM(r.at.last), `opacity ${r.at.last}`);
@@ -270,13 +270,13 @@ const LIT = (v) => v === 1;
 
 // ── stills ──────────────────────────────────────────────────────────────────
 {
-  const lit = run('?capture#/4/999');
+  const lit = await run('?capture#/4/999');
   check('a still (?capture): a walk that ends lit is whole', LIT(lit.at.lit), `opacity ${lit.at.lit}`);
-  const plain = run('?capture#/3/999');
+  const plain = await run('?capture#/3/999');
   check('a still (?capture): a plain walk keeps its last step', DIM(plain.at.plain), `opacity ${plain.at.plain}`);
-  const pptx = run('?capture=print#/3/999');
+  const pptx = await run('?capture=print#/3/999');
   check('the pptx picture (?capture=print): a plain walk is whole', LIT(pptx.at.plain), `opacity ${pptx.at.plain}`);
-  const last = run('?capture=print#/5/999');
+  const last = await run('?capture=print#/5/999');
   check('the pptx picture: data-lines-print="last" keeps the last step', DIM(last.at.last), `opacity ${last.at.last}`);
 }
 

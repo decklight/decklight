@@ -26,9 +26,14 @@ module or an export that does not exist.
 
 ### `npm run test:impact`: the edit-run loop
 
-`npm run verify` is ~200s and strictly serial: one headless browser at a time,
-and `narration-render` alone is a third of it. While you are iterating on one
-subsystem, most of that is waiting for harnesses that cannot see your change.
+`npm run verify` runs its harnesses side by side, `VERIFY_JOBS` at a time
+(half your cores, at most six; `VERIFY_JOBS=1` is the old serial run, output
+streamed), each harness rendering every page in one headless browser of its
+own. Three that measure the real clock (`record-render`, `edit-e2e` and
+`narration-render:record`) run after the rest, alone. On a 12-thread Windows
+laptop that is ~11 minutes, against ~19 serial. While you are iterating on one
+subsystem, most of it is still waiting for harnesses that cannot see your
+change.
 
 ```sh
 npm run test:impact                 # what would run, against origin/main
@@ -37,8 +42,8 @@ npm run test:impact -- --since main # compare against another ref
 npm run test:impact -- src/core/review.js   # ask about explicit paths
 ```
 
-Editing `src/core/review.js` selects `review-render` alone: **8s instead of
-200s**. The map lives in `tools/test-impact.mjs`; add a rule when you add a
+Editing `src/core/review.js` selects `review-render` alone: **15s instead of
+11 minutes**. The map lives in `tools/test-impact.mjs`; add a rule when you add a
 harness, and `test/test-impact.test.mjs` will tell you if the two lists drift.
 
 Two things it deliberately does **not** do. It never picks unit tests: `npm test`

@@ -28,7 +28,7 @@
  *             `&nosrv`: nothing to write with, so the browser still gets them)
  */
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { modeResults } from './harness.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -148,21 +148,20 @@ async function bootSayBridge() {
   return { url: relayUrl, stop };
 }
 
-function run(mode, extra = '') {
-  // quietStderr: a headless Chrome on a machine with no D-Bus/UPower prints
-  // pages of unrelated noise that would bury the actual result
+// One browser for every mode, a fresh page (and storage) for each (#1157).
+const pageUrl = pathToFileURL(page).href;
+
+async function run(mode, extra = '') {
   // modeResults never throws: no marker, a dead Chrome or the wall clock
   // running out all come back as a failed result (`crashed`), so the modes
   // after this one still run and the summary is still printed (#1156).
-  const dump = (ctx) => modeResults(`file://${page}?mode=${mode}${extra}`, {
-    fileAccess: true, budget: BUDGET(mode), quietStderr: true,
-    who: 'narration-render', timeout: MODE_WALL_MS,
-  }, 'NARRATION', ctx);
-  const r = dump(`mode=${mode}${extra}`);
+  const dump = (ctx) => modeResults(`${pageUrl}?mode=${mode}${extra}`,
+    { budget: BUDGET(mode), timeout: MODE_WALL_MS, fileAccess: true, who: 'narration-render' }, 'NARRATION', ctx);
+  const r = await dump(`mode=${mode}${extra}`);
   if (!r.hung) return r;
-  console.log(`     ${mode}: no answer within ${MODE_WALL_MS / 1000}s — killed, retrying once`);
+  console.log(`     ${mode}: no answer within ${MODE_WALL_MS / 1000}s — closed, retrying once`);
   stalled.push(mode);
-  const again = dump(`mode=${mode}${extra} (retry)`);
+  const again = await dump(`mode=${mode}${extra} (retry)`);
   if (!again.hung) return again;
   // Reported like any other verdict rather than as a Node stack: this is a
   // harness saying which mode hung, which is the whole answer somebody
@@ -170,7 +169,7 @@ function run(mode, extra = '') {
   return {
     ...again,
     exception: `STUCK — no answer within ${MODE_WALL_MS / 1000}s, twice.`
-      + ' Its virtual clock never drained; the browser was killed both times.',
+      + ' Its virtual clock never drained; its page was closed both times.',
   };
 }
 
@@ -204,7 +203,7 @@ for (const mode of (only.length ? MODES.filter((m) => only.includes(m) || only.i
   // simply grown. A number per mode makes the next occurrence readable from the
   // log alone, and makes drift visible before it becomes a failure.
   const at = Date.now();
-  const r = run(m, (extra ? `&${extra}` : '') + (bridge ? `&bridge=${encodeURIComponent(bridge.url)}` : ''));
+  const r = await run(m, (extra ? `&${extra}` : '') + (bridge ? `&bridge=${encodeURIComponent(bridge.url)}` : ''));
   if (bridge) await bridge.stop();
   const took = Date.now() - at;
   slowest = Math.max(slowest, took);

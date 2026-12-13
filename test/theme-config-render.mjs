@@ -23,7 +23,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpPage, resultsFrom } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -99,7 +99,7 @@ let bad = 0;
 for (const [what, url, query, ok] of CASES) {
   let r;
   try {
-    r = resultsFrom(dumpDom(url + query, { fileAccess: true, budget: 3000, quietStderr: true, who: 'theme-config-render' }),
+    r = resultsFrom(await dumpPage(url + query, { fileAccess: true, budget: 3000, quietStderr: true, who: 'theme-config-render' }),
       'THEMECONFIG', what);
   } catch (e) {
     r = { exception: String(e.message || e) };

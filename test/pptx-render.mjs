@@ -35,7 +35,11 @@ import { zipEntries, zipRead } from '../tools/zip.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const CLI = path.join(root, 'cli', 'decklight.mjs');
-const BUDGET_MS = 60_000;
+// Alone, a minute. Beside five other harnesses (`npm run verify` runs them side
+// by side, and says so in VERIFY_SHARED) the CLI's Chrome per slide waits on
+// everyone else's: one run took 3-4s alone and over 60s in the pool (#1157). A
+// deadlock still never finishes, so four minutes catches it just the same.
+const BUDGET_MS = process.env.VERIFY_SHARED ? 240_000 : 60_000;
 
 const dir = mkdtempSync(path.join(tmpdir(), 'decklight-pptx-render-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));

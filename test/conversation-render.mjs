@@ -21,7 +21,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -166,12 +166,12 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(66)} ${detail}`);
 };
-const run = (file, query) => resultsOrExit(
-  dumpDom(`file://${file}${query}`, { fileAccess: true, budget: 6000, quietStderr: true, who: 'conversation-render' }), 'CONVERSATION', query);
+const run = async (file, query) => resultsOrExit(
+  await dumpPage(`file://${file}${query}`, { fileAccess: true, budget: 6000, quietStderr: true, who: 'conversation-render' }), 'CONVERSATION', query);
 
 // ── a light and a dark theme ───────────────────────────────────────────────
 for (const theme of ['porcelain', 'aurora']) {
-  const r = run(deckFile(theme), '');
+  const r = await run(deckFile(theme), '');
   const t = `${theme}:`;
   check(`${t} each turn says who speaks, a tool its name, a thought and a call theirs`,
     JSON.stringify(r.labels) === JSON.stringify(['"user"', '"agent · thinking"', '"agent · calls a tool"', '"tool · get_order"', '"agent"']), r.labels.join(' | '));
@@ -203,7 +203,7 @@ for (const theme of ['porcelain', 'aurora']) {
 
 // ── print: every conversation whole, shrunk to fit its page ────────────────
 {
-  const r = run(deckFile('aurora'), '?print');
+  const r = await run(deckFile('aurora'), '?print');
   const by = Object.fromEntries(r.printed.map((p) => [p.id, p]));
   check('print: a short one at its own size', by.short.scale === '1' && by.short.whole, JSON.stringify(by.short));
   check('print: a long one shrunk to fit, whole', Number(by.long.scale) < 1 && by.long.whole && by.side.whole && Number(by.side.scale) < 1,

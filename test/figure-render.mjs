@@ -20,7 +20,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -130,12 +130,12 @@ const check = (label, ok, detail) => {
 // the page reads the runtime's drivers through Decklight.__runtime, which
 // answers only a page loaded with ?decklight-test (src/core/runtime.js)
 const testFlag = (query) => { const [q, hash] = query.split('#'); return `${q ? `${q}&` : '?'}decklight-test${hash != null ? `#${hash}` : ''}`; };
-const run = (file, query) => resultsOrExit(
-  dumpDom(`file://${file}${testFlag(query)}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'figure-render' }), 'FIGURE', query);
+const run = async (file, query) => resultsOrExit(
+  await dumpPage(`file://${file}${testFlag(query)}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'figure-render' }), 'FIGURE', query);
 
 // ── a light and a dark theme, the layouts and the count ────────────────────
 for (const theme of ['porcelain', 'aurora']) {
-  const r = run(deckFile(theme), '');
+  const r = await run(deckFile(theme), '');
   const t = `${theme}:`;
   check(`${t} alone, the value is the theme's size, several times the body`, Math.abs(r.alone.size - 4.5 * r.theme.body) < 0.5 && r.alone.inside,
     `${r.alone.size}px on a ${r.theme.body}px body`);
@@ -164,7 +164,7 @@ for (const theme of ['porcelain', 'aurora']) {
 
 // ── print: every value as written, nothing counting ────────────────────────
 {
-  const r = run(deckFile('aurora'), '?print');
+  const r = await run(deckFile('aurora'), '?print');
   check('print: every value as written, none counting', r.running === 0 && r.printed.every((v) => !v.counting)
     && r.printed.map((v) => v.text).join(' ') === '94% $1.2M 94% 3× 1,500 $12,500,000 42 -12.5%', r.printed.map((v) => v.text).join(' '));
   check('print: every value inside its figure', r.printed.every((v) => v.inside), r.printed.filter((v) => !v.inside).map((v) => v.text).join(' ') || 'all');

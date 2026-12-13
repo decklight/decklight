@@ -26,7 +26,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom } from './harness.mjs';
+import { dumpPage } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -88,8 +88,8 @@ const check = (label, ok, detail) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(42)} ${detail}`);
 };
 
-function run(deckFile, query) {
-  const html = dumpDom(`file://${deckFile}?${query}`,
+async function run(deckFile, query) {
+  const html = await dumpPage(`file://${deckFile}?${query}`,
     { fileAccess: true, budget: 5000, quietStderr: true, who: 'pin-render' });
   const m = html.match(/DECKLIGHT-PIN-RESULTS ([^<]+)/);
   if (!m) throw new Error('pin-render: no results in the dumped DOM');
@@ -101,7 +101,7 @@ for (const [layout, label] of [['', 'auto'], ['split', 'split']]) {
   for (const [query, how] of [['', 'deep link'], ['walk=1', 'stepped to']]) {
     // '#/2/0' is the deep link the report used: straight to the slide on load
     const url = query ? `${query}#/2/0` : '#/2/0';
-    const r = run(deckFile, url);
+    const r = await run(deckFile, url);
     check(`${label}, ${how}: measured`, r.pinned && r.measured && r.pinSpace !== '',
       `pinned=${r.pinned} --pin-space=${r.pinSpace || '(unset)'}`);
     // the whole bug, in one number: content must start below the header

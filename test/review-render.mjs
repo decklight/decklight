@@ -13,7 +13,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 import { indexDeckFile } from '../cli/comments.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -21,14 +21,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, 'review.html');
 
 let bad = 0;
-const run = (mode, extra = '') => resultsOrExit(
-  dumpDom(`file://${page}?mode=${mode}${extra}`, {
+const run = async (mode, extra = '') => resultsOrExit(
+  await dumpPage(`file://${page}?mode=${mode}${extra}`, {
     budget: 30_000, fileAccess: true, quietStderr: true, who: 'review-render',
   }), 'REVIEW', `mode=${mode}`);
 
 // ── the seam ──────────────────────────────────────────────────────────────
 {
-  const r = run('reviewer');
+  const r = await run('reviewer');
   const ok = r.PASS === true;
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} reviewer   composer on the slide you are looking at=${r.saysWhichSlide}`
@@ -52,7 +52,7 @@ const run = (mode, extra = '') => resultsOrExit(
 
 // ── the panel docks beside the slide ──────────────────────────────────────
 {
-  const r = run('dock');
+  const r = await run('dock');
   const ok = r.PASS === true;
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} dock       opens docked right=${r.defaultFloat}`
@@ -70,7 +70,7 @@ const run = (mode, extra = '') => resultsOrExit(
 
 // ── the deck moves under the comments ─────────────────────────────────────
 {
-  const r = run('moved', '&seed');
+  const r = await run('moved', '&seed');
   const ok = r.PASS === true;
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} moved      found the moved slide=${r.foundTheMovedSlide}`
@@ -83,7 +83,7 @@ const run = (mode, extra = '') => resultsOrExit(
 
 // ── the author's side ─────────────────────────────────────────────────────
 {
-  const r = run('write', '&seed');
+  const r = await run('write', '&seed');
   const ok = r.PASS === true;
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} author     the panel writes for an author too=${r.editCanWrite}`

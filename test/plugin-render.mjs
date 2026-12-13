@@ -49,7 +49,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 import { chromeMarkup, injectChrome } from '../cli/plugin.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -57,8 +57,8 @@ const root = path.resolve(here, '..');
 const dir = mkdtempSync(path.join(tmpdir(), 'decklight-plugin-'));
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
 
-const render = (file, budget = 20000) =>
-  dumpDom(`file://${file}`, { fileAccess: true, budget, quietStderr: true, who: 'plugin-render' });
+const render = async (file, budget = 20000) =>
+  await dumpPage(`file://${file}`, { fileAccess: true, budget, quietStderr: true, who: 'plugin-render' });
 
 /**
  * Insert before the document's own `</body>` — the LAST one. A bundled deck
@@ -143,7 +143,7 @@ const CONTAIN_PROBE = `<script>
 const containPage = path.join(dir, 'contained.html');
 writeFileSync(containPage,
   atBodyEnd(injectChrome(readFileSync(bundled, 'utf8'), [plugin('hostile', HOSTILE)]), CONTAIN_PROBE));
-const contained = resultsOrExit(render(containPage), 'PLUGIN', 'containment');
+const contained = resultsOrExit(await render(containPage), 'PLUGIN', 'containment');
 
 // ── page two: delivery ─────────────────────────────────────────────────────
 
@@ -194,7 +194,7 @@ ${instrumented}
   }, 2500);
 </script>
 </body></html>`);
-const delivery = resultsOrExit(render(deliveryPage, 8000), 'DELIVERY', 'delivery');
+const delivery = resultsOrExit(await render(deliveryPage, 8000), 'DELIVERY', 'delivery');
 
 // ── page three: policy ─────────────────────────────────────────────────────
 // A srcdoc frame is never fetched, so `frame-src` has no URL to judge and it
@@ -221,7 +221,7 @@ ${chromeMarkup([plugin('probe', "parent.postMessage({__probe:1,ran:true,origin:l
   }, 1500);
 </script>
 </body></html>`);
-const policy = resultsOrExit(render(policyPage, 8000), 'POLICY', 'policy');
+const policy = resultsOrExit(await render(policyPage, 8000), 'POLICY', 'policy');
 
 // ── the verdict ────────────────────────────────────────────────────────────
 

@@ -6,11 +6,11 @@
 
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom } from './harness.mjs';
+import { dumpPage } from './harness.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-const dump = (url) => dumpDom(url, {
+const dump = async (url) => await dumpPage(url, {
   budget: 5000, maxBuffer: 64 * 1024 * 1024,
   // autoplay flag: the background-video checks call play() on a muted <video>
   // — allowed by policy anyway, but pinned here so the assertion can never
@@ -40,7 +40,7 @@ const deckUrl = 'file://' + resolve(here, '../demo/smoke.html');
 
 // --- default load ---------------------------------------------------------
 {
-  const html = dump(deckUrl);
+  const html = await dump(deckUrl);
   const s = sink(html);
   check('no runtime errors', s.errors, 'none');
   check('slide count', s.slides, '21');
@@ -135,13 +135,13 @@ const deckUrl = 'file://' + resolve(here, '../demo/smoke.html');
 // smoke.html scrubs the onboarding flags on every load, so an unseen embedded
 // deck would auto-show the welcome were it not guarded — this proves the guard.
 {
-  const html = dump(deckUrl + '?embedded');
+  const html = await dump(deckUrl + '?embedded');
   check('embedded: no first-run welcome', /decklight-welcome"/.test(html), false);
 }
 
 // --- deep link: slide 1, step 2 -------------------------------------------
 {
-  const html = dump(deckUrl + '#/1/2');
+  const html = await dump(deckUrl + '#/1/2');
   const section = html.match(/<section[^>]*data-slide-index="1"[\s\S]*?<\/section>/)[0];
   const done = (section.match(/data-build-state="(done|current)"/g) || []).length;
   const pending = (section.match(/data-build-state="pending"/g) || []).length;
@@ -154,7 +154,7 @@ const deckUrl = 'file://' + resolve(here, '../demo/smoke.html');
 
 // --- print mode ------------------------------------------------------------
 {
-  const html = dump(deckUrl + '?print');
+  const html = await dump(deckUrl + '?print');
   check('print: everything built',
     (html.match(/data-build-state="pending"/g) || []).length, 0);
   check('print: print class set', /decklight-print/.test(html), true);
@@ -175,7 +175,7 @@ const deckUrl = 'file://' + resolve(here, '../demo/smoke.html');
 
 // --- print variant: ?print=handout (3-up pages with ruled note lines) ------
 {
-  const html = dump(deckUrl + '?print=handout');
+  const html = await dump(deckUrl + '?print=handout');
   check('handout: ceil(20/3) = 7 pages',
     (html.match(/class="print-page print-handout"/g) || []).length, 7);
   check('handout: every slide gets a slot',
@@ -188,7 +188,7 @@ const deckUrl = 'file://' + resolve(here, '../demo/smoke.html');
 
 // --- print variant: ?print=notes (one page per slide, notes underneath) ----
 {
-  const html = dump(deckUrl + '?print=notes');
+  const html = await dump(deckUrl + '?print=notes');
   check('notes: one page per slide',
     (html.match(/class="print-page print-notes-page"/g) || []).length, 21);
   check('notes: a notes block on every page',
@@ -215,7 +215,7 @@ const deckUrl = 'file://' + resolve(here, '../demo/smoke.html');
 // renders smoke.html.
 {
   const introUrl = 'file://' + resolve(here, '../demo/intro.html');
-  const html = dump(introUrl);
+  const html = await dump(introUrl);
   check('intro: 12 slides', /data-slide-index="12"/.test(html) && !/data-slide-index="13"/.test(html), true);
   check('intro: no clipped slides', /data-overflow/.test(html), false);
   check('intro: terminal cast parsed (a real terminal, not the error box)',

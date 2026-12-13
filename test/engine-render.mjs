@@ -16,7 +16,7 @@
  * same way and for the same reason (#439).
  */
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { modeResults } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -63,11 +63,13 @@ const started = Date.now();
 // before it reports: what test/harness-loop.test.mjs uses to prove one dead
 // mode is reported and the modes after it still run (#1156).
 const crash = process.argv.find((a) => a.startsWith('--crash='))?.slice('--crash='.length);
+// One browser for every mode, a fresh page (and storage) for each (#1157).
+const pageUrl = pathToFileURL(page).href;
 for (const mode of running) {
-  // A page that never reports, a Chrome that dies or a dump that runs out of
+  // A page that never reports, a Chrome that dies or a page that runs out of
   // wall clock is a FAIL line for this mode, not the end of the harness.
-  const r = modeResults(`file://${page}?mode=${mode}&decklight-test${mode === crash ? '&crash' : ''}`,
-    { fileAccess: true, budget: 30000, quietStderr: true, who: 'engine-render' }, 'ENGINE', `mode=${mode}`);
+  const r = await modeResults(`${pageUrl}?mode=${mode}&decklight-test${mode === crash ? '&crash' : ''}`,
+    { budget: 30000, fileAccess: true, who: 'engine-render' }, 'ENGINE', `mode=${mode}`);
   const ok = r.PASS === true;
   if (!ok) bad++;
   const flags = Object.entries(r)

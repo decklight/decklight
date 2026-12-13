@@ -31,7 +31,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 import { stripUnaccounted } from '../cli/audit.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -101,17 +101,17 @@ setTimeout(() => {
 }, 400);
 </script>`;
 
-function render(name, html) {
+async function render(name, html) {
   const file = path.join(dir, `${name}.html`);
   writeFileSync(file, atBodyEnd(html, PROBE(name)));
-  const dom = dumpDom(`file://${file}`,
+  const dom = await dumpPage(`file://${file}`,
     { fileAccess: true, budget: 8000, quietStderr: true, who: 'strict-render' });
   return resultsOrExit(dom, 'STRICT', name);
 }
 
-const A = render('clean', clean);
-const B = render('poisoned', poisoned);
-const C = render('stripped', stripped);
+const A = await render('clean', clean);
+const B = await render('poisoned', poisoned);
+const C = await render('stripped', stripped);
 
 let bad = 0;
 const check = (label, ok, detail) => {
