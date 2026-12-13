@@ -58,7 +58,7 @@ export function partNames(src) {
 }
 
 /** Every property name the DOM and the ES libraries declare. */
-function libNames(repo) {
+export function libNames(repo) {
   const require = createRequire(join(repo, 'package.json'));
   const lib = dirname(require.resolve('typescript/lib/lib.dom.d.ts'));
   const names = new Set();

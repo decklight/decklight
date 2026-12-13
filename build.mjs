@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { parseDescribe, versionLine } from './cli/util.mjs';
 import { narrationProps } from './tools/narration-props.mjs';
+import { browserRoutesSource, editRouteProps } from './tools/edit-routes-browser.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const playerPath = resolve(here, 'src/terminal/player.mjs');
@@ -83,6 +84,18 @@ const temmlPrebuilt = {
   },
 };
 
+// The edit route table without its body schemas, which only the server reads:
+// see tools/edit-routes-browser.mjs.
+const browserRoutes = {
+  name: 'browser-routes',
+  setup(b) {
+    b.onLoad({ filter: /[\\/]shared[\\/]edit-routes\.mjs$/ }, (args) => ({
+      contents: browserRoutesSource(readFileSync(args.path, 'utf8'), here),
+      loader: 'js',
+    }));
+  },
+};
+
 const virtualTerminal = {
   name: 'virtual-terminal',
   setup(b) {
@@ -122,8 +135,9 @@ const versionStamp = versionLine(runtimeVersion, buildInfo).replace(/^decklight 
 
 // The narration's parts share one context object each (#1149). esbuild keeps
 // property names whole, so their names are listed for it to shorten: see
-// tools/narration-props.mjs for which names qualify and why that is safe.
-const mangled = narrationProps(here);
+// tools/narration-props.mjs for which names qualify and why that is safe. The
+// edit route table's keys are shortened too (tools/edit-routes-browser.mjs).
+const mangled = [...narrationProps(here), ...editRouteProps(here)];
 const browserBuild = {
   bundle: true,
   minify: true,
@@ -131,7 +145,7 @@ const browserBuild = {
   sourcemap: true,
   format: 'iife',
   banner: { js: `/*! Decklight v${runtimeVersion} — Copyright 2026 Gilles Philippart — SPDX-License-Identifier: Apache-2.0 · ${versionStamp} */` },
-  plugins: [virtualTerminal, temmlPrebuilt],
+  plugins: [virtualTerminal, temmlPrebuilt, browserRoutes],
   define: {
     __DECKLIGHT_THEMES__: JSON.stringify(shippedThemes),
     __DECKLIGHT_PACKS__: JSON.stringify(packs),
