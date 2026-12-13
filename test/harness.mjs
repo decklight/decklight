@@ -66,14 +66,53 @@ export function dumpDom(url, {
   });
 }
 
-/** Pull the `DECKLIGHT-<NAME>-RESULTS {json}` object a harness page emits. */
+/** The words a page with no results marker is reported in. CI logs match on them. */
+export const NO_MARKER = 'no results marker found in rendered DOM';
+
+/**
+ * Pull the `DECKLIGHT-<NAME>-RESULTS {json}` object a harness page emits.
+ *
+ * A page that never wrote its marker (it threw before reporting, or Chrome
+ * died mid-render) is a FAILED RESULT, not the end of the process: it comes
+ * back as `{ PASS: false, crashed: true, exception }`. A harness that loops
+ * over modes reports that mode and goes on to the next (#1156); one that has
+ * nothing to go on to calls `resultsOrExit`.
+ */
 export function resultsFrom(html, name, ctx = '') {
   const m = html.match(new RegExp(`DECKLIGHT-${name}-RESULTS (\\{[\\s\\S]*?\\})\\s*<`));
-  if (!m) {
-    console.error(`${name.toLowerCase()}-render: no results marker found in rendered DOM${ctx ? ` (${ctx})` : ''}`);
+  if (!m) return { PASS: false, crashed: true, exception: `${NO_MARKER}${ctx ? ` (${ctx})` : ''}` };
+  return JSON.parse(m[1]);
+}
+
+/**
+ * `resultsFrom` for a harness with nothing left to run after a page that did
+ * not report: print what it always printed and exit 1.
+ */
+export function resultsOrExit(html, name, ctx = '') {
+  const r = resultsFrom(html, name, ctx);
+  if (r.crashed) {
+    console.error(`${name.toLowerCase()}-render: ${r.exception}`);
     process.exit(1);
   }
-  return JSON.parse(m[1]);
+  return r;
+}
+
+/**
+ * Render one mode and read its results, never throwing: a dump that ran out
+ * of wall clock, or a Chrome that died, comes back as a failed result naming
+ * what happened, so the modes after it still run.
+ */
+export function modeResults(url, opts, name, ctx = '') {
+  let html;
+  try {
+    html = dumpDom(url, opts);
+  } catch (e) {
+    const exception = timedOut(e)
+      ? `timed out after ${Math.round((opts.timeout ?? WALL_CLOCK_MS) / 1000)}s`
+      : `chrome failed: ${String(e?.message ?? e).split('\n')[0]}`;
+    return { PASS: false, crashed: true, timedOut: timedOut(e), exception: `${exception}${ctx ? ` (${ctx})` : ''}` };
+  }
+  return resultsFrom(html, name, ctx);
 }
 
 /**
@@ -83,7 +122,7 @@ export function resultsFrom(html, name, ctx = '') {
  */
 export function runResultsPage(page, name, opts = {}) {
   const label = `${name.toLowerCase()}-render`;
-  const results = resultsFrom(dumpDom(`file://${page}`, { fileAccess: true, budget: 60000, who: label, ...opts }), name);
+  const results = resultsOrExit(dumpDom(`file://${page}`, { fileAccess: true, budget: 60000, who: label, ...opts }), name);
   console.log(`${label} results:`, JSON.stringify(results, null, 2));
   if (results.PASS !== true) { console.error(`${label}: FAILED`); process.exit(1); }
   console.log(`${label}: PASS`);

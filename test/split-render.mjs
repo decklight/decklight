@@ -21,7 +21,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -103,7 +103,7 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(40)} ${detail}`);
 };
-const run = (file) => resultsFrom(
+const run = (file) => resultsOrExit(
   dumpDom(`file://${file}`, { fileAccess: true, budget: 5000, quietStderr: true, who: 'split-render' }),
   'SPLIT', file);
 
@@ -157,7 +157,7 @@ setTimeout(() => {
   });
 }, 400);
 </script></body></html>`);
-  const r = resultsFrom(
+  const r = resultsOrExit(
     dumpDom(`file://${file}`, { fileAccess: true, budget: 5000, quietStderr: true, who: 'split-render' }),
     'SPLIT', 'the SPEC COMPARISON_SLIDES recipe');
   check('recipe: two columns', r.columns === 2, `${r.columns} columns`);
@@ -218,7 +218,7 @@ setTimeout(() => {
   });
 }, 400);
 </script></body></html>`);
-  const r = resultsFrom(
+  const r = resultsOrExit(
     dumpDom(`file://${file}`, { fileAccess: true, budget: 5000, quietStderr: true, who: 'split-render' }),
     'SPLIT', 'split + hand-rolled column shell');
   check('conflict: the mixed slide is marked', r.flagged === true, `data-split-conflict=${r.flagged}`);

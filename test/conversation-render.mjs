@@ -21,7 +21,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -166,7 +166,7 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(66)} ${detail}`);
 };
-const run = (file, query) => resultsFrom(
+const run = (file, query) => resultsOrExit(
   dumpDom(`file://${file}${query}`, { fileAccess: true, budget: 6000, quietStderr: true, who: 'conversation-render' }), 'CONVERSATION', query);
 
 // ── a light and a dark theme ───────────────────────────────────────────────

@@ -26,7 +26,7 @@ import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 import { linkRuntime } from '../cli/runtime-link.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -176,7 +176,7 @@ function render(file, ctx, budget) {
   const at = source.lastIndexOf('</body>');
   writeFileSync(file, source.slice(0, at) + PROBE + source.slice(at));
   const html = dumpDom(`file://${file}`, { fileAccess: true, budget, maxBuffer: 64 * 1024 * 1024, who: 'starter-render' });
-  return resultsFrom(html, 'STARTER', ctx);
+  return resultsOrExit(html, 'STARTER', ctx);
 }
 
 let failures = 0;

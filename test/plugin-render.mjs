@@ -49,7 +49,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 import { chromeMarkup, injectChrome } from '../cli/plugin.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -143,7 +143,7 @@ const CONTAIN_PROBE = `<script>
 const containPage = path.join(dir, 'contained.html');
 writeFileSync(containPage,
   atBodyEnd(injectChrome(readFileSync(bundled, 'utf8'), [plugin('hostile', HOSTILE)]), CONTAIN_PROBE));
-const contained = resultsFrom(render(containPage), 'PLUGIN', 'containment');
+const contained = resultsOrExit(render(containPage), 'PLUGIN', 'containment');
 
 // ── page two: delivery ─────────────────────────────────────────────────────
 
@@ -194,7 +194,7 @@ ${instrumented}
   }, 2500);
 </script>
 </body></html>`);
-const delivery = resultsFrom(render(deliveryPage, 8000), 'DELIVERY', 'delivery');
+const delivery = resultsOrExit(render(deliveryPage, 8000), 'DELIVERY', 'delivery');
 
 // ── page three: policy ─────────────────────────────────────────────────────
 // A srcdoc frame is never fetched, so `frame-src` has no URL to judge and it
@@ -221,7 +221,7 @@ ${chromeMarkup([plugin('probe', "parent.postMessage({__probe:1,ran:true,origin:l
   }, 1500);
 </script>
 </body></html>`);
-const policy = resultsFrom(render(policyPage, 8000), 'POLICY', 'policy');
+const policy = resultsOrExit(render(policyPage, 8000), 'POLICY', 'policy');
 
 // ── the verdict ────────────────────────────────────────────────────────────
 

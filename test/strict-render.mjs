@@ -31,7 +31,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 import { stripUnaccounted } from '../cli/audit.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -106,7 +106,7 @@ function render(name, html) {
   writeFileSync(file, atBodyEnd(html, PROBE(name)));
   const dom = dumpDom(`file://${file}`,
     { fileAccess: true, budget: 8000, quietStderr: true, who: 'strict-render' });
-  return resultsFrom(dom, 'STRICT', name);
+  return resultsOrExit(dom, 'STRICT', name);
 }
 
 const A = render('clean', clean);

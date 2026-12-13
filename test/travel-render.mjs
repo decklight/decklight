@@ -22,7 +22,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -164,7 +164,7 @@ const check = (label, ok, detail) => {
 // the page reads the runtime's drivers through Decklight.__runtime, which
 // answers only a page loaded with ?decklight-test (src/core/runtime.js)
 const testFlag = (query) => { const [q, hash] = query.split('#'); return `${q ? `${q}&` : '?'}decklight-test${hash != null ? `#${hash}` : ''}`; };
-const run = (file, query) => resultsFrom(
+const run = (file, query) => resultsOrExit(
   dumpDom(`file://${file}${testFlag(query)}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'travel-render' }), 'TRAVEL', query);
 const near = (a, b, d = 1.5) => !!a && !!b && Math.abs(a.x - b.x) <= d && Math.abs(a.y - b.y) <= d;
 const j = (v) => JSON.stringify(v);

@@ -13,7 +13,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 import { indexDeckFile } from '../cli/comments.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -21,7 +21,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, 'review.html');
 
 let bad = 0;
-const run = (mode, extra = '') => resultsFrom(
+const run = (mode, extra = '') => resultsOrExit(
   dumpDom(`file://${page}?mode=${mode}${extra}`, {
     budget: 30_000, fileAccess: true, quietStderr: true, who: 'review-render',
   }), 'REVIEW', `mode=${mode}`);
