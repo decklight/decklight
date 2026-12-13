@@ -14,7 +14,7 @@
 // access: the debugging port is bound to loopback and lives only as long as the
 // browser, which is killed in `close()`.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,7 +45,17 @@ export async function launchBrowser(bin, { signal, startupMs = 15000, args = [] 
   const cleanup = async () => {
     signal?.removeEventListener('abort', abort);
     if (child.exitCode === null && child.signalCode === null) child.kill();
-    await exited;
+    // `close` waits for every holder of Chrome's stderr, and on Windows a
+    // helper process can outlive the browser holding it: the wait never ended,
+    // and the open pipe kept a harness that had printed PASS running until
+    // verify killed it (pin-render, 180s). So the wait is bounded: past it the
+    // whole tree is ended and the pipe let go of, and the process can exit.
+    if (!await Promise.race([exited.then(() => true), delay(3000, false, { ref: false })])) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+      child.stderr?.destroy();
+      await Promise.race([exited, delay(2000, undefined, { ref: false })]);
+      child.unref();
+    }
     try {
       rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
     } catch (error) {
