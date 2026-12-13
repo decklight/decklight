@@ -29,6 +29,13 @@ test('harness: a page with its marker gives back the object it wrote', () => {
   assert.deepEqual(resultsOrExit(html, 'ENGINE'), { PASS: true, opened: true });
 });
 
+test('harness: a page reporting its own timedOut is not taken for a hung dump', () => {
+  // narration's livetimeout mode reports timedOut: true when it passes
+  const r = resultsFrom('<pre>DECKLIGHT-NARRATION-RESULTS {"timedOut":true,"PASS":true}</pre>', 'NARRATION');
+  assert.equal(r.PASS, true);
+  assert.equal(r.hung, undefined);
+});
+
 test('harness: resultsOrExit says what it always said and exits 1', () => {
   const url = pathToFileURL(join(here, 'harness.mjs')).href;
   const res = spawnSync(process.execPath, ['--input-type=module', '-e',

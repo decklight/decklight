@@ -101,6 +101,11 @@ export function resultsOrExit(html, name, ctx = '') {
  * Render one mode and read its results, never throwing: a dump that ran out
  * of wall clock, or a Chrome that died, comes back as a failed result naming
  * what happened, so the modes after it still run.
+ *
+ * A dump the wall clock ended is flagged `hung`, a name no harness page
+ * reports: `timedOut` was the first choice, and narration's `livetimeout`
+ * mode reports a `timedOut` of its own, so a mode that passed was rerun and
+ * called STUCK.
  */
 export function modeResults(url, opts, name, ctx = '') {
   let html;
@@ -110,7 +115,7 @@ export function modeResults(url, opts, name, ctx = '') {
     const exception = timedOut(e)
       ? `timed out after ${Math.round((opts.timeout ?? WALL_CLOCK_MS) / 1000)}s`
       : `chrome failed: ${String(e?.message ?? e).split('\n')[0]}`;
-    return { PASS: false, crashed: true, timedOut: timedOut(e), exception: `${exception}${ctx ? ` (${ctx})` : ''}` };
+    return { PASS: false, crashed: true, hung: timedOut(e), exception: `${exception}${ctx ? ` (${ctx})` : ''}` };
   }
   return resultsFrom(html, name, ctx);
 }

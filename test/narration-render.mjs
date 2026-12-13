@@ -159,11 +159,11 @@ function run(mode, extra = '') {
     who: 'narration-render', timeout: MODE_WALL_MS,
   }, 'NARRATION', ctx);
   const r = dump(`mode=${mode}${extra}`);
-  if (!r.timedOut) return r;
+  if (!r.hung) return r;
   console.log(`     ${mode}: no answer within ${MODE_WALL_MS / 1000}s — killed, retrying once`);
   stalled.push(mode);
   const again = dump(`mode=${mode}${extra} (retry)`);
-  if (!again.timedOut) return again;
+  if (!again.hung) return again;
   // Reported like any other verdict rather than as a Node stack: this is a
   // harness saying which mode hung, which is the whole answer somebody
   // needed and could not get from "KILLED after 180s".
