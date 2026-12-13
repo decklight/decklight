@@ -26,7 +26,7 @@
     "decklight"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "author": "Gilles Philippart <gilles.philippart@gmail.com>",
   "license": "Apache-2.0"

@@ -51,7 +51,7 @@
     "e2e:edit": "node test/edit-e2e.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",
