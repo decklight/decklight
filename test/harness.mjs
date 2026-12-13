@@ -154,6 +154,11 @@ const WINDOW = /^--window-size=(\d+),(\d+)$/;
 // The sandbox is still the sandbox — an opaque origin stays opaque.
 const ONE_PROCESS = ['--disable-features=IsolateOrigins,site-per-process', '--disable-site-isolation-trials'];
 
+// Chrome 159 gives a window opened over CDP an infobar that `--dump-dom`'s
+// window never had: 56px off the page's height (493 → 437 on Linux), which
+// failed CI's `display` and `historydetails` modes and passed on 149/150.
+const NO_INFOBAR = ['--disable-infobars'];
+
 // The window a `--dump-dom` Chrome opens, 780×580 outside, which every harness
 // page was written against (758×482 of it is page on Windows, 780×493 on
 // Linux). A target made over CDP gets whatever window that Chrome version
@@ -163,7 +168,7 @@ const DUMP_WINDOW = { width: 780, height: 580 };
 async function renderIn(url, { budget, fileAccess, extraFlags, who, timeout }) {
   const size = extraFlags.map((flag) => flag.match(WINDOW)).find(Boolean);
   const flags = extraFlags.filter((flag) => !WINDOW.test(flag));
-  const browser = await browserFor(who, [...ONE_PROCESS, ...(fileAccess ? ['--allow-file-access-from-files'] : []), ...flags]);
+  const browser = await browserFor(who, [...ONE_PROCESS, ...NO_INFOBAR, ...(fileAccess ? ['--allow-file-access-from-files'] : []), ...flags]);
   let page = null;
   let clock;
   const work = (async () => {

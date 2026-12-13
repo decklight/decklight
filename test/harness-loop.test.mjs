@@ -12,7 +12,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resultsFrom, resultsOrExit, modeResults, NO_MARKER } from './harness.mjs';
+import { dumpDom, resultsFrom, resultsOrExit, modeResults, NO_MARKER } from './harness.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -115,4 +115,21 @@ test('harness: a page that never finishes is a hung result, and the next page st
   assert.match(stuck.exception, /^timed out after 3s \(spin\)$/);
   const next = await modeResults(`${url}?mode=after`, { fileAccess: true, budget: 1000, who: 'test' }, 'STORE');
   assert.equal(next.PASS, true, JSON.stringify(next));
+});
+
+// Every harness page was written against the window `--dump-dom` gives it, and
+// a Chrome release can change what a window opened over CDP gets: Chrome 159
+// added an infobar that took 56px off the height and failed two modes on CI
+// only (#1157). Asked of whatever Chrome this machine has, every run.
+test('harness: a page sees the same viewport as it did under --dump-dom', async (t) => {
+  const url = await chromeAndPage(t);
+  if (!url) return;
+  const file = fileURLToPath(url).replace(/storage\.html$/, 'size.html');
+  writeFileSync(file, `<!doctype html><body><script>
+document.body.insertAdjacentHTML('beforeend', '<pre>DECKLIGHT-SIZE-RESULTS ' + JSON.stringify({ PASS: true, w: innerWidth, h: innerHeight }) + '</pre>');
+</script></body>`);
+  const size = pathToFileURL(file).href;
+  const was = resultsFrom(dumpDom(size, { budget: 500, quietStderr: true }), 'SIZE');
+  const now = await modeResults(size, { budget: 500 }, 'SIZE');
+  assert.deepEqual([now.w, now.h], [was.w, was.h]);
 });
