@@ -825,7 +825,7 @@ with the same filename, it compares path fingerprints, including the server's
 launch and real paths. A different file is told to start its own server. To
 edit the matching file, open the URL printed by its server.
 
-The browser and server use the named routes in `shared/edit-routes.mjs`. The server checks the request fields before the handler runs. Editor requests have a deadline, with longer limits for uploads and jobs such as export. The event stream stays open for live updates.
+The browser and server use the named routes in `shared/edit-routes.mjs`. The server checks the request fields before the handler runs. The browser bundles get the table without its request fields, which only the server reads (`tools/edit-routes-browser.mjs`). Editor requests have a deadline, with longer limits for uploads and jobs such as export. The event stream stays open for live updates.
 
 Undo records changes made outside the editor by name. Nearby outside changes
 join into one undo step when they do not move recordings. Editor undo and redo
@@ -2561,7 +2561,7 @@ decklight/
                  -on-screen.js, who is on screen; -face.js, where the face sits; -studio.js, the panel's workspace;
                  -panel.js, the V panel and N picker; -synth-recorder.js, the synthesized pass; -recorder.js, the
                  your-voice recorder, with -plan-card.js, -mic-check.js and -camera.js; the pure -notes.js and
-                 -wav.js; tools/narration-props.mjs names their context fields for the minifier), editmode.js (the probe, the event stream, undo/redo, and the
+                 -wav.js; tools/narration-props.mjs names their context fields for the minifier, and tools/edit-routes-browser.mjs the edit route table's keys), editmode.js (the probe, the event stream, undo/redo, and the
                  assembly of the editor's modules, each a factory handed the one context editmode-context.js types:
                  editmode-commit.js, -lock.js, -reload.js, -fixes.js, -agent.js, -notes.js, -element.js, -slideops.js,
                  -content.js, -history.js, -wizard.js, -handover.js, -rewrite.js, -publish.js), hud.js (clock, progress, ink, transcript),
