@@ -21,7 +21,7 @@ import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 import { linkRuntime } from '../cli/runtime-link.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -107,7 +107,7 @@ writeFileSync(probe, html);
 
 // resultsOrExit anchors on the `{` that must follow the marker, so it reads the
 // <pre> the page filled in rather than the script source that names the marker
-const dom = dumpDom(`file://${probe}`, { fileAccess: true, budget: 6000, quietStderr: true, who: 'import-render' });
+const dom = await dumpPage(`file://${probe}`, { fileAccess: true, budget: 6000, quietStderr: true, who: 'import-render' });
 const r = resultsOrExit(dom, 'IMPORT', 'the converted fixture');
 
 let bad = 0;

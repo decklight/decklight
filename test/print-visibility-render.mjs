@@ -26,7 +26,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { dumpDom } from './harness.mjs';
+import { dumpPage } from './harness.mjs';
 import { chromeBin, chromeArgs } from '../tools/chrome.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -133,8 +133,8 @@ const check = (label, ok, detail) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(56)} ${detail}`);
 };
 
-function probe(url) {
-  const html = dumpDom(url, { fileAccess: true, budget: 5000, quietStderr: true, who: 'print-visibility-render',
+async function probe(url) {
+  const html = await dumpPage(url, { fileAccess: true, budget: 5000, quietStderr: true, who: 'print-visibility-render',
     extraFlags: ['--window-size=1280,720'] });
   const m = html.match(/DECKLIGHT-PRINTVIS-RESULTS ([^<]+)/);
   if (!m) throw new Error(`print-visibility-render: no results for ${url}`);
@@ -145,7 +145,7 @@ const kf = deck('keyframes', KEYFRAMES);
 
 // ---- ?print: entrances finished, holes named, the engine's own untouched ----
 {
-  const r = probe(`${urlOf(kf)}?print`);
+  const r = await probe(`${urlOf(kf)}?print`);
   check('print: a forwards entrance is shown arrived', r.kf1 === '1' && r.kf2 === '1', `opacity ${r.kf1}, ${r.kf2}`);
   check('print: ...because the runtime finished it', r.kfState.every((s) => s === 'finished'), JSON.stringify(r.kfState));
   check('print: an entrance with no fill ends where the live one does', r.gone === '0', `opacity ${r.gone}`);
@@ -163,21 +163,21 @@ const kf = deck('keyframes', KEYFRAMES);
 // ---- ?print=handout: the sections are moved into pages, which restarts ----
 // ---- their animations; they are finished after the move -------------------
 {
-  const r = probe(`${urlOf(kf)}?print=handout`);
+  const r = await probe(`${urlOf(kf)}?print=handout`);
   check('handout: the entrance is shown arrived', r.kf1 === '1' && r.kf2 === '1', `opacity ${r.kf1}, ${r.kf2}`);
   check('handout: the same slide is marked', r.marks[2] === 'a box “ends hidden” (opacity 0)', `data-invisible=${r.marks[2]}`);
 }
 
 // ---- ?capture: a still of the slide is the slide as it ends up -------------
 {
-  const r = probe(`${urlOf(kf)}?capture#/2/0`);
+  const r = await probe(`${urlOf(kf)}?capture#/2/0`);
   check('capture: a still shows the entrance arrived', r.kf1 === '1' && r.kf2 === '1', `opacity ${r.kf1}, ${r.kf2}`);
   check('capture: no mark outside print', r.marks.every((m) => m === null), JSON.stringify(r.marks));
 }
 
 // ---- live: the deck still plays its own entrance ---------------------------
 {
-  const r = probe(`${urlOf(kf)}#/2/0`);
+  const r = await probe(`${urlOf(kf)}#/2/0`);
   check('live: the entrance is still in its delay at 600ms', r.kf1 === '0', `opacity ${r.kf1}`);
   check('live: ...and running, not finished', r.kfState.length > 0 && r.kfState.every((s) => s === 'running'), JSON.stringify(r.kfState));
 }
@@ -185,7 +185,7 @@ const kf = deck('keyframes', KEYFRAMES);
 // ---- the Check deck panel: it judges the print view, and leaves the stage be ----
 let panelSaid = '';
 {
-  const r = probe(`${urlOf(deck('panel', KEYFRAMES + SLOW, { panel: true }))}?decklight-test#/2/0`);
+  const r = await probe(`${urlOf(deck('panel', KEYFRAMES + SLOW, { panel: true }))}?decklight-test#/2/0`);
   check('panel: open', r.open === true, `open=${r.open}`);
   check('panel: invisible-in-print on slide 3 only', r.rows.length === 1 && r.rows[0].slide === 3,
     JSON.stringify(r.rows.map((f) => f.slide)));

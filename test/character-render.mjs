@@ -12,4 +12,4 @@ import { fileURLToPath } from 'node:url';
 import { runResultsPage } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-runResultsPage(path.join(here, 'character.html'), 'CHARACTER');
+await runResultsPage(path.join(here, 'character.html'), 'CHARACTER');

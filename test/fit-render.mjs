@@ -16,7 +16,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -81,16 +81,16 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(52)} ${detail}`);
 };
-const run = (url, extraFlags = []) => resultsOrExit(
-  dumpDom(url, { fileAccess: true, budget: 5000, quietStderr: true, extraFlags, who: 'fit-render' }), 'FIT', url);
+const run = async (url, extraFlags = []) => resultsOrExit(
+  await dumpPage(url, { fileAccess: true, budget: 5000, quietStderr: true, extraFlags, who: 'fit-render' }), 'FIT', url);
 
 const slot = (inner) => `<h2>Query</h2><div class="slot" style="${SLOT}">${inner}</div>`;
 const caption = '<p class="cap">A caption under the code, taking its share of the slot.</p>';
 
 // ── short code keeps the deck's own size ───────────────────────────────────
 {
-  const own = run(page('own', slot(code(3, '') + caption)));
-  const fit = run(page('short', slot(code(3) + caption)));
+  const own = await run(page('own', slot(code(3, '') + caption)));
+  const fit = await run(page('short', slot(code(3) + caption)));
   check('short code: the size it has with no fit at all', fit.before.sizes[0] === own.before.sizes[0],
     `${fit.before.sizes[0]}px vs ${own.before.sizes[0]}px`);
   check('short code: no font-size of its own', fit.before.inline[0] === '', `inline="${fit.before.inline[0]}"`);
@@ -98,7 +98,7 @@ const caption = '<p class="cap">A caption under the code, taking its share of th
 
 // ── long code shrinks, and stays inside a centring, clipping slot ──────────
 {
-  const r = run(page('long', slot(code(30) + caption)));
+  const r = await run(page('long', slot(code(30) + caption)));
   check('long code: shrunk', Number(r.before.scale) < 1, `scale=${r.before.scale}`);
   // the slot centres: an overfull block would leave through its top too
   check('long code: inside the slot, top and bottom', r.before.inSlot, `inSlot=${r.before.inSlot}`);
@@ -109,7 +109,7 @@ const caption = '<p class="cap">A caption under the code, taking its share of th
 
 // ── an edit: the caption goes, the code grows into the room ────────────────
 {
-  const r = run(page('uncaption', slot(code(22) + caption), { act: "sec.querySelector('.cap').remove();" }));
+  const r = await run(page('uncaption', slot(code(22) + caption), { act: "sec.querySelector('.cap').remove();" }));
   check('caption removed: the code grows', r.after.sizes[0] > r.before.sizes[0],
     `${r.before.sizes[0]}px → ${r.after.sizes[0]}px`);
   check('caption removed: and still fits', r.after.inSlot && !r.after.scrolls, `inSlot=${r.after.inSlot}`);
@@ -117,7 +117,7 @@ const caption = '<p class="cap">A caption under the code, taking its share of th
 
 // ── an edit: ten more lines, the code shrinks ──────────────────────────────
 {
-  const r = run(page('more', slot(code(14) + caption), {
+  const r = await run(page('more', slot(code(14) + caption), {
     act: "sec.querySelector('code').append(document.createTextNode('\\n' + Array.from({ length: 10 }, (_, i) => 'SELECT more FROM u' + i + ';').join('\\n')));",
   }));
   check('ten lines added: the code shrinks', r.after.sizes[0] < r.before.sizes[0],
@@ -128,35 +128,35 @@ const caption = '<p class="cap">A caption under the code, taking its share of th
 
 // ── across: a long line is fitted, not scrolled ────────────────────────────
 {
-  const r = run(page('wide', slot(code(4, 'data-fit', 140))));
+  const r = await run(page('wide', slot(code(4, 'data-fit', 140))));
   check('a wide line: shrunk until it fits across', Number(r.before.scale) < 1 && !r.before.scrolls,
     `scale=${r.before.scale} scrolls=${r.before.scrolls}`);
 }
 
 // ── several blocks under one host share one size ───────────────────────────
 {
-  const r = run(page('shared', slot(`<div data-fit>${code(4, '')}${code(16, '')}</div>`)));
+  const r = await run(page('shared', slot(`<div data-fit>${code(4, '')}${code(16, '')}</div>`)));
   check('one host, two blocks: one size', r.before.sizes[0] === r.before.sizes[1], `${r.before.sizes.join('px, ')}px`);
   check('one host, two blocks: both fit', r.before.inSlot && !r.before.scrolls, `inSlot=${r.before.inSlot}`);
 }
 
 // ── a pending build keeps its room ─────────────────────────────────────────
 {
-  const r = run(page('build', slot(code(26) + '<p class="cap" data-build="fade-up">Arrives on the next click.</p>')));
+  const r = await run(page('build', slot(code(26) + '<p class="cap" data-build="fade-up">Arrives on the next click.</p>')));
   check('a build still to come: its room is kept', r.before.captionInSlot, `captionInSlot=${r.before.captionInSlot}`);
 }
 
 // ── no data-fit: a hand-set size is left exactly alone ─────────────────────
 {
-  const r = run(page('hand', slot(code(30, 'style="font-size:0.5em"'))));
+  const r = await run(page('hand', slot(code(30, 'style="font-size:0.5em"'))));
   check('no data-fit: the author\'s font-size stands', r.before.inline[0] === '0.5em' && r.before.scale === null,
     `inline="${r.before.inline[0]}" scale=${r.before.scale}`);
 }
 
 // ── data-fit="fill" (#1185): short code grows into the room ────────────────
 {
-  const own = run(page('fill-own', slot(code(3, ''))));
-  const r = run(page('fill', slot(code(3, 'data-fit="fill"'))));
+  const own = await run(page('fill-own', slot(code(3, ''))));
+  const r = await run(page('fill', slot(code(3, 'data-fit="fill"'))));
   check('fill: short code grows past its own size', r.before.sizes[0] > own.before.sizes[0] && Number(r.before.scale) > 1,
     `${own.before.sizes[0]}px → ${r.before.sizes[0]}px scale=${r.before.scale}`);
   check('fill: no further than twice its own size', Number(r.before.scale) <= 2, `scale=${r.before.scale}`);
@@ -165,34 +165,34 @@ const caption = '<p class="cap">A caption under the code, taking its share of th
 }
 {
   // two long lines in a tall slot: the width runs out before the height
-  const r = run(page('fill-wide', slot(code(2, 'data-fit="fill"', 60))));
+  const r = await run(page('fill-wide', slot(code(2, 'data-fit="fill"', 60))));
   check('fill: stops where the width runs out', Number(r.before.scale) > 1 && Number(r.before.scale) < 2 && !r.before.scrolls && r.before.inSlot,
     `scale=${r.before.scale} scrolls=${r.before.scrolls}`);
 }
 {
-  const r = run(page('fill-long', slot(code(30, 'data-fit="fill"') + caption)));
+  const r = await run(page('fill-long', slot(code(30, 'data-fit="fill"') + caption)));
   check('fill: long code still shrinks', Number(r.before.scale) < 1 && r.before.inSlot && r.before.captionInSlot && !r.before.scrolls,
     `scale=${r.before.scale} inSlot=${r.before.inSlot}`);
 }
 {
-  const r = run(page('fill-cap', slot(code(1, 'data-fit="fill"', 4)), { head: '<style>.decklight { --code-max-size: 22px }</style>' }));
+  const r = await run(page('fill-cap', slot(code(1, 'data-fit="fill"', 4)), { head: '<style>.decklight { --code-max-size: 22px }</style>' }));
   check('fill: capped at --code-max-size', Math.abs(r.before.codeSizes[0] - 22) < 0.5, `code text ${r.before.codeSizes[0]}px`);
 }
 {
   // a design system's template sets its own cap (DESIGN_SYSTEMS)
-  const r = run(page('fill-template', slot(code(1, 'data-fit="fill"', 4)), {
+  const r = await run(page('fill-template', slot(code(1, 'data-fit="fill"', 4)), {
     head: '<style>.decklight section[data-template="acme/code"] { --code-max-size: 26px }</style>', attrs: ' data-template="acme/code"',
   }));
   check('fill: a template\'s own cap', Math.abs(r.before.codeSizes[0] - 26) < 0.5, `code text ${r.before.codeSizes[0]}px`);
 }
 {
-  const r = run(page('fill-shared', slot(`<div data-fit="fill">${code(2, '')}${code(4, '')}</div>`)));
+  const r = await run(page('fill-shared', slot(`<div data-fit="fill">${code(2, '')}${code(4, '')}</div>`)));
   check('fill, one host, two blocks: one size, grown', r.before.sizes[0] === r.before.sizes[1] && Number(r.before.scale) > 1,
     `${r.before.sizes.join('px, ')}px scale=${r.before.scale}`);
   check('fill, one host, two blocks: both fit', r.before.inSlot && !r.before.scrolls, `inSlot=${r.before.inSlot}`);
 }
 {
-  const r = run(page('fill-caption', slot(code(5, 'data-fit="fill"')), {
+  const r = await run(page('fill-caption', slot(code(5, 'data-fit="fill"')), {
     act: "sec.querySelector('.slot').insertAdjacentHTML('beforeend', '<p class=\"cap\">A caption added under the code.</p><p>And another.</p><p>And a third.</p>');",
   }));
   check('fill, a caption added: the code gives it room', r.after.sizes[0] < r.before.sizes[0] && r.after.inSlot && r.after.captionInSlot,
@@ -204,8 +204,8 @@ const caption = '<p class="cap">A caption under the code, taking its share of th
   // at the slide's own size: print's section padding is a percentage of the
   // window, so a smaller window is a different slot, fitted or not
   const size = ['--window-size=1280,720'];
-  const screen = run(page('print', slot(code(30) + caption)), size);
-  const print = run(page('print', slot(code(30) + caption), { print: true }), size);
+  const screen = await run(page('print', slot(code(30) + caption)), size);
+  const print = await run(page('print', slot(code(30) + caption), { print: true }), size);
   check('print: fitted too', Number(print.before.scale) < 1 && print.before.inSlot,
     `scale=${print.before.scale} inSlot=${print.before.inSlot}`);
   check('print: the size the browser shows', Math.abs(print.before.sizes[0] - screen.before.sizes[0]) < 0.5,

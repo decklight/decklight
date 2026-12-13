@@ -17,9 +17,9 @@
  */
 
 import './temp-root.mjs';   // first: the run's scratch goes in one directory, removed at exit
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import os, { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseShard, shardOf } from './verify-shard.mjs';
@@ -465,29 +465,111 @@ const secs = (ms) => `${(ms / 1000).toFixed(1)}s`;
 // wide enough for the longest harness name, so the timings stay a column —
 // they are the report on machines nobody can attach to
 const NAME_W = Math.max(...HARNESSES.map((h) => h.length)) + 1;
-const results = [];
-for (const name of SELECTED) {
-  if (SKIP.has(name)) {
-    results.push({ name, ok: true, skipped: true, ms: 0 });
-    process.stdout.write(`\n─── ${name} — SKIPPED by VERIFY_SKIP ${'─'.repeat(Math.max(0, 30 - name.length))}\n`);
-    continue;
-  }
-  process.stdout.write(`\n─── ${name} ${'─'.repeat(Math.max(0, 60 - name.length))}\n`);
-  const at = Date.now();
+/**
+ * Harnesses run side by side, up to JOBS at once (#1157).
+ *
+ * One after another, the suite cost the sum of every harness — twenty minutes
+ * on a Windows laptop — while the machine sat mostly idle: a harness is one
+ * Node process driving one headless page at a time. Each harness already runs
+ * in its own process, against its own config home (below), and every server
+ * one starts asks for a free port, so nothing they share needs a queue.
+ *
+ * `VERIFY_JOBS` sets the number; the default is half the machine's cores, at
+ * most six. `VERIFY_JOBS=1` is the old serial run, output streamed as it comes.
+ */
+const CORES = os.availableParallelism?.() ?? os.cpus().length;
+const JOBS = Math.max(1, Number(process.env.VERIFY_JOBS) || Math.min(6, Math.floor(CORES / 2)));
+
+/**
+ * Harnesses that run ALONE, after the side-by-side pool has finished.
+ *
+ * These measure or wait on the real clock: `record-render` records takes in
+ * real time (an AudioContext cannot be fast-forwarded), `edit-e2e` drives a
+ * real browser against real edit servers with fixed sleeps and 10s waits, and
+ * the recorder modes of `narration-render:record` carry budgets of their own.
+ * A busy machine is exactly what turns them into timeouts that pass when rerun
+ * alone, so they get the machine to themselves.
+ *
+ * That is measured, not feared: `edit-e2e` run in the pool took ~350s instead
+ * of ~230s and failed one run in two on a 10s `waitForSelector` (#1157). It
+ * can join the pool once its sleeps are waits on what they wait for (#1158).
+ */
+const ALONE = new Set(['record-render', 'edit-e2e', 'narration-render:record']);
+/** The pool's long poles, started first (see below). */
+const FIRST = ['narration-render:live', 'engine-render:navigation', 'engine-render:blocks', 'engine-render:typing', 'engine-render:palette'];
+
+/** Run one harness to the end or to its budget; its output comes back whole. */
+function runHarness(name, { stream }) {
   // `narration-render:picker` is narration-render.mjs handed that group's modes
   const [script, group] = name.split(':');
   const modes = group ? GROUPS[script][group] : [];
-  const res = spawnSync(process.execPath, [path.join(here, `${script}.mjs`), ...modes],
-    { stdio: 'inherit', timeout: budgetFor(name), env });
-  const ms = Date.now() - at;
-  const timedOut = res.error?.code === 'ETIMEDOUT';
+  // its own config home, so two harnesses running at once never share one
+  const home = path.join(HOME, name.replace(/[^\w-]/g, '_'));
+  mkdirSync(home, { recursive: true });
+  const at = Date.now();
+  return new Promise((done) => {
+    const child = spawn(process.execPath, [path.join(here, `${script}.mjs`), ...modes],
+      // VERIFY_SHARED tells a harness with a wall-clock assertion of its own
+      // that it is sharing the machine (pptx-render)
+      { stdio: stream ? 'inherit' : ['ignore', 'pipe', 'pipe'],
+        env: { ...env, DECKLIGHT_HOME: home, ...(JOBS > 1 && !ALONE.has(name) ? { VERIFY_SHARED: String(JOBS) } : {}) } });
+    const out = [];
+    child.stdout?.on('data', (c) => out.push(c));
+    child.stderr?.on('data', (c) => out.push(c));
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; killTree(child); }, budgetFor(name));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      done({ name, ok: code === 0 && !timedOut, ms: Date.now() - at, timedOut, out: Buffer.concat(out).toString('utf8') });
+    });
+  });
+}
+
+/** Kill a harness AND the browsers it started: on Windows a child outlives its parent. */
+function killTree(child) {
+  if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+  else child.kill('SIGKILL');
+}
+
+const header = (name) => `\n─── ${name} ${'─'.repeat(Math.max(0, 60 - name.length))}\n`;
+/** One harness's block, printed whole when it finishes, so two never interleave. */
+function report({ name, ms, timedOut, out }, { stream }) {
+  if (!stream) process.stdout.write(header(name) + out);
   // The budget is named in the message, because "KILLED after 180s" reads as a
   // hang and this cap is a policy — the reader needs to know which they hit.
-  if (timedOut) {
-    process.stdout.write(`\n${name}: KILLED after ${secs(ms)} — its budget is ${secs(budgetFor(name))}\n`);
-  }
-  results.push({ name, ok: res.status === 0 && !timedOut, ms, timedOut });
+  if (timedOut) process.stdout.write(`\n${name}: KILLED after ${secs(ms)} — its budget is ${secs(budgetFor(name))}\n`);
 }
+
+const byName = new Map();
+const toRun = [];
+for (const name of SELECTED) {
+  if (SKIP.has(name)) {
+    byName.set(name, { name, ok: true, skipped: true, ms: 0 });
+    process.stdout.write(`\n─── ${name} — SKIPPED by VERIFY_SKIP ${'─'.repeat(Math.max(0, 30 - name.length))}\n`);
+  } else toRun.push(name);
+}
+const stream = JOBS === 1;
+const started = Date.now();
+if (!stream) process.stdout.write(`verify: ${toRun.length} harnesses, ${JOBS} at a time (VERIFY_JOBS)\n`);
+// The longest first: a pool that starts its long poles last ends with one
+// worker running and the rest idle.
+const pool = toRun.filter((n) => !ALONE.has(n))
+  .sort((a, b) => Number(FIRST.includes(b)) - Number(FIRST.includes(a)));
+await Promise.all(Array.from({ length: Math.min(JOBS, pool.length) }, async () => {
+  for (let name; (name = pool.shift());) {
+    if (stream) process.stdout.write(header(name));
+    const r = await runHarness(name, { stream });
+    report(r, { stream });
+    byName.set(name, r);
+  }
+}));
+for (const name of toRun.filter((n) => ALONE.has(n))) {
+  if (stream) process.stdout.write(header(name));
+  const r = await runHarness(name, { stream });
+  report(r, { stream });
+  byName.set(name, r);
+}
+const results = SELECTED.map((n) => byName.get(n));
 
 rmSync(HOME, { recursive: true, force: true });
 
@@ -501,6 +583,8 @@ for (const { name, ok, ms, timedOut, skipped } of results) {
     + `${skipped ? '      —' : secs(ms).padStart(7)}${timedOut ? '  (timed out)' : ''}\n`);
 }
 process.stdout.write(`     ${'total'.padEnd(NAME_W)} ${secs(results.reduce((a, r) => a + r.ms, 0)).padStart(7)}\n`);
+// side by side, the sum is not what anyone waited: say both
+if (!stream) process.stdout.write(`     ${'wall clock'.padEnd(NAME_W)} ${secs(Date.now() - started).padStart(7)}\n`);
 
 if (failed.length) {
   process.stdout.write(`\nverify: ${failed.length} of ${results.length} harnesses FAILED — ${failed.map((f) => f.name).join(', ')}\n`);

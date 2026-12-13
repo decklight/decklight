@@ -24,7 +24,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom } from './harness.mjs';
+import { dumpPage } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -92,8 +92,8 @@ const check = (label, ok, detail) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(46)} ${detail}`);
 };
 
-function run(file) {
-  const html = dumpDom(`file://${file}#/2/0`,
+async function run(file) {
+  const html = await dumpPage(`file://${file}#/2/0`,
     { fileAccess: true, budget: 5000, quietStderr: true, who: 'overflow-render' });
   const m = html.match(/DECKLIGHT-OVERFLOW-RESULTS ([^<]+)/);
   if (!m) throw new Error('overflow-render: no results in the dumped DOM');
@@ -104,7 +104,7 @@ function run(file) {
 // Six short items fit; twenty-four long ones cannot. The <ul> is a direct child
 // of the section, so growing it is the shape a mounting chart or a decoded
 // image has: an existing container changing height, not a new slide.
-const grew = run(deck('grow', ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'],
+const grew = await run(deck('grow', ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'],
   `for (let i = 0; i < 24; i++) {
      const li = document.createElement('li');
      li.textContent = 'a line long enough to wrap and push the list past the slide ' + i;
@@ -120,7 +120,7 @@ check('grew: warned exactly once', grew.warns === 1, `${grew.warns} warning(s)`)
 // ---- shrinks after the first frame ------------------------------------------
 // The flag has to be able to come back off, or a slide that transiently
 // overflows while mounting stays branded for the rest of the deck's life.
-const shrank = run(deck('shrink',
+const shrank = await run(deck('shrink',
   Array.from({ length: 24 }, (_, i) => `a line long enough to wrap and push the list past the slide ${i}`),
   'ul.textContent = \'\';'));
 
@@ -139,7 +139,7 @@ check('shrank: flag cleared', shrank.flagged === false, `data-overflow=${shrank.
 // frame-independent ear on late media, the slide settles into clipping
 // unmeasured — and passes the `[data-overflow]`-is-absent assertion (SPEC
 // PRESENTING) silently.
-const lateGrew = run(deck('late-grow', ['alpha', 'beta', 'gamma'],
+const lateGrew = await run(deck('late-grow', ['alpha', 'beta', 'gamma'],
   `const late = document.createElement('ul');
    late.id = 'late';
    late.style.cssText = 'height:200px;overflow-y:auto;margin:0';
@@ -233,8 +233,8 @@ setTimeout(() => {
 </script></body></html>`);
   return `file://${file}${print ? '?print' : '#/2/0'}`;
 }
-const clipRun = (url) => {
-  const html = dumpDom(url, { fileAccess: true, budget: 5000, quietStderr: true, who: 'overflow-render',
+const clipRun = async (url) => {
+  const html = await dumpPage(url, { fileAccess: true, budget: 5000, quietStderr: true, who: 'overflow-render',
     extraFlags: ['--window-size=1280,720'] });
   const m = html.match(/DECKLIGHT-CLIP-RESULTS ([^<]+)/);
   if (!m) throw new Error(`overflow-render: no clip results for ${url}`);
@@ -246,7 +246,7 @@ const clipRun = (url) => {
   for (const print of [false, true]) {
     const mode = print ? 'print' : 'live';
     for (const [name, text, clipped] of [['short', 'Title', false], ['long', 'A title that wraps onto several lines', true]]) {
-      const r = clipRun(clipDeck(`writing-${name}-${mode}`, `<h2 data-write="out" style="${heading}">${text}</h2>`, { print }));
+      const r = await clipRun(clipDeck(`writing-${name}-${mode}`, `<h2 data-write="out" style="${heading}">${text}</h2>`, { print }));
       check(`writing, ${mode}: ${name} title`, r.splitTitle === !print && r.flagged === clipped
         && (clipped ? r.what === 'a heading' && r.by === r.titleOver && r.by > 2 : r.titleOver <= 2)
         && (print || r.warns.length === Number(clipped)), JSON.stringify(r));
@@ -257,12 +257,12 @@ const clipRun = (url) => {
   const boxes = ['width:1px;height:1px', 'clip:rect(4px, 20px, 4px, 0px)', 'clip-path:inset(0 80% 0 20%)',
     'clip-path:inset(calc(20% + 4px) 0 calc(80% - 4px))', 'clip-path:circle(0)', 'clip-path:polygon(0 0, 50% 50%, 100% 100%)']
     .map((style) => `<div style="position:absolute;top:400%;width:80px;height:40px;overflow:hidden;${style}">${child}</div>`).join('');
-  const clean = clipRun(clipDeck('hidden-boxes', `<h2>Title</h2><div style="height:50px;position:relative;overflow:hidden">${boxes}</div>`));
+  const clean = await clipRun(clipDeck('hidden-boxes', `<h2>Title</h2><div style="height:50px;position:relative;overflow:hidden">${boxes}</div>`));
   check('hidden boxes and their contents do not clip the wrapper', !clean.flagged && !clean.warns.length, JSON.stringify(clean));
-  const mixed = clipRun(clipDeck('hidden-and-visible', `<div style="height:50px;position:relative;overflow:hidden">
+  const mixed = await clipRun(clipDeck('hidden-and-visible', `<div style="height:50px;position:relative;overflow:hidden">
     <h2 data-write style="font:40px/50px sans-serif;width:140px;margin:0">Alpha Delta</h2>${boxes}</div>`));
   check('only the second visible line counts as clipped', mixed.what === 'a heading' && mixed.by === 50, JSON.stringify(mixed));
-  const partial = clipRun(clipDeck('partly-clipped', `<h2 style="${heading};clip-path:inset(0 10%)">A title that wraps onto several lines</h2>`));
+  const partial = await clipRun(clipDeck('partly-clipped', `<h2 style="${heading};clip-path:inset(0 10%)">A title that wraps onto several lines</h2>`));
   check('a partial clip still reports visible overflow', partial.flagged && partial.what === 'a heading', JSON.stringify(partial));
 }
 
@@ -272,7 +272,7 @@ const clipRun = (url) => {
   // diagram's, so the diagram is not resized: it is cut, and the slide must
   // say so.
   for (const print of [false, true]) {
-    const r = clipRun(clipDeck(`box${print ? '-print' : ''}`,
+    const r = await clipRun(clipDeck(`box${print ? '-print' : ''}`,
       `<h2>${TITLE}</h2><div style="${SLOT}">A line of words above the diagram. ${DIAGRAM}</div>`, { print }));
     const t = print ? 'box with words, print:' : 'box with words:';
     check(`${t} the title wraps to two lines`, r.titleLines === 2, `${r.titleLines} line(s)`);
@@ -293,7 +293,7 @@ const clipRun = (url) => {
   ];
   for (const [name, wrap] of WRAPS) {
     for (const print of [false, true]) {
-      const r = clipRun(clipDeck(`${name.replace(/\W+/g, '-')}${print ? '-print' : ''}`,
+      const r = await clipRun(clipDeck(`${name.replace(/\W+/g, '-')}${print ? '-print' : ''}`,
         `<h2>${TITLE}</h2>${wrap(DIAGRAM)}`, { print }));
       const t = `${name}${print ? ', print' : ''}:`;
       check(`${t} the title wraps to two lines`, r.titleLines === 2, `${r.titleLines} line(s)`);
@@ -322,7 +322,7 @@ const clipRun = (url) => {
   ];
   for (const [name, body, natural] of CASES) {
     for (const print of [false, true]) {
-      const r = clipRun(clipDeck(`${name.replace(/\W+/g, '-')}${print ? '-print' : ''}`,
+      const r = await clipRun(clipDeck(`${name.replace(/\W+/g, '-')}${print ? '-print' : ''}`,
         `<h2>${TITLE}, and longer</h2>${body}`, { attrs: ' data-layout="split"', print }));
       const t = `${name}${print ? ', print' : ''}:`;
       check(`${t} the title wraps to two lines`, r.titleLines === 2, `${r.titleLines} line(s)`);
@@ -335,14 +335,14 @@ const clipRun = (url) => {
 }
 {
   // a diagram that fits is left exactly as it was: the same wrapper, a short title
-  const r = clipRun(clipDeck('wrapped-fits', `<h2>Short</h2><div>${DIAGRAM.replace('width="1100"', 'width="500"')}</div>`));
+  const r = await clipRun(clipDeck('wrapped-fits', `<h2>Short</h2><div>${DIAGRAM.replace('width="1100"', 'width="500"')}</div>`));
   check('wrapped, fits: left at its own size', Math.abs(r.svgHeight - 263) <= 1 && !r.flagged, `${r.svgHeight}px tall, flagged=${r.flagged}`);
 }
 {
   // a design-system template's diagram slot: the diagram is the slot's main
   // block, so it is given the room left under the title and scales into it
   for (const print of [false, true]) {
-    const r = clipRun(clipDeck(`slot${print ? '-print' : ''}`,
+    const r = await clipRun(clipDeck(`slot${print ? '-print' : ''}`,
       `<h2 data-slot="title">${TITLE}</h2>${DIAGRAM.replace('<svg ', '<svg data-slot="diagram" ')}`,
       { head: DS, attrs: ' data-template="acme/diagram"', print }));
     const t = print ? 'template slot, print:' : 'template slot:';
@@ -355,7 +355,7 @@ const clipRun = (url) => {
 {
   // the same slot with a caption under the diagram: the diagram is not the
   // slot's only block, so it is left at its size, and what is cut is reported
-  const r = clipRun(clipDeck('slot-caption',
+  const r = await clipRun(clipDeck('slot-caption',
     `<h2 data-slot="title">${TITLE}</h2><div data-slot="diagram">${DIAGRAM}<p>A caption under it.</p></div>`,
     { head: DS, attrs: ' data-template="acme/diagram"' }));
   check('template slot, not alone: cut, and flagged', !r.rowInHolder && r.flagged,
@@ -380,7 +380,7 @@ const clipRun = (url) => {
   <rect id="last-row" width="800" height="330"/></svg>`;
   for (const [name, title] of [['two-line title', TITLE], ['short title', 'A short title']]) {
     for (const print of [false, true]) {
-      const r = clipRun(clipDeck(`band-${name.replace(/\W+/g, '-')}${print ? '-print' : ''}`,
+      const r = await clipRun(clipDeck(`band-${name.replace(/\W+/g, '-')}${print ? '-print' : ''}`,
         `<h2 data-slot="title">${title}</h2>${SVG}`, { head: FRAMED, attrs: ' data-template="band/diagram"', print }));
       const t = `padded frame, ${name}${print ? ', print' : ''}:`;
       check(`${t} the diagram is whole`, r.rowInSlide, `rowInSlide=${r.rowInSlide}`);

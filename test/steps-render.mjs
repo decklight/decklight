@@ -17,7 +17,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -136,12 +136,12 @@ const check = (label, ok, detail) => {
 // the page reads the runtime's drivers through Decklight.__runtime, which
 // answers only a page loaded with ?decklight-test (src/core/runtime.js)
 const testFlag = (query) => { const [q, hash] = query.split('#'); return `${q ? `${q}&` : '?'}decklight-test${hash != null ? `#${hash}` : ''}`; };
-const run = (file, query) => resultsOrExit(
-  dumpDom(`file://${file}${testFlag(query)}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'steps-render' }), 'STEPS', query);
+const run = async (file, query) => resultsOrExit(
+  await dumpPage(`file://${file}${testFlag(query)}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'steps-render' }), 'STEPS', query);
 const GROUPS = 'Foundation,Fresh context,Tools,The agent';
 
 for (const theme of ['porcelain', 'aurora']) {
-  const r = run(deckFile(theme), '');
+  const r = await run(deckFile(theme), '');
   const t = `${theme}:`;
   const on = r.per.map((p) => (p ? 1 : 0)).join('');
   check(`${t} a strip on every slide of a run, none outside one`, on === '01111110110', on);
@@ -176,10 +176,10 @@ for (const theme of ['porcelain', 'aurora']) {
 
 // ── the printed page and a still: drawn, as on screen ─────────────────────
 {
-  const r = run(deckFile('aurora'), '?print');
+  const r = await run(deckFile('aurora'), '?print');
   check('print: every slide of a run its strip, the hidden one left out', r.printed.join(',') === '-,Foundation,Foundation,Fresh context,Tools,The agent,-,Plan,Ship,-', r.printed.join(','));
   check('print: counted as on screen, nothing clipped', r.printedCount.join(',') === '1 of 5,2 of 5,3 of 5,4 of 5,5 of 5' && r.overflow === 0, `${r.printedCount} overflow=${r.overflow}`);
-  const s = run(deckFile('porcelain'), '?capture#/4/0');
+  const s = await run(deckFile('porcelain'), '?capture#/4/0');
   check('a still shows it', s.still?.current === 'Fresh context' && s.still?.count === '3 of 5', JSON.stringify(s.still));
 }
 

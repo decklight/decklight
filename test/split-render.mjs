@@ -21,7 +21,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsOrExit } from './harness.mjs';
+import { dumpPage, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -103,13 +103,13 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(40)} ${detail}`);
 };
-const run = (file) => resultsOrExit(
-  dumpDom(`file://${file}`, { fileAccess: true, budget: 5000, quietStderr: true, who: 'split-render' }),
+const run = async (file) => resultsOrExit(
+  await dumpPage(`file://${file}`, { fileAccess: true, budget: 5000, quietStderr: true, who: 'split-render' }),
   'SPLIT', file);
 
 for (const flip of [false, true]) {
   const tag = flip ? 'split-flip' : 'split';
-  const r = run(deck({ footer: false, flip }));
+  const r = await run(deck({ footer: false, flip }));
   check(`${tag}: two columns, side by side`, r.columns === 2 && r.sideBySide, `${r.columns} columns`);
   // split puts the first block left; split-flip is the mirror, which is its
   // entire reason for existing
@@ -122,7 +122,7 @@ for (const flip of [false, true]) {
   check(`${tag}: plain blocks raise no conflict`, r.conflict === false, `data-split-conflict=${r.conflict}`);
 }
 
-const f = run(deck({ footer: true }));
+const f = await run(deck({ footer: true }));
 check('a third block is marked a footer', f.footerMarked === true, `split-footer=${f.footerMarked}`);
 check('the footer spans both columns', f.footerSpans === true, `spans=${f.footerSpans}`);
 check('the footer sits below them', f.footerBelow === true, `below=${f.footerBelow}`);
@@ -158,7 +158,7 @@ setTimeout(() => {
 }, 400);
 </script></body></html>`);
   const r = resultsOrExit(
-    dumpDom(`file://${file}`, { fileAccess: true, budget: 5000, quietStderr: true, who: 'split-render' }),
+    await dumpPage(`file://${file}`, { fileAccess: true, budget: 5000, quietStderr: true, who: 'split-render' }),
     'SPLIT', 'the SPEC COMPARISON_SLIDES recipe');
   check('recipe: two columns', r.columns === 2, `${r.columns} columns`);
   check('recipe: sharing a top edge', r.topGap <= 1, `${r.topGap}px apart`);
@@ -219,7 +219,7 @@ setTimeout(() => {
 }, 400);
 </script></body></html>`);
   const r = resultsOrExit(
-    dumpDom(`file://${file}`, { fileAccess: true, budget: 5000, quietStderr: true, who: 'split-render' }),
+    await dumpPage(`file://${file}`, { fileAccess: true, budget: 5000, quietStderr: true, who: 'split-render' }),
     'SPLIT', 'split + hand-rolled column shell');
   check('conflict: the mixed slide is marked', r.flagged === true, `data-split-conflict=${r.flagged}`);
   check('conflict: and warned about, once', r.warnsOnEntry === 1, `${r.warnsOnEntry} warning(s)`);
