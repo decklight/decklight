@@ -104,11 +104,11 @@ import { createPhoneAndUpstream, registerUpstreamRoutes, watchUpstream } from '.
 import { createCatalogs, registerWizardRoutes } from './edit-catalogs.mjs';
 import { createBridges, registerBridgeRoutes } from './edit-bridges.mjs';
 import { createLockAndUndo, registerLockRoutes } from './edit-lock.mjs';
+import { createVoiceFollow } from './edit-follow.mjs';
 import { createRecordings, registerRecordingRoutes } from './edit-recordings.mjs';
 
 import { argReader, firstPositional, isMain, parsePort, badPort } from '../tools/args.mjs';
 import { runMain } from './util.mjs';
-import { slideRenumber } from './commit-split.mjs';
 import { outsideEdit } from './outside-edit.mjs';
 
 // The flags that take a value, so the deck can be found past them. `--git-mode`
@@ -129,7 +129,6 @@ import { webAddress } from '../tools/starters.mjs';
 import { TURN_KINDS, ROLE_WORD, nextTurnRole, callName } from '../shared/conversation.mjs';
 import { configBlock, hasEmbeddedRuntime, linkRuntime } from './runtime-link.mjs';
 import { linkReferences } from './deck-refs.mjs';
-import { applyPlans, voiceFolders, planSteps, movesRenumber, followedSaid } from '../tools/voice-renumber.mjs';
 // The routes that rewrite a slide, which took three of editMain's bindings and
 // nothing else with them. The import back — edit-slides reaches here for the
 // pure transforms — is a deliberate static cycle and not a dynamic one: this
@@ -3530,8 +3529,7 @@ export function undoMeta(route, body = '') {
 // The plumbing lives in git.mjs now; imported for editMain's use below and
 // re-exported so long-standing importers (init, the tests) keep finding it
 // where edit grew it.
-import { inGitRepo, createRepo, STARTER_GITIGNORE, gitAutocommit, gitAsync, shouldCommit, oneline } from './git.mjs';
-import { deckOutline } from './commit-message.mjs';
+import { inGitRepo, createRepo, STARTER_GITIGNORE, gitAutocommit, gitAsync, shouldCommit } from './git.mjs';
 export { inGitRepo, createRepo, STARTER_GITIGNORE, gitAutocommit };
 
 /** Who the author is, from git's own answer — see cli/review-routes.mjs. */
@@ -3718,7 +3716,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
   if (port === null) { console.error(`decklight: ${badPort('--port', opt('--port'))}`); process.exitCode = 1; return; }
   const fail = (msg) => { console.error(`decklight: ${msg}`); process.exitCode = 1; return 1; };
 
-  // What the modules this server is assembled from (cli/edit-cadence.mjs, cli/edit-agents.mjs, cli/edit-banner.mjs, cli/edit-review.mjs, cli/edit-reload.mjs, cli/edit-remote.mjs, cli/edit-catalogs.mjs, cli/edit-bridges.mjs, cli/edit-lock.mjs, cli/edit-recordings.mjs)
+  // What the modules this server is assembled from (cli/edit-cadence.mjs, cli/edit-agents.mjs, cli/edit-banner.mjs, cli/edit-review.mjs, cli/edit-reload.mjs, cli/edit-remote.mjs, cli/edit-catalogs.mjs, cli/edit-bridges.mjs, cli/edit-lock.mjs, cli/edit-recordings.mjs, cli/edit-follow.mjs)
   // reach of it: read when used, so a `let` is always its current value.
   const srv = {
     get actual() { return actual; },
@@ -4154,60 +4152,9 @@ export async function editMain(args, { onListen = null, client } = {}) {
     return true;
   };
 
-  /**
-   * The voice folders follow an edit that rewrote the deck at once — an
-   * agent's (#920) — as a slide op's do (#916): where each slide went is read
-   * off the sections before and after (slideRenumber), never off the audio,
-   * so a stale take moves with its slide too. The deck is already written, so
-   * nothing here can refuse it: a folder that cannot follow is left exactly
-   * as it was and said, and realign is still there for it.
-   *
-   * `null` when no slide moved; else `{ voices, said, renumber }`: the steps
-   * that undo the moves (for the edit's undo entry), one line per folder, and
-   * Map dir → renumbering for the folders that moved — or `{ error }`.
-   */
-  const followSlides = (before, after) => {
-    const pairs = slideRenumber(before, after);
-    if (!pairs.length) return null;
-    const deckDir = dirname(deckPath);
-    const dirs = voiceFolders(deckPath, [...configuredTrackDirs(before), ...configuredTrackDirs(after)]);
-    const r = planSteps(deckDir, dirs.map((dir) => ({ dir, pairs })));
-    if (r.error) return { error: `${r.error} — they were left where they were; realign them from the narration panel` };
-    if (!r.plans.length) return null;
-    try { applyPlans(deckDir, r.plans); } catch (e) {
-      return { error: `the recordings could not follow the slides — ${oneline(e)} — they were left where they were` };
-    }
-    const was = deckOutline(before).length, now = deckOutline(after).length;
-    const said = r.plans.map((p) => followedSaid(p, pairs, was, now)).filter(Boolean);
-    const renumber = new Map(r.plans.map((p) => [p.dir, movesRenumber(pairs)]));
-    return { voices: r.plans.map((p) => p.inverse), said, renumber };
-  };
-
-  /**
-   * The voice folders follow an edit made OUTSIDE this server (#954) — a
-   * terminal agent, a text editor — as they follow an `A`-panel agent's: read
-   * against the last deck the server knew, on the file watch and before an
-   * outside commit. The move is an undo entry, so Z puts the files back with
-   * the deck. Other outside edits have their own undo entry too.
-   * Skipped while a held fix or this server's agent is writing; its route
-   * owns that entry.
-   */
-  const followOutside = (current) => {
-    if (noTrust || srv.holding || agentJob) return null;
-    let now = current;
-    try { now ??= readDeck(); } catch { return null; }
-    const was = knownDeck;
-    knownDeck = now;
-    if (was === null || was === now) return null;
-    let followed = null;
-    try { followed = followSlides(was, now); } catch (e) { followed = { error: oneline(e) }; }
-    const entry = followed?.voices ? { deck: was, voices: followed.voices } : was;
-    const meta = { what: 'a change made outside the editor', ...(followed?.voices ? {} : { stretch: 'outside' }) };
-    history.record(entry, meta, now);
-    for (const line of followed?.said ?? []) console.log(`  narration: ${line}`);
-    if (followed?.error) console.log(`  narration: ${followed.error}`);
-    return followed;
-  };
+  // The voice folders follow the slides, after this server's edits and
+  // outside ones (cli/edit-follow.mjs).
+  const { followSlides, followOutside } = createVoiceFollow(srv);
 
   // Declared before the git block below, which reads it to hold the cadence
   // back while a job is in flight.

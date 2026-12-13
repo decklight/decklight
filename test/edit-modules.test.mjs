@@ -21,6 +21,7 @@ import { createCatalogs, registerWizardRoutes } from '../cli/edit-catalogs.mjs';
 import { registerReviewOwnerRoutes } from '../cli/edit-review.mjs';
 import { registerRecordingRoutes } from '../cli/edit-recordings.mjs';
 import { holdDeck, registerAgentRoutes } from '../cli/edit-agents.mjs';
+import { createVoiceFollow } from '../cli/edit-follow.mjs';
 import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { SESSION_HEADER, writeRunFile } from '../cli/session.mjs';
 import { tmp } from './helpers.mjs';
@@ -299,4 +300,63 @@ test('wizard: an answer without an engine is refused before anything is read or 
   const { wizardConfigureRoute, wizardForgetRoute } = createCatalogs({ session: 's' });
   assert.deepEqual(await wizardConfigureRoute({ body: '{"answers":{}}', json }), { code: 400, body: { ok: false, error: 'which engine?' } });
   assert.deepEqual(wizardForgetRoute({ body: '{}', json }), { code: 400, body: { ok: false, error: 'which engine?' } });
+});
+
+// ── the voice folders follow the slides (cli/edit-follow.mjs) ──────────────
+const DECK = (...slides) => `<div class="decklight">${slides.map((t) => `<section><h2>${t}</h2></section>`).join('')}</div>`;
+
+function followFixture(over = {}) {
+  const recorded = [];
+  let deck = DECK('One', 'Two');
+  const srv = {
+    deckPath: '/nowhere/deck.html',
+    noTrust: false,
+    holding: null,
+    agentJob: null,
+    knownDeck: deck,
+    readDeck: () => deck,
+    history: { record: (entry, meta, after) => recorded.push({ entry, meta, after }) },
+    ...over,
+  };
+  return { srv, recorded, follow: createVoiceFollow(srv), set: (next) => { deck = next; } };
+}
+
+test('follow: an edit that moved no slide has nothing to follow', () => {
+  const { follow } = followFixture();
+  assert.equal(follow.followSlides(DECK('One', 'Two'), DECK('One!', 'Two')), null);
+});
+
+test('follow: an outside edit is one undo entry, and the server now knows that deck', (t) => {
+  quiet(t);
+  const { srv, recorded, follow, set } = followFixture();
+  const now = DECK('One, retitled', 'Two');
+  set(now);
+  assert.equal(follow.followOutside(), null);
+  assert.equal(srv.knownDeck, now);
+  assert.equal(recorded.length, 1);
+  assert.equal(recorded[0].entry, DECK('One', 'Two'));
+  assert.equal(recorded[0].after, now);
+  assert.deepEqual(recorded[0].meta, { what: 'a change made outside the editor', stretch: 'outside' });
+  // the same deck again is no change
+  follow.followOutside();
+  assert.equal(recorded.length, 1);
+});
+
+test('follow: nothing is taken while a hold, our own agent or no-trust mode owns the write', () => {
+  for (const over of [{ holding: { run: 1 } }, { agentJob: { name: 'claude' } }, { noTrust: true }]) {
+    const { srv, recorded, follow, set } = followFixture(over);
+    const before = srv.knownDeck;
+    set(DECK('Changed'));
+    assert.equal(follow.followOutside(), null);
+    assert.equal(srv.knownDeck, before);
+    assert.deepEqual(recorded, []);
+  }
+});
+
+test('follow: the hold and the agent are read when used, not when the module was made', () => {
+  const { srv, recorded, follow, set } = followFixture();
+  srv.agentJob = { name: 'claude' };
+  set(DECK('Changed'));
+  follow.followOutside();
+  assert.deepEqual(recorded, []);
 });
