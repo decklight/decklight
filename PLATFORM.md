@@ -363,7 +363,7 @@ Three phases, checking three different things:
   would be executing a stranger's code at its own privilege *before*
   deciding whether to admit it. The transform runs in a SEPARATE Node
   process under the permission model (`--permission`, or
-  `--experimental-permission` back to the `engines` floor of Node 20;
+  `--experimental-permission` back to the `engines` floor of Node 22;
   a Node with neither is a named refusal, never a silent unsandboxed run):
   filesystem reads limited to decklight's own package and the submitted
   file's directory, no filesystem writes, no child processes, no workers, no

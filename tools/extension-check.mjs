@@ -141,7 +141,7 @@ export function extensionLint(js) {
 }
 
 /** The permission-model flag this Node answers to (`--permission` from 22.13,
- *  `--experimental-permission` back to the `engines` floor of 20), probed once
+ *  `--experimental-permission` back to the `engines` floor of 22), probed once
  *  and cached — or null on a Node that has neither, which `checkExtension`
  *  turns into a named refusal, never a silent unsandboxed run. */
 let cachedPermissionFlag;
@@ -173,7 +173,7 @@ export function runTransformIsolated(file, fixture, { timeoutMs = CHECK_TIMEOUT_
   const flag = permissionFlag();
   if (!flag) {
     return { ok: false, phase: 'boundary', error: 'this Node has no permission model'
-      + ' (needs --permission or --experimental-permission, Node 20+) — refusing to run'
+      + ' (needs --permission or --experimental-permission, Node 22+) — refusing to run'
       + ' an unvetted transform without the process boundary' };
   }
   const cwd = mkdtempSync(path.join(tmpdir(), 'decklight-extension-run-'));

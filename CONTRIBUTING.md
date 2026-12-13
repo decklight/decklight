@@ -10,7 +10,7 @@ A security problem is the exception: report it privately, as [`SECURITY.md`](SEC
 
 Decklight is plain JavaScript (ESM) with no runtime dependencies.
 
-- Node.js >= 20
+- Node.js >= 22
 - `npm install`: dev dependencies (esbuild, highlight.js, temml), and
   it builds `dist/` for you via the `prepare` script
 - `npm test`: run the test suite (`node --test`)

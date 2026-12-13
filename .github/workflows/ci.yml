@@ -56,7 +56,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci --omit=optional --ignore-scripts
       - run: npm run lint
@@ -85,7 +85,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20 # the floor in package.json engines — test what we promise
+          node-version: 22 # the floor in package.json engines — test what we promise
           cache: npm
 
       # node-pty (optional dep) is CLI-recording only — skip its native build
@@ -115,7 +115,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - run: npm ci --omit=optional
@@ -199,7 +199,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20 # the floor in package.json engines — test what we promise
+          node-version: 22 # the floor in package.json engines — test what we promise
           cache: npm
 
       # node-pty needs a C++ toolchain and is CLI-recording only; the suite skips
@@ -329,7 +329,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20 # the floor in package.json engines — test what we promise
+          node-version: 22 # the floor in package.json engines — test what we promise
           cache: npm
 
       - run: npm ci --omit=optional
@@ -457,7 +457,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20 # the floor in package.json engines — test what we promise
+          node-version: 22 # the floor in package.json engines — test what we promise
 
       - run: npm ci --omit=optional
 
@@ -561,7 +561,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20 # the floor in package.json engines — test what we promise
+          node-version: 22 # the floor in package.json engines — test what we promise
           cache: npm
 
       - run: npm ci --omit=optional
@@ -622,7 +622,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20 # the floor in package.json engines — test what we promise
+          node-version: 22 # the floor in package.json engines — test what we promise
           cache: npm
 
       - run: npm ci --omit=optional
@@ -698,7 +698,7 @@ jobs:
 
       - uses: actions/setup-node@v6
         with:
-          node-version: 20 # the floor in package.json engines — test what we promise
+          node-version: 22 # the floor in package.json engines — test what we promise
           cache: npm
 
       # WITH optional deps this time: playwright is one, and it is the point.
