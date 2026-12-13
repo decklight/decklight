@@ -131,10 +131,14 @@ export async function launchBrowser(bin, { signal, startupMs = 15000, args = [] 
    * fresh Chrome per page used to give. Its `close()` closes the page (and
    * that context) and leaves the browser running.
    */
-  async function newPage({ w, h, isolated = false } = {}) {
+  async function newPage({ w, h, isolated = false, window } = {}) {
     signal?.throwIfAborted();
     const { browserContextId } = isolated ? await call('Target.createBrowserContext', { disposeOnDetach: true }) : {};
-    const { targetId } = await call('Target.createTarget', { url: 'about:blank', ...(browserContextId ? { browserContextId } : {}) });
+    // `window` sizes the target's window, as `--window-size` sized the one window
+    // a `--dump-dom` Chrome had; without it Chrome picks, and versions differ
+    const { targetId } = await call('Target.createTarget', {
+      url: 'about:blank', ...(browserContextId ? { browserContextId } : {}), ...(window ?? {}),
+    });
     const { sessionId } = await call('Target.attachToTarget', { targetId, flatten: true });
     const send = (method, params) => call(method, params, sessionId);
     const once = (method) => new Promise((ok, no) => waiting.push({ method, sessionId, ok, no }));

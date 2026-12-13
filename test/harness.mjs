@@ -154,6 +154,12 @@ const WINDOW = /^--window-size=(\d+),(\d+)$/;
 // The sandbox is still the sandbox — an opaque origin stays opaque.
 const ONE_PROCESS = ['--disable-features=IsolateOrigins,site-per-process', '--disable-site-isolation-trials'];
 
+// The window a `--dump-dom` Chrome opens, 780×580 outside, which every harness
+// page was written against (758×482 of it is page on Windows, 780×493 on
+// Linux). A target made over CDP gets whatever window that Chrome version
+// defaults to, so the size is given, not left to it (#1157).
+const DUMP_WINDOW = { width: 780, height: 580 };
+
 async function renderIn(url, { budget, fileAccess, extraFlags, who, timeout }) {
   const size = extraFlags.map((flag) => flag.match(WINDOW)).find(Boolean);
   const flags = extraFlags.filter((flag) => !WINDOW.test(flag));
@@ -161,7 +167,10 @@ async function renderIn(url, { budget, fileAccess, extraFlags, who, timeout }) {
   let page = null;
   let clock;
   const work = (async () => {
-    page = await browser.newPage({ isolated: true, ...(size ? { w: Number(size[1]), h: Number(size[2]) } : {}) });
+    page = await browser.newPage({
+      isolated: true,
+      ...(size ? { w: Number(size[1]), h: Number(size[2]) } : { window: DUMP_WINDOW }),
+    });
     await page.send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
     const drained = page.once('Emulation.virtualTimeBudgetExpired');
     // a page that never loads leaves this pending until its browser closes
