@@ -37,7 +37,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { chromeBin, chromeArgs } from '../tools/chrome.mjs';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 import { serveForRender, CSP } from '../cli/serve.mjs';
 
 const run = promisify(execFile);
@@ -72,7 +72,7 @@ writeFileSync(deck, `<!doctype html>
 </body></html>`);
 
 // ── vuln: the old path — file:// with --allow-file-access-from-files ──────────
-const vuln = resultsFrom(
+const vuln = resultsOrExit(
   dumpDom(`file://${deck}`, { fileAccess: true, budget: 5000, who: 'shot-render(vuln)', quietStderr: true }),
   'SHOTSEC', 'file:// + --allow-file-access-from-files');
 
@@ -86,7 +86,7 @@ try {
   const { stdout } = await run(chromeBin('shot-render'), chromeArgs(
     '--virtual-time-budget=5000', '--dump-dom', `${server.origin}/deck.html`,
   ), { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-  fixed = resultsFrom(stdout, 'SHOTSEC', 'http loopback via serveForRender');
+  fixed = resultsOrExit(stdout, 'SHOTSEC', 'http loopback via serveForRender');
 } finally {
   await server.close();
 }
@@ -147,7 +147,7 @@ try {
   const { stdout } = await run(chromeBin('shot-render'), chromeArgs(
     '--virtual-time-budget=5000', '--dump-dom', `${doctypeServer.origin}/no-doctype.html?capture`,
   ), { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-  served = resultsFrom(stdout, 'DOCTYPE', 'a doctype-less deck, served');
+  served = resultsOrExit(stdout, 'DOCTYPE', 'a doctype-less deck, served');
 } finally {
   await doctypeServer.close();
 }
@@ -165,7 +165,7 @@ writeFileSync(quirksDeck, `<link rel="stylesheet" href="${fileUrl('dist/deckligh
 <script src="${fileUrl('dist/decklight.js')}"></script>
 ${TABLE_PROBE}
 `);
-const quirks = resultsFrom(
+const quirks = resultsOrExit(
   dumpDom(`file://${quirksDeck}`, { budget: 5000, who: 'shot-render(quirks)', quietStderr: true }),
   'DOCTYPE', 'a doctype-less deck, opened as a file');
 

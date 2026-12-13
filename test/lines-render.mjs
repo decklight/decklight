@@ -27,7 +27,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -175,7 +175,7 @@ const check = (label, ok, detail) => {
   if (!ok) bad++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(60)} ${detail}`);
 };
-const run = (query) => resultsFrom(
+const run = (query) => resultsOrExit(
   dumpDom(`file://${file}${query}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'lines-render' }), 'LINES', query);
 const DIM = (v) => typeof v === 'number' && v < 1;
 const LIT = (v) => v === 1;

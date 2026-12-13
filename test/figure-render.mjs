@@ -20,7 +20,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -130,7 +130,7 @@ const check = (label, ok, detail) => {
 // the page reads the runtime's drivers through Decklight.__runtime, which
 // answers only a page loaded with ?decklight-test (src/core/runtime.js)
 const testFlag = (query) => { const [q, hash] = query.split('#'); return `${q ? `${q}&` : '?'}decklight-test${hash != null ? `#${hash}` : ''}`; };
-const run = (file, query) => resultsFrom(
+const run = (file, query) => resultsOrExit(
   dumpDom(`file://${file}${testFlag(query)}`, { fileAccess: true, budget: 4000, quietStderr: true, who: 'figure-render' }), 'FIGURE', query);
 
 // ── a light and a dark theme, the layouts and the count ────────────────────

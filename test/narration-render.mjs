@@ -29,7 +29,7 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom, timedOut } from './harness.mjs';
+import { modeResults } from './harness.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 
@@ -151,29 +151,27 @@ async function bootSayBridge() {
 function run(mode, extra = '') {
   // quietStderr: a headless Chrome on a machine with no D-Bus/UPower prints
   // pages of unrelated noise that would bury the actual result
-  const dump = () => dumpDom(`file://${page}?mode=${mode}${extra}`, {
+  // modeResults never throws: no marker, a dead Chrome or the wall clock
+  // running out all come back as a failed result (`crashed`), so the modes
+  // after this one still run and the summary is still printed (#1156).
+  const dump = (ctx) => modeResults(`file://${page}?mode=${mode}${extra}`, {
     fileAccess: true, budget: BUDGET(mode), quietStderr: true,
     who: 'narration-render', timeout: MODE_WALL_MS,
-  });
-  try {
-    return resultsFrom(dump(), 'NARRATION', `mode=${mode}${extra}`);
-  } catch (e) {
-    if (!timedOut(e)) throw e;
-    console.log(`     ${mode}: no answer within ${MODE_WALL_MS / 1000}s — killed, retrying once`);
-    stalled.push(mode);
-    try {
-      return resultsFrom(dump(), 'NARRATION', `mode=${mode}${extra} (retry)`);
-    } catch (again) {
-      if (!timedOut(again)) throw again;
-      // Reported like any other verdict rather than as a Node stack: this is a
-      // harness saying which mode hung, which is the whole answer somebody
-      // needed and could not get from "KILLED after 180s".
-      console.error(`FAIL ${mode.padEnd(8)} STUCK — no answer within ${MODE_WALL_MS / 1000}s, twice.`
-        + ' Its virtual clock never drained; the browser was killed both times.');
-      console.error('narration-render: FAILED');
-      process.exit(1);
-    }
-  }
+  }, 'NARRATION', ctx);
+  const r = dump(`mode=${mode}${extra}`);
+  if (!r.timedOut) return r;
+  console.log(`     ${mode}: no answer within ${MODE_WALL_MS / 1000}s — killed, retrying once`);
+  stalled.push(mode);
+  const again = dump(`mode=${mode}${extra} (retry)`);
+  if (!again.timedOut) return again;
+  // Reported like any other verdict rather than as a Node stack: this is a
+  // harness saying which mode hung, which is the whole answer somebody
+  // needed and could not get from "KILLED after 180s".
+  return {
+    ...again,
+    exception: `STUCK — no answer within ${MODE_WALL_MS / 1000}s, twice.`
+      + ' Its virtual clock never drained; the browser was killed both times.',
+  };
 }
 
 let bad = 0;
@@ -213,6 +211,11 @@ for (const mode of (only.length ? MODES.filter((m) => only.includes(m) || only.i
   timings.push([mode, took]);
   const ok = r.PASS === true;
   if (!ok) bad++;
+  // A mode that never reported has none of the fields the lines below print.
+  if (r.crashed) {
+    console.log(`FAIL ${mode.padEnd(8)} · ${r.exception}`);
+    continue;
+  }
   if (m === 'trackvoice') {
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${mode.padEnd(10)} ${JSON.stringify(r)}`);
     continue;

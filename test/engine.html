@@ -2247,6 +2247,10 @@
     // A screenshot driver (shots/*.mjs, via tools/shot.mjs --drive) wants the
     // mocked bridge below with NOTHING else racing it — no automated sequence
     // fighting the driver's own keypresses and clicks for the same overlay.
+    // `?crash` dies here, before any result is written: a page that never
+    // reports, which engine-render must call a FAIL for this mode and then
+    // carry on with the next (#1156, test/harness-loop.test.mjs).
+    if (params.has('crash')) throw new Error('crash asked for by the harness (?crash)');
     if (params.has('shot')) { sink.textContent = 'DECKLIGHT-ENGINE-RESULTS ' + JSON.stringify({ shot: true }); }
     else (async () => {
     try {

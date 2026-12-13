@@ -17,7 +17,7 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { modeResults } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, 'engine.html');
@@ -59,10 +59,15 @@ if (unknown.length) {
 const running = only.length ? only : MODES;
 
 const started = Date.now();
+// `&crash` (from the flags, `--crash=<mode>`) makes that mode's page throw
+// before it reports: what test/harness-loop.test.mjs uses to prove one dead
+// mode is reported and the modes after it still run (#1156).
+const crash = process.argv.find((a) => a.startsWith('--crash='))?.slice('--crash='.length);
 for (const mode of running) {
-  const r = resultsFrom(
-    dumpDom(`file://${page}?mode=${mode}&decklight-test`, { fileAccess: true, budget: 30000, quietStderr: true, who: 'engine-render' }),
-    'ENGINE', `mode=${mode}`);
+  // A page that never reports, a Chrome that dies or a dump that runs out of
+  // wall clock is a FAIL line for this mode, not the end of the harness.
+  const r = modeResults(`file://${page}?mode=${mode}&decklight-test${mode === crash ? '&crash' : ''}`,
+    { fileAccess: true, budget: 30000, quietStderr: true, who: 'engine-render' }, 'ENGINE', `mode=${mode}`);
   const ok = r.PASS === true;
   if (!ok) bad++;
   const flags = Object.entries(r)

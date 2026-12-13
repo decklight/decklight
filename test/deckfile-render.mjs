@@ -29,7 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dumpDom, resultsFrom } from './harness.mjs';
+import { dumpDom, resultsOrExit } from './harness.mjs';
 import { packContainer, containerFor, runtimeVersionOf } from '../cli/deckfile.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -88,7 +88,7 @@ function probed(file) {
 function render(name, file) {
   const dom = dumpDom(`file://${probed(file)}`,
     { fileAccess: true, budget: 8000, quietStderr: true, who: 'deckfile-render' });
-  return resultsFrom(dom, 'DECKFILE', name);
+  return resultsOrExit(dom, 'DECKFILE', name);
 }
 
 const plain = render('deck', bundled);
