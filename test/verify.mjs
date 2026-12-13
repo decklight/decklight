@@ -378,12 +378,11 @@ const HARNESS_TIMEOUT_MS = Number(process.env.VERIFY_TIMEOUT_MS ?? 10 * 60 * 100
  * of a cost removed. Written down as debt rather than quietly paid a third
  * time.
  */
-// Four of the five narration groups run on the ordinary budget — that was the
-// point. `record` cannot: each of its six modes drives a real recorder with a
-// 120s in-page budget of its own, and the Windows runner (VERIFY_TIMEOUT_MS
-// 180s) killed the group at 180s on the first run while every other group
-// finished in under 95s. 4× is the six modes' worst case laid end to end,
-// and still less than the 5× the whole 38-mode file used to carry.
+// `narration-render:record` carried 4× while each of its six modes started a
+// Chrome of its own: the Windows runner (VERIFY_TIMEOUT_MS 180s) killed it at
+// 180s. With the modes sharing one browser (#1363) it takes 14s there, 18–32s
+// on a laptop alone or in verify: the ordinary budget is ten times that, so it
+// carries none now (#1157).
 // `record-render` is the other shape again: it runs on the REAL clock, because
 // an AudioContext cannot be fast-forwarded, so its cost is the wall time of
 // every take it records plus a cold browser per mode — a wall clock, not a
@@ -391,8 +390,11 @@ const HARNESS_TIMEOUT_MS = Number(process.env.VERIFY_TIMEOUT_MS ?? 10 * 60 * 100
 // gained (twenty-nine checks now). It took 97s on one Windows runner and was
 // killed at 180.7s on the next, HAVING PASSED: its log printed `PASS (176.8s)`
 // and the cap fell 0.7s later (#892). ×2 is that slow runner's figure with
-// room, and still names a hang inside six minutes.
-const BUDGET = { 'narration-render:record': 4, 'record-render': 2 };
+// room, and still names a hang inside six minutes. Measured again for #1157:
+// 135s on the Windows runner, 102s on Ubuntu, 164s on a laptop alone and
+// 155–168s in verify. One browser for its modes did not shorten it: the time
+// is the takes themselves. So it keeps its ×2.
+const BUDGET = { 'record-render': 2 };
 const budgetFor = (name) => HARNESS_TIMEOUT_MS * (BUDGET[name] ?? 1);
 
 /**
@@ -483,20 +485,21 @@ const JOBS = Math.max(1, Number(process.env.VERIFY_JOBS) || Math.min(6, Math.flo
 /**
  * Harnesses that run ALONE, after the side-by-side pool has finished.
  *
- * These measure or wait on the real clock: `record-render` records takes in
- * real time (an AudioContext cannot be fast-forwarded), `edit-e2e` drives a
- * real browser against real edit servers with fixed sleeps and 10s waits, and
- * the recorder modes of `narration-render:record` carry budgets of their own.
- * A busy machine is exactly what turns them into timeouts that pass when rerun
- * alone, so they get the machine to themselves.
+ * These measure the real clock: `record-render` records takes in real time
+ * (an AudioContext cannot be fast-forwarded), and the recorder modes of
+ * `narration-render:record` carry budgets of their own. A busy machine is
+ * exactly what turns them into timeouts that pass when rerun alone, so they
+ * get the machine to themselves.
  *
- * That is measured, not feared: `edit-e2e` run in the pool took ~350s instead
- * of ~230s and failed one run in two on a 10s `waitForSelector` (#1157). It
- * can join the pool once its sleeps are waits on what they wait for (#1158).
+ * `edit-e2e` used to be here: with fixed sleeps it took ~350s in the pool and
+ * failed one run in two (#1157). Now that it waits on what happened (#1158) it
+ * runs in the pool, started first as the longest pole: ~250s beside the rest,
+ * three runs of three green, and the whole verify 443–499s against 568s with
+ * it alone after the pool (12-thread Windows laptop).
  */
-const ALONE = new Set(['record-render', 'edit-e2e', 'narration-render:record']);
+const ALONE = new Set(['record-render', 'narration-render:record']);
 /** The pool's long poles, started first (see below). */
-const FIRST = ['narration-render:live', 'engine-render:navigation', 'engine-render:blocks', 'engine-render:typing', 'engine-render:palette'];
+const FIRST = ['edit-e2e', 'narration-render:live', 'engine-render:navigation', 'engine-render:blocks', 'engine-render:typing', 'engine-render:palette'];
 
 /** Run one harness to the end or to its budget; its output comes back whole. */
 function runHarness(name, { stream }) {
