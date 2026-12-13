@@ -360,7 +360,7 @@ const onPage = (page, what, look, arg, opts) => until(what, () => page.evaluate(
  * in the old point (list-session.js).
  */
 async function typing(page) {
-  await onPage(page, 'a text in edit, the caret in it', () => document.activeElement?.isContentEditable === true);
+  await onPage(page, 'a text in edit, the caret in it', () => ({ editing: document.activeElement?.isContentEditable === true, focus: document.activeElement?.tagName }), undefined, { ok: (a) => a.editing });
   await answered(page, 'the edit starting');
 }
 
@@ -545,8 +545,8 @@ try {
     await page.keyboard.press('Enter');
     await onPage(page, 'the title to replay as "Go later", seven letters', () => {
       const h = document.querySelector('.decklight-stage > section.active h2');
-      return h?.textContent === 'Go later' && h.querySelectorAll('.dl-write-letter').length === 7;
-    });
+      return { title: h?.textContent ?? null, letters: h?.querySelectorAll('.dl-write-letter').length ?? 0 };
+    }, undefined, { ok: (t) => t.title === 'Go later' && t.letters === 7 });
     const saved = srv.read();
     check('writing', 'the effect replays and the saved title contains only plain text',
       /data-write="out"[^>]*>Go later<\/h2>/.test(saved) && !/class="[^"]*\bdl-write-(?:letter|source|visual)\b/.test(saved));
