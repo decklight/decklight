@@ -27,16 +27,21 @@
 // thing done here, because deck-html is importable and the runtime is not.
 
 import { sectionBodies, NOTES_ASIDE, cleanNotes } from './deck-html.mjs';
+import { notesVoices } from '../shared/voice-marks.mjs';
 
 /**
  * Each slide's notes as plain compared text, index-aligned to the deck —
  * ⟨PAUSE⟩ markers kept, since a recording bakes them in (#560) and adding or
  * moving one stales the take as surely as a changed word.
  */
-function notesPerSlide(html) {
+function notesPerSlide(html, { voices = false } = {}) {
   return sectionBodies(html).map((body) => {
     const m = body.match(NOTES_ASIDE);
-    return m ? cleanNotes(m[1], { marks: true }) : '';
+    if (!m) return '';
+    const text = cleanNotes(m[1], { marks: true });
+    // a dialogue's joined track (DIALOGUE): a beat moved to another voice is
+    // as stale as a changed word, so the voice of each beat is compared too
+    return voices ? `${text} ⟨VOICES ${notesVoices(m[1]).map((v) => v.voices.join('+')).join('|')}⟩` : text;
   });
 }
 
@@ -49,13 +54,14 @@ function notesPerSlide(html) {
  * injected so this stays testable without a filesystem or the init walkers.
  * `renumber`, a Map dir → (old slide → new slide | null), names the tracks
  * whose files were renumbered with the edit: those are read slide by slide
- * against where each recording went, never as reshaped.
+ * against where each recording went, never as reshaped. `voiced(dir)` says a
+ * folder is a dialogue's joined track, whose beats a change of voice stales.
  */
-export function recordingImpact(before, after, { dirsOf, recordedSlides, renumber = null }) {
+export function recordingImpact(before, after, { dirsOf, recordedSlides, renumber = null, voiced = () => false }) {
   const beforeDirs = dirsOf(before);
   const afterDirs = new Set(dirsOf(after));
-  const nb = notesPerSlide(before);
-  const na = notesPerSlide(after);
+  const words = [notesPerSlide(before), notesPerSlide(after)];
+  const withVoices = [notesPerSlide(before, { voices: true }), notesPerSlide(after, { voices: true })];
 
   const orphaned = [];
   const stale = [];
@@ -64,6 +70,7 @@ export function recordingImpact(before, after, { dirsOf, recordedSlides, renumbe
     const recorded = recordedSlides(dir);
     if (!recorded.length) continue;   // nothing on disk → nothing to lose
     if (!afterDirs.has(dir)) { orphaned.push({ dir, slides: recorded.length }); continue; }
+    const [nb, na] = voiced(dir) ? withVoices : words;
     // its recordings followed their slides (#920): each is read against the
     // slide it is on now, and a count that changed is no longer a shift
     const follow = renumber?.get?.(String(dir).replace(/^\.\//, '').replace(/\/+$/, ''));

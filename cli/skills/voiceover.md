@@ -317,7 +317,21 @@ captioned or counted as a beat.
   question the line before raised. The rules above hold for every voice.
 
 Live, each beat is sent to its own AI voice. A recorded voice's beats are said
-by the voice chosen in the picker until a track of the whole dialogue exists.
+by the voice chosen in the picker; the **joined track** plays every voice as
+it was performed:
+
+```sh
+decklight narrate talk.html                 # builds voices/dialogue: each beat from its voice
+decklight narrate talk.html --only batchy   # only batchy's beats; the rest stand
+decklight narrate talk.html --check         # voice by voice: not recorded, out of date, and why
+```
+
+A rebuild redoes only the beats whose words, voice or take moved. The deck
+plays it once `voices/dialogue` is in `narration.files`: Rebuild in the deck
+adds it, and `narrate` prints the line. In the deck, V → Who
+speaks shows the joined track and **Rebuild**. Record a voice's part into its
+own folder (`decklight narrate talk.html --mic --dir voices/me`), never into
+`voices/dialogue`.
 
 ## Review: read it as the viewer
 

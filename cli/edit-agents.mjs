@@ -7,6 +7,7 @@ import { basename, dirname, resolve, sep } from 'node:path';
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { spawn } from 'node:child_process';
 import { impactWarning, recordingImpact, slidesFromFiles } from '../tools/recording-impact.mjs';
+import { isDialogueTrack, readTrackFile } from '../tools/dialogue-track.mjs';
 import { readdirSync } from 'node:fs';
 import { afterOutput } from './util.mjs';
 import { folderState, trustFolder } from './agent-folders.mjs';
@@ -305,6 +306,7 @@ export function createAgentRunner(srv) {
               return was ? now.map(was).filter((k) => k != null) : now;
             },
             renumber,
+            voiced: (dir) => isDialogueTrack(readTrackFile(resolve(dirname(deckPath), dir))),
           });
           recordingWarning = impactWarning(impact);
         } catch { recordingWarning = null; }   // a warning that throws is worse than none

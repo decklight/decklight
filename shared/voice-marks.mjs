@@ -15,6 +15,7 @@
 // (writing back).
 
 import { notesMarks, hasWords, CLICK_MARK } from './sentences.mjs';
+import { TONES } from './tone-cue.mjs';
 
 /** A voice id: a lowercase word, the same in every language of the deck. */
 const ID = '[a-z][a-z0-9-]*';
@@ -157,6 +158,18 @@ export function beatPerformers(html, voices) {
     const entry = own && performedBy(own) ? own : fallback;
     return { id: voice, said: entry.id, entry };
   });
+}
+
+/**
+ * The style an AI voice of the deck is asked for: a built-in tone named by
+ * its label is its words for that engine (ElevenLabs is given the short cue
+ * its audio tags read), anything else is said as written. The live voice and
+ * the joined track (tools/dialogue-track.mjs) ask with the same words, so a
+ * sentence heard live is the clip the track reuses.
+ */
+export function voiceStyle(entry) {
+  const tone = TONES.find(([label]) => label === entry?.style);
+  return tone ? (entry.engine === 'elevenlabs' ? tone[2] : tone[1]) : (entry?.style ?? '');
 }
 
 /**

@@ -147,6 +147,88 @@ export function findEncoder(run = runBounded) {
 }
 
 /**
+ * How one engine's voice says a stretch of notes, for the synthesis core and
+ * for the joined track of a dialogue (tools/dialogue-track.mjs): `voiceText`
+ * gives the audio of a text, cached under the shared clip key, its ⟨PAUSE⟩
+ * holds baked in; `retried` collects the takes sampled again.
+ *
+ *   tts      an engine (createEngine); picked   resolveTtsVoice's answer
+ *   style    the delivery asked for; cache   createTtsCache
+ *   dir      where a non-wav run is decoded for joining
+ */
+export function createVoicer({ tts, picked, style, cache, dir, run = runBounded, log = console.log }) {
+  const synthExt = extFor(tts.synth.mimeType ?? 'audio/wav');
+  const keyVoice = picked.id ?? picked.request;
+  // Every take that was sampled again because its length did not fit its
+  // text (#1005), as `slide N: …` lines: the run ends with them, a list of
+  // what is worth a listen.
+  const retried = [];
+  /**
+   * `tts.synth`, but a sentence anyone has already paid for is free, and a
+   * take whose length does not fit its text is sampled once more first.
+   */
+  const synth = async (text, where) => {
+    const key = clipKey(tts, { voice: keyVoice, style, text });
+    const hit = cache.read(key, synthExt);
+    if (hit) return { wav: hit, usage: { chars: 0, cost: 0 }, cached: true };
+    const out = await checkedSynth(tts, text, { voice: picked.request, style });
+    if (out.take) {
+      const line = `${where}: ${takeLine(text, out.take)}`;
+      retried.push(line);
+      log(`  retried ${line}`);
+    }
+    cache.write(key, out.wav, synthExt);
+    return { ...out, cached: false };
+  };
+  /**
+   * A stretch of notes voiced, its ⟨PAUSE⟩ holds (`hold` seconds each) baked
+   * in as silence (#560). Without a marker it is exactly `synth`, so a note with none costs
+   * and caches as it always has; with one, each run of words between markers
+   * is its own clip — no marker ever reaches the engine — and the clips are
+   * joined as WAV. `ext` is the format `wav` is in.
+   *
+   * An engine that cannot act on audio tags (`[whispers]`) is sent the words
+   * without them — never the tag read aloud — and a run that was only
+   * direction is no clip: its hold joins the one before it. One that CAN
+   * (ElevenLabs v3/v4) holds each ⟨PAUSE⟩ itself: it is sent as `[pause]`,
+   * in one clip, and nothing is joined.
+   */
+  const voiceText = async (text, hold, where) => {
+    text = tts.audioTags ? voicedPauses(text) : forEngine(tts, text);
+    if (!text.includes(PAUSE_MARK)) return { ...(await synth(text, where)), ext: synthExt };
+    const { lead: bare, runs: all } = speechRuns(text);
+    let lead = bare;
+    const runs = [];
+    for (const r of all) {
+      if (r.text.trim()) runs.push({ ...r });
+      else if (runs.length) runs[runs.length - 1].pause += r.pause;
+      else lead += r.pause;
+    }
+    const outs = [];
+    for (const r of runs) outs.push(await synth(r.text, where));
+    let clips = outs.map((o) => o.wav);
+    if (synthExt !== 'wav') {
+      clips = clips.map((clip, j) => {
+        const src = join(dir, `.pause-${j}.${synthExt}`);
+        const dst = join(dir, `.pause-${j}.wav`);
+        writeFileSync(src, clip);
+        try {
+          run('ffmpeg', ['-y', '-i', src, dst], { stdio: 'ignore', timeout: CODEC_MS, why: 'the decoder is stuck on this clip — retry' });
+          return readFileSync(dst);
+        } finally { rmSync(src, { force: true }); rmSync(dst, { force: true }); }
+      });
+    }
+    const wav = joinWav(clips, runs.map((r) => r.pause * hold), lead * hold);
+    if (!wav) throw new Error(`${tts.name} spoke the runs of one note in different sample formats — cannot join them`);
+    return {
+      wav, ext: 'wav', cached: outs.every((o) => o.cached),
+      usage: { cost: outs.reduce((sum, o) => sum + (o.usage?.cost ?? 0), 0) },
+    };
+  };
+  return { voiceText, retried, synthExt };
+}
+
+/**
  * Voice `html`'s notes into `dir`.
  *
  *   tts       an engine from tools/tts-engines.mjs `createEngine`
@@ -235,72 +317,7 @@ export async function synthesizeSlides({
   };
 
   const keyVoice = picked.id ?? picked.request;
-  // Every take that was sampled again because its length did not fit its
-  // text (#1005), as `slide N: …` lines: the run ends with them, a list of
-  // what is worth a listen.
-  const retried = [];
-  /**
-   * `tts.synth`, but a sentence anyone has already paid for is free, and a
-   * take whose length does not fit its text is sampled once more first.
-   */
-  const synth = async (text, where) => {
-    const key = clipKey(tts, { voice: keyVoice, style, text });
-    const hit = cache.read(key, synthExt);
-    if (hit) return { wav: hit, usage: { chars: 0, cost: 0 }, cached: true };
-    const out = await checkedSynth(tts, text, { voice: picked.request, style });
-    if (out.take) {
-      const line = `${where}: ${takeLine(text, out.take)}`;
-      retried.push(line);
-      log(`  retried ${line}`);
-    }
-    cache.write(key, out.wav, synthExt);
-    return { ...out, cached: false };
-  };
-  /**
-   * A stretch of notes voiced, its ⟨PAUSE⟩ holds (`hold` seconds each) baked
-   * in as silence (#560). Without a marker it is exactly `synth`, so a note with none costs
-   * and caches as it always has; with one, each run of words between markers
-   * is its own clip — no marker ever reaches the engine — and the clips are
-   * joined as WAV. `ext` is the format `wav` is in.
-   *
-   * An engine that cannot act on audio tags (`[whispers]`) is sent the words
-   * without them — never the tag read aloud — and a run that was only
-   * direction is no clip: its hold joins the one before it. One that CAN
-   * (ElevenLabs v3/v4) holds each ⟨PAUSE⟩ itself: it is sent as `[pause]`,
-   * in one clip, and nothing is joined.
-   */
-  const voiceText = async (text, hold, where) => {
-    text = tts.audioTags ? voicedPauses(text) : forEngine(tts, text);
-    if (!text.includes(PAUSE_MARK)) return { ...(await synth(text, where)), ext: synthExt };
-    const { lead: bare, runs: all } = speechRuns(text);
-    let lead = bare;
-    const runs = [];
-    for (const r of all) {
-      if (r.text.trim()) runs.push({ ...r });
-      else if (runs.length) runs[runs.length - 1].pause += r.pause;
-      else lead += r.pause;
-    }
-    const outs = [];
-    for (const r of runs) outs.push(await synth(r.text, where));
-    let clips = outs.map((o) => o.wav);
-    if (synthExt !== 'wav') {
-      clips = clips.map((clip, j) => {
-        const src = join(dir, `.pause-${j}.${synthExt}`);
-        const dst = join(dir, `.pause-${j}.wav`);
-        writeFileSync(src, clip);
-        try {
-          run('ffmpeg', ['-y', '-i', src, dst], { stdio: 'ignore', timeout: CODEC_MS, why: 'the decoder is stuck on this clip — retry' });
-          return readFileSync(dst);
-        } finally { rmSync(src, { force: true }); rmSync(dst, { force: true }); }
-      });
-    }
-    const wav = joinWav(clips, runs.map((r) => r.pause * hold), lead * hold);
-    if (!wav) throw new Error(`${tts.name} spoke the runs of one note in different sample formats — cannot join them`);
-    return {
-      wav, ext: 'wav', cached: outs.every((o) => o.cached),
-      usage: { cost: outs.reduce((sum, o) => sum + (o.usage?.cost ?? 0), 0) },
-    };
-  };
+  const { voiceText, retried } = createVoicer({ tts, picked, style, cache, dir, run, log });
   // Match the hash to the header the freshness checker will read. An existing
   // track keeps its synthesis format, which is the format its hashes include.
   const headerFormat = existing ? prev.format : synthExt === 'wav' ? undefined : synthExt;

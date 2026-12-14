@@ -153,6 +153,12 @@ const outDir = resolve(opt('-o', join(resolve(deckPath, '..'), defaultTrackDir(r
 // AS that track — the voice its other slides speak in, the format its files
 // are in — not re-voicing it in whatever this command defaults to (#555).
 const prev = readTrack(outDir);
+if (prev?.recorder === 'dialogue') {
+  // a dialogue's joined track (DIALOGUE) is built voice by voice, never
+  // overwritten in one: `decklight narrate <deck>` rebuilds it
+  console.error(`decklight narrate: ${outDir} is the joined track of a deck in several voices; decklight narrate ${deckPath} rebuilds it`);
+  process.exit(1);
+}
 const engine = opt('--engine', prev?.engine ?? 'piper');
 const track = prev?.engine === engine ? prev : null;   // its header speaks for THIS engine only
 // elevenlabs has no default name worth guessing: the roster is the account's,

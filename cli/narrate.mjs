@@ -41,7 +41,7 @@ import { configuredTrackDirs } from './edit.mjs';
 const VOICEOVER = fileURLToPath(new URL('../tools/voiceover.mjs', import.meta.url));
 const LIPSYNC = fileURLToPath(new URL('../tools/lipsync.mjs', import.meta.url));
 // the flags either side takes a value for, so the deck is found past them
-const VALUE_FLAGS = new Set(['-o', '--dir', '--engine', '--voice', '--style', '--data-dir', '--project',
+const VALUE_FLAGS = new Set(['-o', '--dir', '--only', '--engine', '--voice', '--style', '--data-dir', '--project',
   '--format', '--slides', '--beats', '--countdown', '--takes', '--port', '--model', '--lang', '--location', '--tts-format', '--tts-stability',
   '--face-key', '--rhubarb', '--portrait', '--python', '--wav2lip-dir', '--wav2lip-ckpt', '--sadtalker-dir',
   '--veo-project', '--veo-location', '--veo-model', '--veo-seconds', '--veo-prompt', '--veo-face-y']);
@@ -90,6 +90,12 @@ export const USAGE = `usage: decklight narrate <deck.html> [--mic] [--slides a-b
     --dir NAME   only this folder  [every one the deck's narration.files names]
     EXAMPLE: decklight narrate talk.html --face
 
+  a deck in several voices (narration.voices)
+    the joined track, voices/dialogue: each beat copied from its voice's recording
+    or voiced by its AI voice, rebuilt only where the words, voice or take moved
+    --only ID    only the beats this voice of the deck says; the rest stand
+    EXAMPLE: decklight narrate talk.html --only batchy
+
   is the narration still the notes?                        (--check)
     --check      every track beside the deck, slide by slide: in step, the words
                  changed, or (your own voice) only the [click] split moved, which
@@ -97,6 +103,8 @@ export const USAGE = `usage: decklight narrate <deck.html> [--mic] [--slides a-b
                  An engine's clips far longer or shorter than their text runs are
                  listed as worth a listen. Exits 1 when something is out of step
     --dir NAME   only this folder
+    a deck in several voices is checked voice by voice: who performs each, the
+    beats not recorded or out of date and why; --only ID for one voice
     --realign    a track whose recordings are only in the wrong place (slides
                  inserted, moved or deleted outside decklight's own slide ops) is
                  moved back onto the slides they were read from; nothing is
@@ -218,8 +226,18 @@ async function checkMain(plan, argv) {
   const html = readFileSync(plan.deck, 'utf8');
   const deckDir = dirname(resolve(plan.deck));
   const dirAt = argv.indexOf('--dir');
-  const dirs = dirAt === -1 ? manifestTracks(deckDir, resolve(plan.deck)) : [argv[dirAt + 1]];
+  let dirs = dirAt === -1 ? manifestTracks(deckDir, resolve(plan.deck)) : [argv[dirAt + 1]];
   let out = 0;
+  // a deck in several voices (DIALOGUE) is checked voice by voice, and the
+  // folders that answers for are not checked again as tracks of one voice
+  const { voicesOf, checkDialogue } = await import('./narrate-dialogue.mjs');
+  if (voicesOf(html) && !realign) {
+    const said = checkDialogue({ deckPath: plan.deck, html, argv });
+    out = said.code;
+    const done = new Set(said.dirs.map((d) => resolve(deckDir, d)));
+    dirs = dirs.filter((d) => !done.has(resolve(deckDir, d)));
+    if (!dirs.length) return out;
+  }
   if (!dirs.length) { console.log('no narration track with a manifest beside this deck — nothing to check'); return 0; }
   for (const dir of dirs) {
     let m = null;
@@ -287,6 +305,17 @@ export async function narrateMain(argv = []) {
   }
   if (argv.includes('--check') || argv.includes('--realign')) return checkMain(plan, argv);
   if (argv.includes('--face')) return faceMain(plan, argv);
+  // a deck in several voices is narrated into its joined track (DIALOGUE),
+  // unless the run asks for one voice's track (--engine, --voice, -o, --mic)
+  const dialogue = await import('./narrate-dialogue.mjs');
+  if (dialogue.wantsDialogue(argv, plan.deck)) return dialogue.narrateDialogue({ deckPath: plan.deck, argv });
+  if (argv.includes('--only')) {
+    const several = plan.deck && existsSync(plan.deck) && dialogue.voicesOf(readFileSync(plan.deck, 'utf8'));
+    console.error(several
+      ? 'decklight narrate: --only builds one voice of the joined track; it does not go with --engine, --voice, -o or --mic'
+      : 'decklight narrate: --only names a voice of a deck in several voices (narration.voices), and this deck lists none');
+    return 2;
+  }
   // a terminal script is `cast`'s, whichever way it was meant to be narrated
   const mixedUp = wrongRecorder('narrate', plan.deck);
   if (mixedUp) { console.error(mixedUp); return 2; }   // the code record and cast give it

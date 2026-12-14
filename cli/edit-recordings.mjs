@@ -11,7 +11,10 @@ import { applyPlans, planFolder, planMoves, realignMoves, trackScripts, voiceFol
 import { visemesWhyNot } from '../tools/lipsync-config.mjs';
 import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { sampleTrackScreen, updateTrackFace } from '../tools/face-clip.mjs';
-import { configuredTrackDirs, removeNarrationTrack } from './edit.mjs';
+import { configuredTrackDirs, removeNarrationTrack, upsertNarrationTrack } from './edit.mjs';
+import { deckConfig } from './runtime-link.mjs';
+import { deckVoices } from '../shared/voice-marks.mjs';
+import { buildDialogueTrack, dialogueDir, dialogueDrift, isDialogueTrack, readTrackFile } from '../tools/dialogue-track.mjs';
 
 export function createRecordings(srv) {
   const { applyEdit, deckPath, history, readDeck, root } = srv;
@@ -59,6 +62,11 @@ export function createRecordings(srv) {
     const want = url.searchParams.get('dir') || 'voiceover';
     const dir = trackDir(want);
     if (!dir) return json(400, { ok: false, error: 'the recording folder must sit inside the deck\'s own directory' });
+    // a dialogue's joined track (DIALOGUE) is built beat by beat from its
+    // voices, never recorded into: a take goes to the voice's own folder
+    if (kind !== 'visemes' && isDialogueTrack(readTrackFile(dir))) {
+      return json(409, { ok: false, error: `${want}/ is the joined track of the deck's voices: record into a voice's own folder, then Rebuild` });
+    }
     const stem = `slide-${String(slide).padStart(2, '0')}`
       + (seg === null ? '' : `-${String(seg).padStart(2, '0')}`);
     const name = `${stem}.${kind === 'wav' ? 'wav' : kind === 'face' ? 'mp4' : 'visemes.json'}`;
@@ -195,7 +203,10 @@ export function createRecordings(srv) {
         const texts = slideTexts(readDeck());
         for (const n of Object.keys(recorded)) writeFileSync(resolve(dir, `slide-${String(n).padStart(2, '0')}.txt`), texts[n - 1] ?? '');
       } catch (e) { return json(500, { ok: false, error: oneline(e) }); }
-      return json(200, { ok: true, dir: want, file: 'manifest.json', slides: manifest.slides.filter(Boolean).length });
+      // Keep take in a voice's own folder rebuilds the joined track's beats
+      // for those slides (DIALOGUE), in the background
+      const rebuilding = rebuildForTake(want, { from, to });
+      return json(200, { ok: true, dir: want, file: 'manifest.json', slides: manifest.slides.filter(Boolean).length, ...(rebuilding ? { dialogue: rebuilding } : {}) });
     }
     if (kind === 'face') {
       const { writeFaceClip, hasFfmpeg } = await import('../tools/face-clip.mjs');
@@ -335,6 +346,8 @@ export function createRecordings(srv) {
             // …and which, and how (#850): the V panel and narrate --check
             // say "the [click] moved" rather than only "different notes"
             drift = trackDrift(m, deck).drift;
+            // a joined track is out of step beat by beat, a change of voice included
+            if (isDialogueTrack(m)) stale = new Set(dialogueBeatsOut(deck, m).map((d) => d.slide)).size;
             // …and whether those recordings are only in the wrong place (#916):
             // the deck was reordered outside the slide ops, and each one's
             // stored words say which slide it belongs to now
@@ -392,7 +405,7 @@ export function createRecordings(srv) {
     // and whether the character's lip-sync can be made here, which a video
     // export with the character does before its render (PRESENTING_OUTPUT)
     // …and where a new take goes: `voices`, or `voices-fr` for the French of a deck
-    return json(200, { ok: true, tracks: seen, root: tracksRoot(family), visemes: visemesWhyNot() });
+    return json(200, { ok: true, tracks: seen, root: tracksRoot(family), visemes: visemesWhyNot(), ...dialogueState(deck) });
   }
 
   /**
@@ -485,8 +498,95 @@ export function createRecordings(srv) {
     console.log(`  narration: ${rel}/ deleted (${files} file${files === 1 ? '' : 's'})${changed ? ' and no longer listed in the deck' : ''}`);
     return json(200, { ok: true, dir: rel, files, bytes, changed, ...history.counts() });
   }
+  // ── the joined track of a dialogue (DIALOGUE) ─────────────────────────────
+  // One build at a time per deck, in the background: an AI voice's beats
+  // take seconds each. Its progress is in the tracks answer, which the panel
+  // polls, the way lip-sync's is.
+  let dialogueJob = null;   // { dir, running, built, missing, error, range }
+  const voicesNow = (html) => deckVoices(deckConfig(html)?.narration);
+  /** The beats of a joined track out of step with the deck now. */
+  function dialogueBeatsOut(html, manifest) {
+    const voices = voicesNow(html);
+    if (!voices) return [];
+    return dialogueDrift({ manifest, html, voices, deckDir: dirname(deckPath), readTrackAt: readTrackFile });
+  }
+  /** What the panel shows of the joined track: its folder, what is out of step, the build. */
+  function dialogueState(html) {
+    const voices = voicesNow(html);
+    if (!voices) return {};
+    const rel = dialogueDir(deckPath);
+    const m = readTrackFile(resolve(dirname(deckPath), rel));
+    const out = dialogueBeatsOut(html, isDialogueTrack(m) ? m : null);
+    const named = configuredTrackDirs(html).map((d) => d.replace(/^\.\//, '').replace(/\/+$/, ''));
+    return {
+      dialogue: {
+        dir: rel, built: isDialogueTrack(m), listed: named.includes(rel),
+        out: out.map(({ slide, beat, why, voice, said, was, now }) => ({ slide, beat, why, voice, said, ...(was ? { was, now } : {}) })),
+        ...(dialogueJob ? { job: { ...dialogueJob } } : {}),
+      },
+    };
+  }
+  /** Start (or join) a build of the joined track. Answers the job, or null for a deck with no voices. */
+  function startDialogue({ range = null, only = null, force = false } = {}) {
+    const html = readDeck();
+    const voices = voicesNow(html);
+    if (!voices) return null;
+    if (dialogueJob?.running) return dialogueJob;
+    const rel = dialogueDir(deckPath);
+    const dir = resolve(dirname(deckPath), rel);
+    const job = { dir: rel, running: true, built: 0, missing: [], error: null, ...(range ? { range } : {}) };
+    dialogueJob = job;
+    console.log(`  dialogue: building ${rel}/${range ? ` (slides ${range.from}-${range.to})` : ''}…`);
+    (async () => {
+      const { dialogueVoicers } = await import('./narrate-dialogue.mjs');
+      const { findEncoder } = await import('../tools/narration-synth.mjs');
+      const { voicerFor, close } = await dialogueVoicers({ html, dir, log: () => {} });
+      try {
+        const r = await buildDialogueTrack({
+          html, deckPath, voices, dir, range, only, force, voicerFor, haveFfmpeg: findEncoder() === 'ffmpeg',
+          log: (line) => { console.log(line); job.built++; },
+        });
+        Object.assign(job, { built: r.built, missing: r.missing });
+        // the deck plays it: listed once, as any other track (one undo step)
+        const before = readDeck();
+        if (!configuredTrackDirs(before).map((d) => d.replace(/^\.\//, '').replace(/\/+$/, '')).includes(rel)) {
+          const next = upsertNarrationTrack(before, { label: 'Dialogue', dir: rel, ext: 'wav', segments: true });
+          if (next) applyEdit(next, before);
+        }
+        console.log(`  dialogue: ${r.built} beat${r.built === 1 ? '' : 's'} built in ${rel}/${r.missing.length ? `, ${r.missing.length} with nobody's audio` : ''}`);
+      } catch (e) {
+        job.error = oneline(e);
+        console.log(`  dialogue: not built — ${job.error}`);
+      } finally {
+        job.running = false;
+        close();
+      }
+    })();
+    return job;
+  }
+  /** A take kept in the folder of one of the deck's recorded voices rebuilds those slides. */
+  function rebuildForTake(want, range) {
+    const voices = voicesNow(readDeck());
+    const rel = String(want).replace(/^\.\//, '').replace(/\/+$/, '');
+    if (!voices?.some((v) => v.dir && v.dir.replace(/^\.\//, '').replace(/\/+$/, '') === rel)) return null;
+    return startDialogue({ range });
+  }
+  /**
+   * `POST /deck/edit/narration/dialogue` — `{ from?, to?, only?, force? }`:
+   * build the joined track (Rebuild), only where it is out of step unless
+   * `force`. Answers the job; a second call while one runs answers it too.
+   */
+  function dialogueRoute({ body, json }) {
+    const { from, to, only, force } = JSON.parse(body || '{}');
+    const range = Number.isInteger(from) && Number.isInteger(to) && from >= 1 && to >= from ? { from, to } : null;
+    if (only !== undefined && (typeof only !== 'string' || !/^[a-z][a-z0-9-]*$/.test(only))) return json(400, { ok: false, error: 'bad voice' });
+    const job = startDialogue({ range, only: only ?? null, force: force === true });
+    if (!job) return json(409, { ok: false, error: 'this deck lists no voices (narration.voices): it has no joined track' });
+    return json(200, { ok: true, job: { ...job } });
+  }
   return {
     trackDir,
+    dialogueRoute,
     recordRoute,
     lipsyncRoute,
     tracksRoute,
@@ -496,8 +596,9 @@ export function createRecordings(srv) {
 }
 
 /** The recorder's routes, on the route table. */
-export function registerRecordingRoutes(routes, { recordRoute, tracksRoute, lipsyncRoute, realignRoute, deleteVoiceRoute, trackDir }) {
+export function registerRecordingRoutes(routes, { recordRoute, tracksRoute, lipsyncRoute, realignRoute, deleteVoiceRoute, dialogueRoute, trackDir }) {
   routes.set(routeKey(EDIT_ROUTES.postNarrationRecord), recordRoute);
+  routes.set(routeKey(EDIT_ROUTES.postNarrationDialogue), dialogueRoute);
   routes.set(routeKey(EDIT_ROUTES.getNarrationFaceKey), async ({ url, json }) => {
     const dir = url.searchParams.get('dir');
     const folder = dir?.trim() && trackDir(dir);
