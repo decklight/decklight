@@ -29,8 +29,8 @@ module or an export that does not exist.
 `npm run verify` runs its harnesses side by side, `VERIFY_JOBS` at a time
 (half your cores, at most six; `VERIFY_JOBS=1` is the old serial run, output
 streamed), each harness rendering every page in one headless browser of its
-own. Two that measure the real clock (`record-render` and
-`narration-render:record`) run after the rest, alone. On a 12-thread Windows
+own. Three that measure the real clock (`record-render`,
+`narration-render:record` and `perf-render`) run after the rest, alone. On a 12-thread Windows
 laptop that is ~8 minutes, against ~19 serial. While you are iterating on one
 subsystem, most of it is still waiting for harnesses that cannot see your
 change.
@@ -194,6 +194,21 @@ Playwright (`npm install --include=optional`). No browser download is needed:
 it uses the Chrome every other harness uses. `EDIT_E2E_STRICT=1` turns the skip
 into a failure, and the cross-engine job in CI, which has Playwright, runs it
 that way.
+
+### `perf-render`: how a long deck feels
+
+Every other harness runs a deck of a few slides. `test/perf-render.mjs [N]`
+builds one of N (200 by default) from a fixed seed
+(`test/fixtures/big-deck.mjs`: bullets, columns, a diagram every fifth slide,
+a chart and a code block every tenth, notes on all, builds on half), loads it on
+the real clock and times the load, `goto(N)`, fifty `next()`, the overview
+opening and closing, a `sync()` after an edit, and the heap after load and after
+five overview cycles. Each measure is the median of three fresh pages, judged
+against `BUDGETS` at the top of the file, which are about twice what CI
+measured: they catch a tenfold regression, not a 10% one. A measure over budget
+fails by name, with its number and its budget; `PERF_BUDGET=overviewOpenMs=5`
+overrides one for a run. The table is printed and written to
+`perf-results.json`, which CI keeps as an artifact.
 
 ### `engine-render`: where a new harness mode goes
 

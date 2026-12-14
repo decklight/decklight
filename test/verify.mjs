@@ -127,6 +127,7 @@ const HARNESSES = [
   'import-render',
   'starter-render',
   'theme-config-render',
+  'perf-render',
   'edit-e2e',
   'contrast',
   'palette-rules',
@@ -293,8 +294,12 @@ const JOBS = Math.max(1, Number(process.env.VERIFY_JOBS) || Math.min(6, Math.flo
  * runs in the pool, started first as the longest pole: ~250s beside the rest,
  * three runs of three green, and the whole verify 443–499s against 568s with
  * it alone after the pool (12-thread Windows laptop).
+ *
+ * `perf-render` is here because what it measures IS the real clock (#1162):
+ * timed beside five other Chromes, a long deck's load and overview read as
+ * the machine's load, not the runtime's.
  */
-const ALONE = new Set(['record-render', 'narration-render:record']);
+const ALONE = new Set(['record-render', 'narration-render:record', 'perf-render']);
 /** The pool's long poles, started first (see below). */
 const FIRST = ['edit-e2e', 'narration-render:live', 'engine-render:navigation', 'engine-render:blocks', 'engine-render:typing', 'engine-render:palette'];
 

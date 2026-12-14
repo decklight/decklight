@@ -156,6 +156,16 @@ jobs:
           include-hidden-files: true
           retention-days: 14
 
+      # perf-render's numbers (#1162), from whichever shard ran it: the table is
+      # in that shard's log, this is the same as JSON to compare runs with
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: perf-results-${{ matrix.shard }}
+          path: perf-results.json
+          if-no-files-found: ignore
+          retention-days: 30
+
   build-test-render:
     # Keep the required check name stable and fail it if any dependency fails,
     # is cancelled, or is skipped. The render matrix covers the entire suite.
