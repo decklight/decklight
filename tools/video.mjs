@@ -1563,6 +1563,30 @@ export async function dialoguePresence(html, narration) {
     return beatPresence(voices, said);
   };
 }
+/**
+ * The speaker label each cue of a deck in several voices starts with
+ * (DIALOGUE, `"labels": true`), read off its joined track: `(p) => 'Batchy: '`
+ * for the voice a plan entry's file is written for (a turn's, else its
+ * beat's), and '' for every entry of any other deck, track or config.
+ */
+export async function dialogueLabels(html, narration) {
+  if (narration?.recorder !== 'dialogue') return () => '';
+  const { deckConfig } = await import('../cli/runtime-link.mjs');
+  const { deckVoices, voiceLabel, wantsLabels } = await import('../shared/voice-marks.mjs');
+  const cfg = deckConfig(html)?.narration;
+  if (!wantsLabels(cfg)) return () => '';
+  const voices = deckVoices(cfg);
+  return (p) => {
+    if (!p.audio) return '';
+    const entry = narration.slides?.[p.slide - 1];
+    const turn = (entry?.voices ?? []).flatMap((v) => v?.turns ?? []).find((t) => t.file === basename(p.audio));
+    const m = /^slide-\d+-(\d+)\./.exec(basename(p.audio));
+    const id = turn ? turn.voice ?? turn.said : entry?.voices?.[m ? Number(m[1]) - 1 : 0]?.voice;
+    // a whole slide's file in several voices has no one speaker to name
+    if (!turn && !m && (entry?.voices?.length ?? 0) > 1) return '';
+    return id ? `${voiceLabel(voices, id)}: ` : '';
+  };
+}
 async function renderExact({ plan, kinds, chrome, url, settings, work, exec, signal, log, parallel, cache, markup, refresh }) {
   const { w, h, fps, format, quality } = settings;
   const slides = new Map();
@@ -2000,13 +2024,16 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
       let sidecar = null;
       if (subtitles !== 'none') {
         const sections = sectionBodies(html);
+        // with speaker labels (DIALOGUE), each cue starts with its voice's name
+        const labelOf = await dialogueLabels(html, narration);
         const textOf = (p) => {
+          const label = labelOf(p);
           const script = join(narration.dir, p.audio.replace(/\.[^.]+$/, '.txt'));
           // an edited script may spell its markers the way a person does — `[pause]`
-          if (existsSync(script)) return canonMarks(readFileSync(script, 'utf8'));
+          if (existsSync(script)) return label + canonMarks(readFileSync(script, 'utf8'));
           const notes = sections[p.slide - 1]?.match(NOTES_ASIDE)?.[1] ?? '';
           const k = narration.slides?.[p.slide - 1]?.segments?.findIndex((sg) => sg.file === p.audio) ?? -1;
-          return k >= 0 ? (notesSegments(notes, { marks: true })?.[k] ?? '') : cleanNotes(notes, { marks: true });
+          return label + (k >= 0 ? (notesSegments(notes, { marks: true })?.[k] ?? '') : cleanNotes(notes, { marks: true }));
         };
         const markHolds = markerPauses(html);
         // Where each beat really starts, and where each clip really pauses.

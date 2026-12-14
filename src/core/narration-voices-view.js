@@ -15,7 +15,7 @@
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { deckVoices, isVoiceId, notesVoices, performedBy } from '../../shared/voice-marks.mjs';
 import { TOAST } from './durations.js';
-import { workspaceButton, workspaceChoice, workspaceGroup } from './narration-workspace.js';
+import { workspaceButton, workspaceChoice, workspaceGroup, workspaceSegments } from './narration-workspace.js';
 import { deckFetch } from './session.js';
 
 /** The voices the notes of `sections` name that `listed` (ids) does not, in slide order. */
@@ -93,12 +93,13 @@ export function createVoicesView(ctx) {
       if (!r.ok || reply.ok === false) throw new Error(reply.error ?? 'Could not save the voices.');
       // the live voice reads `narration.voices` again when it is a new object
       const next = { ...(config.narration?.voices ?? {}) };
+      config.narration = { ...(config.narration ?? {}) };
       for (const [key, value] of Object.entries(set)) {
+        if (key === 'narration.labels') { if (value) config.narration.labels = true; else delete config.narration.labels; continue; }
         if (key === 'narration.voices') { for (const id of Object.keys(next)) delete next[id]; continue; }
         const id = key.slice('narration.voices.'.length);
         if (value === null) delete next[id]; else next[id] = value;
       }
-      config.narration = { ...(config.narration ?? {}) };
       if (Object.keys(next).length) config.narration.voices = next; else delete config.narration.voices;
       if (said) toast(said, TOAST.short);
       return true;
@@ -296,6 +297,15 @@ export function createVoicesView(ctx) {
       }));
     }
     renderAdd(group);
+    // who speaks, named in the captions, the subtitles and the transcript
+    const labels = document.createElement('div');
+    labels.className = 'nw-labels';
+    labels.append(Object.assign(document.createElement('span'), { textContent: 'Name the speaker in captions' }),
+      workspaceSegments('Name the speaker in captions', [[false, 'Off', readOnly()], [true, 'On', readOnly()]], config.narration?.labels === true,
+        async (on) => {
+          if (await save({ 'narration.labels': on ? true : null }, on ? 'captions name the speaker: Batchy: …' : 'captions say the words alone')) ctx.rerender();
+        }));
+    group.append(labels);
     renderJoined(body);
     const one = workspaceButton(leaving ? `Take off the ${list.length} voices? The @voice: marks stay in the notes` : 'One voice for the whole deck…', async () => {
       if (!leaving) { leaving = true; ctx.rerender(); return; }

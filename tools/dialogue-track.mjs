@@ -401,7 +401,7 @@ export async function buildDialogueTrack({
         let at = 0;
         turnTimes = parts.map((w, ti) => {
           const dur = wavSeconds(w);
-          const out = { said: source.turns[ti].said, at: round3(at), dur: round3(dur), file: turnFile(n, k, ti + 1) };
+          const out = { voice: beat.turns[ti].voice, said: source.turns[ti].said, at: round3(at), dur: round3(dur), file: turnFile(n, k, ti + 1) };
           writeFileSync(join(dir, out.file), w);
           writeFileSync(join(dir, out.file.replace(/\.wav$/, '.txt')), writtenMarks(beat.turns[ti].text));
           rmSync(join(dir, out.file.replace(/\.wav$/, '.visemes.json')), { force: true });

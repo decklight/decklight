@@ -388,9 +388,9 @@ test('a beat in turns: each turn from its voice, joined a sentence pause apart, 
   assert.deepEqual(calls.map((c) => c.text), ['A broker.'], 'only the AI voice is synthesized, and only its turn');
   const rec = manifest.slides[0].voices[0];
   assert.deepEqual(rec.turns, [
-    { said: 'presenter', at: 0, dur: 0.1, file: 'slide-01-01-t1.wav' },
-    { said: 'batchy', at: 0.6, dur: 0.01, file: 'slide-01-01-t2.wav' },
-    { said: 'presenter', at: 1.11, dur: 0.05, file: 'slide-01-01-t3.wav' },
+    { voice: 'presenter', said: 'presenter', at: 0, dur: 0.1, file: 'slide-01-01-t1.wav' },
+    { voice: 'batchy', said: 'batchy', at: 0.6, dur: 0.01, file: 'slide-01-01-t2.wav' },
+    { voice: 'presenter', said: 'presenter', at: 1.11, dur: 0.05, file: 'slide-01-01-t3.wav' },
   ], 'each turn starts after the one before and the deck\'s sentence pause');
   assert.equal(rec.dur, 1.16);
   const joined = readWav(readFileSync(join(dir, 'slide-01.wav')));
@@ -434,4 +434,25 @@ test('trackCues: when the speaker changes inside a file of the joined track', as
   assert.deepEqual(trackCues(entry, 2), [{ at: 0, said: 'presenter' }, { at: 0.75, said: 'batchy' }], 'a beat file: its turns');
   assert.deepEqual(trackCues(entry, null, 0.35), [{ at: 0, said: 'presenter' }, { at: 1.35, said: 'presenter' }, { at: 2.1, said: 'batchy' }], 'the whole slide: its beats, a gap apart');
   assert.deepEqual(trackCues({ voices: [{ said: 'a' }, { said: 'b' }] }), [{ at: 0, said: 'a' }], 'with no lengths written, only the first beat is known');
+});
+
+test('speaker labels in the video\'s subtitles: only with "labels": true, the voice a turn or a beat is written for, named', async () => {
+  const { dialogueLabels } = await import('../tools/video.mjs');
+  const narration = { recorder: 'dialogue', slides: [
+    { file: 'slide-01.wav', segments: [{ file: 'slide-01-01.wav' }, { file: 'slide-01-02.wav' }], voices: [
+      { voice: 'presenter', said: 'presenter' },
+      { voice: 'presenter', said: 'presenter', turns: [{ voice: 'presenter', said: 'presenter', file: 'slide-01-02-t1.wav' }, { voice: 'batchy', said: 'batchy', file: 'slide-01-02-t2.wav' }] }] },
+    { file: 'slide-02.wav', voices: [{ voice: 'hugo', said: 'presenter' }] },
+  ] };
+  const html = (labels) => `<script type="application/json" data-decklight-config>${JSON.stringify({ narration: { ...(labels === undefined ? {} : { labels }),
+    voices: { presenter: { dir: 'voices/me' }, batchy: { name: 'Batchy', engine: 'gemini', voice: 'Puck' } } } })}</script>${deck(['x', 'y'])}`;
+  const on = await dialogueLabels(html(true), narration);
+  assert.deepEqual(['slide-01-01.wav', 'slide-01-02-t1.wav', 'slide-01-02-t2.wav'].map((audio) => on({ slide: 1, audio })), ['presenter: ', 'presenter: ', 'Batchy: ']);
+  assert.equal(on({ slide: 1, audio: 'slide-01.wav' }), '', 'a whole slide in several voices names nobody');
+  assert.equal(on({ slide: 2, audio: 'slide-02.wav' }), 'hugo: ', 'the voice written, even when another performs it');
+  for (const labels of [undefined, false, 'yes']) {
+    const off = await dialogueLabels(html(labels), narration);
+    assert.equal(off({ slide: 1, audio: 'slide-01-02-t2.wav' }), '', `labels ${labels}: nothing before the words`);
+  }
+  assert.equal((await dialogueLabels(html(true), { recorder: 'mic', slides: [] }))({ slide: 1, audio: 'slide-01.wav' }), '', 'any other track: nothing');
 });
