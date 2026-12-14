@@ -11,7 +11,7 @@
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { CLICK_MARK, spoken, stripAudioTags, voicedPauses } from '../../shared/sentences.mjs';
 import { TONES, cutNote } from '../../shared/tone-cue.mjs';
-import { beatPerformers, deckVoices, performedBy, voiceStyle } from '../../shared/voice-marks.mjs';
+import { beatPerformers, beatPresence, deckVoices, performedBy, voiceStyle } from '../../shared/voice-marks.mjs';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
 import { createCharacter } from './character.js';
 import { TIMER, TOAST } from './durations.js';
@@ -287,6 +287,8 @@ export function createLiveVoice(nx) {
   let narrating = false, narrAudio = null;
   let recordedBeat = null;
   function showRecordedBeat() {
+    // a deck in several voices: who is on screen for this beat (DIALOGUE)
+    if (recordedBeat?.track === narrSet && recordedBeat.slide === instance.state.slide) presenceOfTrackBeat(recordedBeat);
     if (character.mode !== 'off' && recordedBeat?.track === narrSet && recordedBeat.slide === instance.state.slide) {
       const { track, slide, segment, url, beat } = recordedBeat;
       character.attachAudio(narrAudio);
@@ -439,6 +441,23 @@ export function createLiveVoice(nx) {
   }
   /** Who says beat `seg` of slide `sl`, as the voice of the deck that performs it, or null. */
   const beatVoice = (sl, seg) => performersOf(sl)?.[seg] ?? null;
+  /** Who is on screen while ⟨CLICK⟩ segment `seg` of slide `sl` is said, or null for a deck with no voices. */
+  const presenceOfSeg = (sl, seg) => (performersOf(sl) ? beatPresence(voicesOfDeck(), beatVoice(sl, seg)?.said ?? null) : null);
+  /**
+   * …and while a beat of a saved track plays: a joined track's, read off its
+   * manifest (who said beat file KK is `voices[KK-1]`), as `decklight video`
+   * reads it. Any other track is the deck as it is.
+   */
+  function presenceOfTrackBeat(beat) {
+    const voices = voicesOfDeck();
+    if (!voices || !beat.track?.dir) return;
+    nx.loadManifest(beat.track.dir + '/manifest.json').catch(() => null).then((m) => {
+      if (recordedBeat !== beat) return;
+      if (m?.recorder !== 'dialogue') { character.presence(null); return; }
+      const said = m.slides?.[beat.slide - 1]?.voices?.[(Number(beat.segment) || 1) - 1]?.said ?? null;
+      character.presence(beatPresence(voices, said));
+    });
+  }
   /**
    * The request a beat is sent with: its AI voice's engine, voice and style,
    * or, for a beat the live voice cannot perform, the voice in the picker.
@@ -590,7 +609,10 @@ export function createLiveVoice(nx) {
     const asks = beats.map((_, k) => beatRequest(sl, step + k));
     const plan = stepPlan(beats.map((b, k) => (asks[k].audioTags ? voicedPauses(b) : b)));
     plan.requests = [];
-    for (const run of plan.segRuns) for (let j = 0; j < run.count; j++) plan.requests[run.from + j] = asks[run.seg];
+    plan.segOf = [];
+    for (const run of plan.segRuns) {
+      for (let j = 0; j < run.count; j++) { plan.requests[run.from + j] = asks[run.seg]; plan.segOf[run.from + j] = step + run.seg; }
+    }
     return plan;
   }
   const stepSentences = (sl, step) => stepAudio(sl, step).sentences;
@@ -979,7 +1001,11 @@ export function createLiveVoice(nx) {
           // zero lip-sync footprint. When on, begin* is fire-and-forget —
           // audio never waits on lip-sync; a late timeline lands mid-sentence
           // and the fallback animates until it does.
-          if (character.mode !== 'off') {
+          // a deck in several voices: who is on screen while this sentence is said (DIALOGUE)
+          const seg = performersOf(sl) ? stepAudio(sl, step).segOf?.[i] : null;
+          if (seg != null) character.presence(presenceOfSeg(sl, seg));
+          // a talking head rests while another voice speaks: it is not handed that voice's line
+          if (character.mode !== 'off' && !(character.listening && character.mode === 'video')) {
             character.attachAudio(narrAudio);
             character.beginSentence(key, clip, said, { slide: sl, beat: step + 1 });
           }

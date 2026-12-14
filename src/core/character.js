@@ -291,6 +291,10 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   }
 
   // ── overlay DOM ──────────────────────────────────────────────────────────
+  // who is on screen for a dialogue's beat: see presence() below
+  let listening = false;
+  let absent = false;         // a beat whose voice no one is on screen for
+  let loading = false;        // …or whose voice's art is still on its way
   function mount() {
     if (!el) {
       el = document.createElement('div');
@@ -300,6 +304,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       root.appendChild(el);
     }
     el.classList.toggle('mode-camera', beforeCamera !== null);
+    el.classList.toggle('voice-absent', absent);
+    el.classList.toggle('voice-loading', loading);
     if (artMode === mode) return;
     artMode = mode;
     el.classList.toggle('mode-video', mode === 'video');
@@ -624,6 +630,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     if (!el?.classList.contains('show')) return;
     if (mode === 'video') { syncVideo(); return; }
     if (!audioEl || audioEl.paused || audioEl.ended) { setViseme('X'); return; }
+    // another voice of a dialogue is speaking (DIALOGUE): this mouth rests
+    if (listening) { setViseme('X'); return; }
     // A recorded beat's sidecar is measured against the audio once its length
     // is known: one cut from another take (the audio was re-recorded, the
     // sidecar left) would mouth THAT take, so the voice's loudness drives the
@@ -882,6 +890,67 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     } catch { bridgeInfo = null; }
     return bridgeInfo;
   }
+  // ── who is on screen for this beat (DIALOGUE) ─────────────────────────────
+  // A deck in several voices shows, on each beat, the presence of the voice
+  // that says it: the filmed face, that voice's character, or nobody. A deck
+  // whose voices set no presence keeps its own character, which listens while
+  // another voice speaks. Whatever a voice's presence changed (the mode, the
+  // art, the camera) is put back when narration stops: presence(null).
+  const paint = () => { el?.classList.toggle('voice-absent', absent); el?.classList.toggle('voice-loading', loading); };
+  let shown = null;           // what the deck showed before a voice's presence changed it
+  let presenceRun = 0;
+  const artCache = new Map(); // a voice's art by its reference: its markup, fetched once
+  /** A voice's art as markup the overlay mounts, or a `#id`; undefined for the default. */
+  function artMarkup(ref) {
+    if (!ref || ref.startsWith('#') || /^\s*</.test(ref)) return Promise.resolve(ref || undefined);
+    if (!artCache.has(ref)) {
+      artCache.set(ref, deckFetch(ref).then((r) => (r.ok ? r.text() : null)).catch(() => null).then((t) => t ?? undefined));
+    }
+    return artCache.get(ref);
+  }
+  /** Show `p` (voice-marks `beatPresence`) for the beat now said; resolves once its art is in. */
+  function presence(p) {
+    listening = !!p?.listening;
+    if (!p || p.kind === 'deck') { restorePresence(); return Promise.resolve(); }
+    shown ??= { svg: cfg.svg, mode: beforeCamera ?? mode, camera: beforeCamera !== null };
+    absent = p.kind === 'nobody';
+    loading = false;
+    paint();
+    if (p.kind === 'camera') {
+      presenceRun++;
+      if (beforeCamera === null) setCamera(true);
+      return Promise.resolve();
+    }
+    if (p.kind !== 'character') return Promise.resolve();
+    if (beforeCamera !== null) { stop(); beforeCamera = null; }
+    // the mode now, so the caller's `mode !== 'off'` holds; the art once it
+    // is in, hidden until then: never a flash of another voice's face
+    mode = 'viseme';
+    loading = true;
+    paint();
+    const run = ++presenceRun;
+    return artMarkup(p.art ?? shown.svg).then((markup) => {
+      if (run !== presenceRun) return;
+      loading = false;
+      if (markup !== cfg.svg || artMode !== 'viseme') { cfg.svg = markup; artMode = null; mount(); }
+      paint();
+    });
+  }
+  function restorePresence() {
+    absent = loading = false;
+    paint();
+    if (!shown) return;
+    const was = shown;
+    shown = null;
+    presenceRun++;
+    if (beforeCamera !== null) { stop(); beforeCamera = null; }
+    mode = was.mode;
+    cfg.svg = was.svg;
+    artMode = null;
+    if (was.camera) setCamera(true);
+    else if (mode !== 'off') mount();
+    onModeChange();
+  }
   function setCamera(active) {
     if (active === (beforeCamera !== null)) return;
     stop();
@@ -963,6 +1032,9 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       }
       applyFace();
     },
+    presence,
+    /** Is the mouth resting while another voice of a dialogue speaks? */
+    get listening() { return listening; },
     placement, placeOverlay, placeAt, showWritePreview, printFace, setMode, setSolo, prefetchSentence, beginSentence, beginSlide, prefetchFiles,
     attachAudio, stop, probe, ensureTimeline, capture, keyVideo,
   };

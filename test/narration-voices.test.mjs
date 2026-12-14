@@ -82,8 +82,10 @@ test('the voices view: who performs a voice, who is on screen, and voices only t
   assert.equal(performerSaid({ dir: 'voices/hugo' }), 'a recording (voices/hugo)');
   assert.equal(performerSaid({ engine: 'elevenlabs', voice: 'George' }, (e) => e.toUpperCase()), 'George · ELEVENLABS');
   assert.equal(performerSaid({}), 'performed by nobody yet');
-  assert.deepEqual([{ onScreen: 'camera' }, { onScreen: { svg: 'x' } }, {}].map(onScreenSaid),
+  assert.deepEqual([{ onScreen: 'camera' }, { onScreen: { svg: 'x' } }, {}].map((v) => onScreenSaid(v)),
     ['your camera on screen', 'a character on screen', 'nobody on screen']);
+  assert.equal(onScreenSaid({}, [{}, {}]), null, 'no voice sets a presence: the row says nothing about it');
+  assert.equal(onScreenSaid({}, [{ onScreen: 'camera' }, {}]), 'nobody on screen');
   const section = (html) => ({ querySelector: () => ({ innerHTML: html }) });
   const sections = [section('<p>Hi.</p><p data-voice="batchy">Yo.</p>'), section('<p data-voice="hugo">Me.</p><p data-voice="zed">Z.</p>'), section('<p data-voice="hugo">Again.</p>')];
   assert.deepEqual(voicesInNotes(sections, ['presenter', 'batchy']), ['hugo', 'zed']);

@@ -522,6 +522,7 @@ export function createTracks(nx) {
     nx.narrAudio?.pause();
     if (onBrowser()) browserSynth()?.cancel();
     character.stop();
+    character.presence?.(null);   // a dialogue's voices hand the screen back (DIALOGUE)
     // The live voice OWNS the caption bar while it speaks (updateCaption blanks
     // it and the sentence chain fills it) — so when the voice goes, for any
     // reason, the bar has to be handed back. It used to keep whatever the chain

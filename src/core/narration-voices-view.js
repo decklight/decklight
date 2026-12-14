@@ -40,7 +40,10 @@ export function performerSaid(entry, engineName = (e) => e) {
 }
 
 /** Who is on screen while a voice speaks, as its row says it. */
-export function onScreenSaid(entry) {
+export function onScreenSaid(entry, list) {
+  // no voice sets a presence: the deck shows what it always has (its
+  // character, the default voice's, resting while another voice speaks)
+  if (list && !list.some((v) => v.onScreen != null)) return null;
   if (entry?.onScreen === 'camera') return 'your camera on screen';
   if (entry?.onScreen && typeof entry.onScreen === 'object') return 'a character on screen';
   return 'nobody on screen';
@@ -276,7 +279,7 @@ export function createVoicesView(ctx) {
       const nobody = !performedBy(v);
       rows.append(workspaceChoice({
         name: v.name + (i === 0 ? ' (default)' : ''),
-        line: `${performerSaid(v, ctx.engineName)} · ${onScreenSaid(v)}`, warn: nobody,
+        line: [performerSaid(v, ctx.engineName), onScreenSaid(v, list)].filter(Boolean).join(' · '), warn: nobody,
         checked: false, pick: () => { choosing = v.id; ctx.rerender(); },
         actions: [workspaceButton(nobody ? 'Choose…' : 'Change…', () => { choosing = v.id; ctx.rerender(); }, readOnly())],
       }));

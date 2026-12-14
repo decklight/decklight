@@ -203,7 +203,10 @@ if (leaked.length) throw new Error('editor modules in presenter: ' + leaked.join
 // (Temml and narration are about 174 KB each and stay: math and the voice work
 // offline). Raising this is allowed, but it is a decision a PR states, not
 // something a build drifts into.
-const PRESENTER_MAX_BYTES = 950_000;
+// Raised from 950 KB for a narration in several voices (#1375, DIALOGUE): who
+// is on screen per beat, the listening pose and recording your part of a
+// dialogue are narration, which stays here for the same reason as the rest of it.
+const PRESENTER_MAX_BYTES = 960_000;
 const presenterBytes = statSync(presenter).size;
 if (presenterBytes > PRESENTER_MAX_BYTES) {
   throw new Error(`dist/decklight.js is ${presenterBytes} bytes, over its ${PRESENTER_MAX_BYTES}-byte ceiling:`

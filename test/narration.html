@@ -654,6 +654,17 @@
         presenter: { dir: 'voices/me' },
         batchy: { name: 'Batchy', engine: 'gemini', voice: 'Puck', style: 'friendly but grumpy' },
       } };
+      // voices&screen: whoever speaks is on screen — Batchy is a character of
+      // its own (art in the page), the presenter is seen by nobody
+      // its art by URL, as SPEC's example gives it: fetched, so it arrives late
+      // (a data: URL, since this page is a file and may not fetch its neighbours)
+      if (params.has('screen') || params.has('camera')) {
+        const art = '<svg data-batchy viewBox="0 0 10 10">'
+          + ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'X'].map((v) => `<g data-mouth="${v}"><rect width="1" height="1"/></g>`).join('') + '</svg>';
+        cfg.narration.voices.batchy.onScreen = { svg: 'data:image/svg+xml,' + encodeURIComponent(art) };
+      }
+      // voices&camera: the presenter is seen by the camera
+      if (params.has('camera')) cfg.narration.voices.presenter.onScreen = 'camera';
       const first = document.querySelector('.decklight > section');
       first.querySelector('aside.notes').innerHTML = '<p>Hello from me. [click]</p><p data-voice="batchy">Hi, I am Batchy.</p>';
       first.insertAdjacentHTML('beforeend', '<p data-build>Second</p>');
@@ -2479,8 +2490,42 @@
           // the live voice cannot play yet) is said by the voice in the picker,
           // batchy's by its own engine, voice and style. Then V → Who speaks is
           // the deck's voices.
+          // who is on screen, beat by beat (voices&screen)
+          const presences = [];
+          const seen = [];
+          let watch = null;
+          const character = document.querySelector('.decklight').__decklight.character;
+          const modeBefore = character.mode;
+          if (params.has('screen') || params.has('camera')) {
+            const was = character.presence;
+            character.presence = (p) => { presences.push(p); return was(p); };
+            watch = setInterval(() => {
+              const el = document.querySelector('.decklight-character');
+              if (!el) return;
+              const visible = el.classList.contains('show') && getComputedStyle(el).visibility !== 'hidden';
+              seen.push({ visible, absent: el.classList.contains('voice-absent'), batchy: !!el.querySelector('[data-batchy]'),
+                bust: !!el.querySelector('svg[aria-label="Narrator"]'), camera: character.camera });
+            }, 10);
+          }
           deck.toggleNarration();                                // V
           await until(() => bodies.some((b) => /Batchy/.test(b.text ?? '')), 6000);
+          if (watch) {
+            await new Promise((ok) => setTimeout(ok, 800));
+            clearInterval(watch);
+            r.presences = presences;
+            r.nobodyForPresenter = presences[0]?.kind === (params.has('camera') ? 'camera' : 'nobody');
+            r.batchyCharacter = presences.some((p) => p?.kind === 'character' && /^data:/.test(p.art ?? ''));
+            r.absentThenShown = (params.has('camera') ? seen.some((x) => x.camera) : seen.some((x) => x.absent))
+              && seen.some((x) => x.visible && x.batchy);
+            // never a flash of the default bust in Batchy's place while its art loads
+            r.noFlash = !seen.some((x) => x.visible && x.bust);
+            // V off: the screen goes back to what the deck showed before
+            deck.toggleNarration();
+            await new Promise((ok) => setTimeout(ok, 100));
+            const el = document.querySelector('.decklight-character');
+            r.handedBack = character.mode === modeBefore && !character.camera && !character.listening
+              && !el?.classList.contains('voice-absent') && !el?.classList.contains('voice-loading');
+          }
           const hello = bodies.find((b) => /Hello from me/.test(b.text ?? ''));
           const batchy = bodies.find((b) => /Batchy/.test(b.text ?? ''));
           r.presenterByPicker = !!hello && hello.voice === 'Alnilam' && hello.engine !== 'gemini';
@@ -2497,7 +2542,8 @@
           r.headerSaysTwo = /Who speaks\s*2 voices/.test(text);
           r.rowsInOrder = !!panel && [...panel.querySelectorAll('.nw-choice span')].map((x) => x.textContent).join('|') === 'presenter (default)|Batchy';
           r.saysPerformers = /your voice \(voices\/me\)/.test(text) && /Puck · /.test(text);
-          r.PASS = r.presenterByPicker && r.batchyByItsVoice && r.markNeverSaid && r.headerSaysTwo && r.rowsInOrder && r.saysPerformers;
+          r.PASS = r.presenterByPicker && r.batchyByItsVoice && r.markNeverSaid && r.headerSaysTwo && r.rowsInOrder && r.saysPerformers
+            && (!(params.has('screen') || params.has('camera')) || (r.nobodyForPresenter && r.batchyCharacter && r.absentThenShown && r.noFlash && r.handedBack));
           if (voicesWrite) {
             // Add a voice…, give it a performer, then back to one voice: what is
             // posted is one voice's entry at a time, and the view follows it

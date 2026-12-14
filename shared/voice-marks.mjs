@@ -161,6 +161,26 @@ export function beatPerformers(html, voices) {
 }
 
 /**
+ * Who is on screen for a beat said by voice `said` (DIALOGUE): the voice's
+ * own presence when any voice of the deck sets one (`onScreen`), else the
+ * deck's own character, which is the default voice's and listens while
+ * another voice speaks. Returns
+ *   { kind: 'camera' }                  the face filmed with its recording
+ *   { kind: 'character', art }          its character (`art`: the svg ref, or null for the deck's)
+ *   { kind: 'nobody' }                  no one
+ *   { kind: 'deck', listening }         the deck as it is (a deck with no presence per voice)
+ * and null for a deck with no voices, which is shown exactly as before.
+ */
+export function beatPresence(voices, said) {
+  if (!voices?.length) return null;
+  if (!voices.some((v) => v.onScreen != null)) return { kind: 'deck', listening: said != null && said !== voices[0].id };
+  const on = voices.find((v) => v.id === said)?.onScreen;
+  if (on === 'camera') return { kind: 'camera' };
+  if (on && typeof on === 'object') return { kind: 'character', art: typeof on.svg === 'string' ? on.svg : null };
+  return { kind: 'nobody' };
+}
+
+/**
  * The style an AI voice of the deck is asked for: a built-in tone named by
  * its label is its words for that engine (ElevenLabs is given the short cue
  * its audio tags read), anything else is said as written. The live voice and
