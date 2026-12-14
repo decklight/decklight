@@ -418,13 +418,20 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    # A STATIC name, on purpose: GitHub appends the shard itself (`verify ·
-    # windows (2)`), and a job skipped by its `if:` is reported under the
+    # A STATIC name, on purpose: GitHub appends the shard itself (`render ·
+    # Windows (2)`), and a job skipped by its `if:` is reported under the
     # name as written — a matrix expression in it would be reported unexpanded
-    # (`verify · windows ${{ matrix.shard }}/3`), and a ruleset requiring
-    # `verify · windows` would then wait forever on a PR for a check that
-    # never reports under that name. This is what happened on #897.
-    name: verify · windows
+    # (`verify · windows ${{ matrix.shard }}/3`), and a ruleset requiring it
+    # would then wait forever on a PR for a check that never reports under
+    # that name. This is what happened on #897.
+    #
+    # The required check is `verify · windows`, and it is the GATE below, not
+    # this job. Until #1161 this job carried that name itself and was skipped
+    # on every PR, which reported the bare name as passing; running, it
+    # reports only the three shard names, so a PR waited forever for the bare
+    # one. The shards are named like the Ubuntu ones, and the gate keeps the
+    # name the ruleset already requires.
+    name: render · Windows
     steps:
       - uses: actions/checkout@v5
 
@@ -524,6 +531,23 @@ jobs:
           path: .shots/
           include-hidden-files: true
           retention-days: 14
+
+  verify-windows-gate:
+    # The required check, named as the ruleset requires it (see the note on
+    # verify-windows's name). Skipped in the merge queue like the shards, which
+    # a required check counts as passing; anywhere else it fails unless every
+    # shard succeeded.
+    name: verify · windows
+    needs: verify-windows
+    if: always() && github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    steps:
+      - name: require every Windows verify shard
+        env:
+          WINDOWS_RESULT: ${{ needs.verify-windows.result }}
+        run: |
+          echo "Windows verify matrix: $WINDOWS_RESULT"
+          [[ "$WINDOWS_RESULT" == success ]]
 
   # The macOS answer #309 could not get from a GitHub-hosted runner, which
   # cannot run headless Chrome at all: Chrome finds its child processes over a
