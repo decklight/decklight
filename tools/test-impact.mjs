@@ -81,6 +81,10 @@ const RULES = [
   [/^src\/decklight\.css$/, BROWSER, 'one stylesheet, every rendered deck'],
   [/^build\.mjs$/, ALL, 'the build that produces what the harnesses load'],
   [/^test\/harness\.mjs$/, ALL, 'the shared dump/assert helper'],
+  // the engine page's own scripts: its fake server and the reader of its
+  // groups' indexes are every group's (a file in a group's folder, its index
+  // included, is that group's: see forPath)
+  [/^test\/engine\/[a-z-]+\.js$|^test\/engine-modes\.mjs$/, ENGINE, 'the engine page\'s fake server and the reader of its mode indexes'],
   [/^package\.json$/, ALL, 'scripts, deps and packed files'],
   [/^(shared\/edit-routes\.mjs|cli\/edit-route-contract\.mjs|src\/core\/(request-timeout|session)\.js)$/, ALL, 'editor request routing and timeouts'],
 
@@ -163,8 +167,11 @@ export function forPath(p) {
   for (const [re, harnesses, why] of RULES) {
     if (re.test(p)) return { harnesses, why };
   }
+  // One engine mode's file (test/engine/<group>/<file>.js) is its group's.
+  const g = /^test\/engine\/([a-z]+)\//.exec(p);
+  if (g && ENGINE.includes(`engine-render:${g[1]}`)) return { harnesses: [`engine-render:${g[1]}`], why: 'a mode file of that group' };
   // A harness fixture is about its own harness; `foo-render.mjs` / `foo.html`.
-  const m = /^test\/([a-z-]+?)(?:-render)?\.(?:mjs|html)$/.exec(p);
+  const m =/^test\/([a-z-]+?)(?:-render)?\.(?:mjs|html)$/.exec(p);
   if (m) {
     // `narration.html` is the fixture for all five narration groups
     const hits = ALL.filter((h) => h === m[1] || h === `${m[1]}-render` || h.startsWith(`${m[1]}-render:`));

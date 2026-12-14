@@ -195,6 +195,79 @@ it uses the Chrome every other harness uses. `EDIT_E2E_STRICT=1` turns the skip
 into a failure, and the cross-engine job in CI, which has Playwright, runs it
 that way.
 
+### `engine-render`: where a new harness mode goes
+
+`test/engine.html` is one page that `engine-render` opens once per mode
+(`?mode=<name>`): the editor and presenter checks, 180 modes in ten groups. The
+page is only a shell (the slides every mode starts from, the helpers, init, and
+the code that reports). A mode's set-up and checks live in a file of its own:
+
+```
+test/engine/
+  fetch-mock.js            the fake edit server every mode talks to
+  <group>/modes.js         the group's index: each mode, and its file
+  <group>/<mode>.js        a mode's set-up, its fixtures and its checks
+```
+
+The group is the folder, and it is the `engine-render:<group>` harness `verify`
+runs the mode in: `themes`, `palette`, `narration`, `navigation`, `handover`,
+`sources`, `typing`, `blocks`, `diagrams` or `builds`. A change to a mode's
+file selects that group alone in `npm run test:impact`.
+
+**To add a mode,** write its file in the group it belongs to and add one line
+to that group's `modes.js`:
+
+```js
+// test/engine/diagrams/modes.js
+engineModes('diagrams', {
+  …
+  wirecolour: 'wirecolour.js',
+});
+```
+
+```js
+// test/engine/diagrams/wirecolour.js
+engineMode({
+  setup() {           // before init: the slide this mode needs
+    if (mode === 'wirecolour') document.querySelector('.decklight').insertAdjacentHTML('beforeend', '<section>…</section>');
+  },
+  async run() {       // after init: what it checks, into `r`
+    if (mode === 'wirecolour') {
+      r.oneWire = document.querySelectorAll('.cn-wire').length === 1;
+      r.PASS = r.oneWire;
+    }
+    return true;
+  },
+});
+```
+
+Then `node test/engine-render.mjs wirecolour` runs it, and `verify` runs it
+with the rest of its group. Nothing else needs editing: `engine-render`'s
+mode list and `verify`'s groups are read off the indexes
+(`test/engine-modes.mjs`), and `test/verify-harnesses.test.mjs` fails when an
+index names a file that does not exist or a file is in no index.
+
+A mode's file hands the page its hooks, every one optional, and the page calls
+them in this order:
+
+| hook | when |
+|---|---|
+| `head()` | before the runtime loads: what the deck's `<head>` carries |
+| `setup()` | before init, once storage is primed: slides to add, stubs |
+| `lateSetup()` | before init, after slide 3 has taken the mode's `LK` markup |
+| `options()` | returns what `Decklight.init` is given (`{}` when it returns nothing) |
+| `async run()` | after init: the checks, written into `r`; ends `return true` so the page reports `r` |
+
+Modes that share their checks share a file, and each block keeps the
+`mode === '…'` test it always had: `typing/listkeys.js` holds `listkeys`,
+`tablekeys` and the rest of the list and table keys. A mode with `&` in the
+index (`'skeys&nosrv'`) is the same file run with more in its query string.
+The files are classic scripts, not modules: they share the page's globals
+(`deck`, `r`, `press`, `settle`, `CALLS` and the rest), as the inline script
+they came from did. A fixture only one file's modes use sits at the top of
+that file; the fake server's answer for it stays in `fetch-mock.js`, which is
+still one file for every mode.
+
 ### Which platforms `verify` is known to pass on
 
 | platform | `npm test` | `npm run verify` |

@@ -106,3 +106,15 @@ test('a harness fixture selects its own harness', () => {
   // one page, five verify harnesses: the fixture selects all of them
   assert.deepEqual(forPath('test/narration.html').harnesses, ['narration-render:live', 'narration-render:picker', 'narration-render:recorded', 'narration-render:segments', 'narration-render:record']);
 });
+
+test('an engine mode file selects its own group, and the page\'s shared scripts select them all', () => {
+  assert.deepEqual(forPath('test/engine/diagrams/connectors.js').harnesses, ['engine-render:diagrams']);
+  assert.deepEqual(forPath('test/engine/typing/listkeys.js').harnesses, ['engine-render:typing']);
+  // a group's index is that group's: a mode added to it runs there
+  assert.deepEqual(forPath('test/engine/palette/modes.js').harnesses, ['engine-render:palette']);
+  for (const p of ['test/engine.html', 'test/engine/fetch-mock.js', 'test/engine-modes.mjs']) {
+    assert.equal(forPath(p).harnesses.filter((h) => h.startsWith('engine-render:')).length, 10, p);
+  }
+  // a folder that is no group falls through to everything, not to nothing
+  assert.deepEqual(forPath('test/engine/nogroup/x.js').harnesses, ALL);
+});
