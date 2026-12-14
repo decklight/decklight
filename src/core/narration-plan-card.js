@@ -198,6 +198,10 @@ export function createPlanCard(nx) {
     return new Set(micSpeaking().filter((sl) => !have.has(sl) || moved.has(sl)));
   }
   /** The scope the card is in, read off the range and the set. */
+  // the beats a take reads: in your part of a dialogue, the recorder's plan
+  // marks the other voices' (`partner`), which are heard and not read
+  const planOf = (sl) => (nx.planOf ? nx.planOf(sl) : recordPlan(notesSegs(sl), buildSteps(sl), notesDisplaySegs(sl)));
+  const own = (plan) => plan.filter((b) => !b.partner);
   function micScope() {
     if (micOnly) return 'stale';
     if (!nx.recRange) return 'all';
@@ -211,7 +215,7 @@ export function createPlanCard(nx) {
   function micRelist() {
     const was = nx.micList[nx.micFrom.s];
     nx.micList = micSlides();
-    nx.micPlans = nx.micList.map((sl) => recordPlan(notesSegs(sl), buildSteps(sl), notesDisplaySegs(sl)));
+    nx.micPlans = nx.micList.map((sl) => planOf(sl));
     const speaks = Math.max(0, nx.micPlans.findIndex((p) => p.length));
     const k = nx.micList.indexOf(was);
     if (k < 0) {
@@ -234,7 +238,7 @@ export function createPlanCard(nx) {
   }
   /** What the plan card is rendered from, whichever change asked for it. */
   function micIntroData(extra = {}) {
-    const beats = nx.micPlans.reduce((n, p) => n + p.length, 0);
+    const beats = nx.micPlans.reduce((n, p) => n + own(p).length, 0);
     return {
       slides: nx.micList.length, beats, range: nx.recRange, target: nx.micTarget,
       warn: micProbed && editBase() == null ? noServerReason() : null,
@@ -303,22 +307,24 @@ export function createPlanCard(nx) {
       const sec = instance._sections?.[sl - 1];
       const title = sec ? slideTitle(sec, sl - 1, slideBody(sec)) : `slide ${sl}`;
       const notes = !!notesText(sl);
-      const plan = notes ? recordPlan(notesSegs(sl), buildSteps(sl), notesDisplaySegs(sl)) : [];
+      const plan = notes ? planOf(sl) : [];
+      const mine = own(plan).length;
       const builds = buildSteps(sl);
       let status = 'not recorded', tone = '';
       const off = notes ? micMismatch(sl) : null;
       if (!notes) [status, tone] = ['no notes · skipped', 'dim'];
+      else if (!plan.length) [status, tone] = ['none of your part · skipped', 'dim'];
       else if (off && micDecide.get(sl) === 'skip') [status, tone] = ['skipped · out of step', 'dim'];
       else if (off && micDecide.get(sl) === 'anyway') [status, tone] = [`recording anyway · ${clickCountsShort(off)}`, 'warn'];
       else if (off) [status, tone] = [`out of step · ${clickCountsShort(off)}`, 'warn'];
       else if (drift.has(sl)) [status, tone] = [drift.get(sl).why === 'clicks' ? '[click] moved since recorded' : 'notes changed since recorded', 'warn'];
       else if (plan.length === 1 && builds > 0) [status, tone] = [`${builds} build${builds === 1 ? '' : 's'}, no [click] in the notes`, 'warn'];
       else if (have.has(sl)) [status, tone] = ['recorded', 'ok'];
-      const can = notes && listed.has(sl);
+      const can = notes && plan.length > 0 && listed.has(sl);
       const isStart = sl === startSl;
       rows += `<button type="button" tabindex="-1" data-slide="${sl}" class="rec-slide${isStart ? ' on' : ''}${can ? '' : ' off'}"${can ? '' : ' disabled'}>`
         + `<span class="rec-slide-n">${sl}</span><span class="rec-slide-t">${escapeHtml(title)}</span>`
-        + `<span class="rec-slide-b">${notes ? `${plan.length} beat${plan.length === 1 ? '' : 's'}` : ''}</span>`
+        + `<span class="rec-slide-b">${notes && plan.length ? `${mine} beat${mine === 1 ? '' : 's'}` : ''}</span>`
         + `<span class="rec-slide-s${tone ? ` ${tone}` : ''}"${off ? ` title="${escapeHtml(clickCounts(off))}"` : ''}>${escapeHtml(status)}</span>`
         + `${isStart ? `<span class="rec-pill">${pill}</span>` : ''}</button>`;
     }
@@ -339,9 +345,9 @@ export function createPlanCard(nx) {
   /** `2 slides · 4 beats · about 1 min of reading`, from the start point on. */
   function micEstimate() {
     const plans = nx.micPlans.slice(nx.micFrom.s);
-    const beats = plans.reduce((n, p) => n + p.length, 0) - nx.micFrom.i;
-    const words = plans.flatMap((p, s) => (s === 0 ? p.slice(nx.micFrom.i) : p))
-      .reduce((n, b) => n + b.text.split(/\s+/).filter(Boolean).length, 0);
+    const read = plans.flatMap((p, s) => own(s === 0 ? p.slice(nx.micFrom.i) : p));
+    const beats = read.length;
+    const words = read.reduce((n, b) => n + b.text.split(/\s+/).filter(Boolean).length, 0);
     const mins = Math.max(1, Math.round(words / 140));
     const slides = plans.filter((p) => p.length).length;
     return `${slides} slide${slides === 1 ? '' : 's'} · ${beats} beat${beats === 1 ? '' : 's'} · about ${mins} min of reading`;

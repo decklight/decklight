@@ -3383,7 +3383,12 @@
 .decklight-mic .rec-keys { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 12px 0; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .1); font-size: 12px; opacity: .85; }
 .decklight-mic .rec-keys-dim { opacity: .6; }
 .decklight-mic .narr-card[data-phase="countdown"] .rec-keys-rec,
-.decklight-mic .narr-card:not([data-phase="countdown"]) .rec-keys-count { display: none; }
+.decklight-mic .narr-card[data-phase="partner"] .rec-keys-rec,
+.decklight-mic .narr-card:not([data-phase="countdown"]) .rec-keys-count,
+.decklight-mic .narr-card:not([data-phase="partner"]) .rec-keys-partner { display: none; }
+/* your part of a dialogue (DIALOGUE): another voice's line, greyed, not recorded */
+.decklight-mic .rec-partner { opacity: .55; }
+.decklight-mic .rec-who { font-weight: 600; }
 
 /* the done card: the slides just recorded, each with its length, a play
    button and a redo; the offer in its own box; the config line behind a line */
