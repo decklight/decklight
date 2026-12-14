@@ -62,6 +62,7 @@ export const ATTRIBUTES = [
   { name: 'data-narration-beat-pause', number: true },
   { name: 'data-narration-sentence-pause', number: true },
   { name: 'data-video-hold', number: true },
+  { name: 'data-voice' },
 
   // ── builds ────────────────────────────────────────────────────────────────
   { name: 'data-build', kind: 'build effect', values: ['fade', 'fade-up', 'fade-down', 'zoom', 'pop', 'draw', 'highlight', 'travel', 'none'], bare: true },

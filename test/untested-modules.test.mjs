@@ -73,7 +73,6 @@ const UNTESTED = {
   'src/core/narration-camera.js': NARRATION,
   'src/core/narration-face.js': NARRATION,
   'src/core/narration-live.js': NARRATION,
-  'src/core/narration-notes.js': NARRATION,
   'src/core/narration-on-screen.js': NARRATION,
   'src/core/narration-panel.js': NARRATION,
   'src/core/narration-plan-card.js': NARRATION,
