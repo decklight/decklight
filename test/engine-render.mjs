@@ -17,36 +17,15 @@
  */
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { MODES } from './engine-modes.mjs';
 import { modeResults } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = path.join(here, 'engine.html');
 
 let bad = 0;
-/** Every mode this harness drives, grouped by concern (see test/verify.mjs). */
-export const MODES = [
-  'themepicker', 'markedread', 'dsrecommended', 'fonts', 'fontslegacy', 'fontswrite', 'dslook', 'bleed', 'bleedoff', 'added', 'browse', 'nobrowse', 'wizard',
-  'palette', 'paletteinput', 'settings', 'decksettings', 'findreplace', 'deckcheck', 'display', 'exclusive', 'presenterkeys', 'touchmenu', 'a11y', 'contextmenu', 'commit', 'agentlog', 'enhance', 'reviewpanel', 'agentreview', 'designsystems', 'marketplaces', 'skeys', 'skeys&nosrv', 'speaker',
-  'narration', 'nonarration', 'panel',
-  'chromescale',
-  'chapterslabel', 'chapterslabel&numbers', 'chapterslabel&capture', 'chapterslabel&capture&label',
-  'chapterslabel&capture=print', 'chapterslabel&capture=print&label', 'chapterslabel&print', 'chapterslabel&print&label',
-  'restore', 'historydetails', 'historycaptions', 'historychanges', 'historybuilds', 'escapeall', 'hidden', 'hidden&all', 'emptydeck', 'emptydeck&print', 'videoslide', 'videoslide&print', 'shiftarrows', 'chapters', 'chaptersplaylist',
-  'exportpptx', 'exportreconnect', 'exportfail', 'exportvideo', 'exportmodule', 'publish',
-  'inspector', 'inspectortabs', 'slidesettings', 'slidemorph', 'sourcesedit',
-  'decktheme', 'palettecategories', 'paletteplain', 'overviewedit', 'overviewplain', 'authoring', 'emphasis', 'pasteclean', 'editbar', 'codeedit', 'mathedit', 'editor', 'notessave', 'notesinplace', 'notesbuilds', 'notesreopen', 'notesreopenstale', 'colors', 'dscolors', 'copystyle', 'brandthemes', 'brandoffconfig', 'brandunlocked', 'designroles', 'inspectpick', 'labeledit', 'typingdock', 'notesauto', 'notesautofail', 'heldreload', 'savefail', 'slideinplace', 'outsideedit', 'esckeeps', 'pinch', 'debugreload', 'lockmode', 'clipbadge', 'notrustmode', 'editingtour', 'editingtourwelcome', 'welcomekeys',
-  'bgindex',
-  'addmenu', 'addcolumn', 'addpaste', 'turninto', 'blockresize', 'elementpaste', 'slidepaste', 'addslidekinds',
-  'listkeys', 'listplain', 'tablekeys', 'tablemenu', 'listmove', 'neworderpoint', 'buildsettings', 'buildorder', 'multiselect', 'drawstages', 'buildpanel', 'buildselect', 'buildreselect', 'waitinghidden',
-  'linedraw', 'dasheddraw', 'drawfill', 'nestedfills', 'rolefills', 'dstemplates', 'dsedit', 'concepts', 'conceptsfind',
-  'movemenu', 'movekeys', 'movedrag', 'moveinplace', 'movereselect', 'moveatdepth',
-  'links',
-  'pictureresize', 'picturefit', 'picturealt', 'picturebg', 'picturepaste', 'pictureslidetab',
-  'chartdata', 'codeoptions', 'videooptions', 'terminaloptions', 'figureoptions',
-  'shapedrag', 'shapeadd', 'shaperesize', 'shapeorder', 'canvas', 'severalshapes', 'shapegroup', 'groupbuild',
-  'connectors', 'connectmenu', 'wirelabel', 'linestyle', 'guides', 'connectdraw',
-  'dupkeys',
-];
+/** Every mode this harness drives, read off the index in each group's folder (test/engine/<group>/modes.js). */
+export { MODES };
 
 // A typo in a mode name would otherwise run NOTHING and exit 0, which is the
 // one failure a verification step must never have.
