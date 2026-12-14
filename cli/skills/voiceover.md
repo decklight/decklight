@@ -331,7 +331,9 @@ plays it once `voices/dialogue` is in `narration.files`: Rebuild in the deck
 adds it, and `narrate` prints the line. In the deck, V → Who
 speaks shows the joined track and **Rebuild**. Record a voice's part into its
 own folder (`decklight narrate talk.html --mic --dir voices/me`), never into
-`voices/dialogue`.
+`voices/dialogue`. `decklight video talk.html` exports from the joined track,
+rebuilding it first, and stops on a beat nobody has recorded. A translation
+copies the voices, but a recorded voice needs recording again in its language.
 
 ## Review: read it as the viewer
 

@@ -239,3 +239,48 @@ test('narrate --check reports by voice: who performs each, what is out of date a
   assert.deepEqual(dirs, ['voices/dialogue', 'voices/me'], 'the folders it spoke for are not checked again as one voice');
   rmSync(root, { recursive: true, force: true });
 });
+
+test('a translation keeps its own voices, and a voice recorded in the source has no performer there', async () => {
+  const { translationVoices } = await import('../cli/translate.mjs');
+  const { deckConfig } = await import('../cli/runtime-link.mjs');
+  const withVoices = (voices) => `<html lang="fr"><script type="application/json" data-decklight-config>${JSON.stringify({ narration: { voices } })}</script><div class="decklight"></div></html>`;
+  const source = { presenter: { dir: 'voices/me', onScreen: 'camera' }, batchy: { name: 'Batchy', engine: 'gemini', voice: 'Puck' } };
+  const first = translationVoices(withVoices(source), null);
+  assert.deepEqual(deckConfig(first).narration.voices, { presenter: { onScreen: 'camera' }, batchy: source.batchy },
+    'the recording is English; the AI voice is copied');
+  // the French deck gave the presenter its own take, and Batchy a French voice
+  const mine = { presenter: { dir: 'voices-fr/me', onScreen: 'camera' }, batchy: { name: 'Batchy', engine: 'gemini', voice: 'Zephyr' } };
+  const again = translationVoices(withVoices(source), withVoices(mine));
+  assert.deepEqual(deckConfig(again).narration.voices, mine, 'regenerated, the translation keeps what it chose');
+  const plain = '<html><div class="decklight"></div></html>';
+  assert.equal(translationVoices(plain, null), plain, 'a deck with no voices is left as it is');
+});
+
+test('a video of a dialogue names every engine that speaks in it, and exports from its rebuilt joined track', async () => {
+  const { disclosureLine, trackEngines, dialogueTrackFor } = await import('../tools/video.mjs');
+  assert.equal(disclosureLine(['elevenlabs', 'gemini', 'elevenlabs'], 'en'), 'Narrated by an AI voice (ElevenLabs, Gemini)');
+  assert.equal(disclosureLine('piper', 'en'), 'Narrated by an AI voice (Piper)', 'one engine reads as it did');
+  const track = { recorder: 'dialogue', slides: [{ voices: [{ source: { dir: 'voices/me' } }, { source: { engine: 'gemini' } }] }, { voices: [{ source: { engine: 'say' } }] }] };
+  assert.deepEqual(trackEngines(track), ['gemini', 'say']);
+  assert.deepEqual(trackEngines(track, { from: 1, to: 1 }), ['gemini']);
+  assert.deepEqual(trackEngines({ recorder: 'dialogue', slides: [{ voices: [{ source: { dir: 'voices/me' } }] }] }), [], 'all recordings: nothing to disclose');
+  assert.deepEqual(trackEngines({ engine: 'piper', slides: [] }), ['piper']);
+
+  // two recorded voices: the joined track is built before the export, and a beat with nobody's audio stops it
+  const root = setup({ presenterBeats: { 1: [1, 2] } });
+  mkdirSync(join(root, 'voices/batchy'), { recursive: true });
+  writeFileSync(join(root, 'voices/batchy/slide-02.wav'), wav(300, 5));
+  writeFileSync(join(root, 'voices/batchy/manifest.json'), JSON.stringify({ recorder: 'mic', slides: [null, { file: 'slide-02.wav' }] }));
+  const cfg = { narration: { voices: { presenter: { dir: 'voices/me' }, batchy: { dir: 'voices/batchy' } } } };
+  const html = `<script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>${deck(SLIDES)}`;
+  writeFileSync(join(root, 'talk.html'), html);
+  // slide 1 beat 2 is batchy's, and batchy has no take of it: the default voice (a recording) reads it
+  const dir = await dialogueTrackFor(join(root, 'talk.html'), html, { log: () => {} });
+  assert.equal(dir, join(root, 'voices/dialogue'));
+  assert.ok(existsSync(join(dir, 'slide-01.wav')) && existsSync(join(dir, 'slide-02.wav')));
+  const plain = deck(SLIDES);
+  assert.equal(await dialogueTrackFor(join(root, 'talk.html'), plain), null, 'a deck with no voices exports as it did');
+  rmSync(join(root, 'voices/batchy/slide-02.wav'));
+  await assert.rejects(dialogueTrackFor(join(root, 'talk.html'), html, { log: () => {} }), /no audio for slide 2 beat 1 \(batchy\)/);
+  rmSync(root, { recursive: true, force: true });
+});

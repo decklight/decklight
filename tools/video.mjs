@@ -967,9 +967,14 @@ export function iso639b(lang) {
   })[p] ?? null;
 }
 
-/** "Narrated by an AI voice (ElevenLabs)" in the deck's language, English where it has no line of its own. */
+/**
+ * "Narrated by an AI voice (ElevenLabs)" in the deck's language, English where
+ * it has no line of its own. `engine` may be a list: a dialogue's voices
+ * (DIALOGUE) name every engine that speaks in the video.
+ */
 export function disclosureLine(engine, lang) {
-  const by = engine ? ` (${ENGINE_NAMES[engine] ?? engine})` : '';
+  const names = [...new Set([].concat(engine ?? []).filter(Boolean))].map((e) => ENGINE_NAMES[e] ?? e);
+  const by = names.length ? ` (${names.join(', ')})` : '';
   const p = String(lang ?? '').split(/[-_]/)[0].toLowerCase();
   const line = ({
     fr: 'Narration par une voix de synthèse', de: 'Gesprochen von einer KI-Stimme', es: 'Narrado por una voz sintética',
@@ -1061,6 +1066,50 @@ export function resolveNarration(deckPath, narrationDir, { allowEmpty = false } 
   };
   if (narrationDir) return load(resolve(narrationDir), true);
   return load(join(resolve(deckPath, '..'), defaultTrackDir(resolve(deckPath))), false);
+}
+
+/**
+ * The AI engines a track speaks with over `range`: its header's, or for a
+ * dialogue's joined track (DIALOGUE) every engine a beat of it was voiced by.
+ * Empty for a track that is all recordings.
+ */
+export function trackEngines(narration, range = null) {
+  if (narration?.recorder !== 'dialogue') return narration?.engine ? [narration.engine] : [];
+  const out = new Set();
+  (narration.slides ?? []).forEach((entry, i) => {
+    if (range && (i + 1 < range.from || i + 1 > range.to)) return;
+    for (const v of entry?.voices ?? []) if (v?.source?.engine) out.add(v.source.engine);
+  });
+  return [...out];
+}
+
+/**
+ * A deck in several voices: its joined track, built where it is out of step,
+ * as the folder to export from. Null for a deck with no voices. Throws when a
+ * beat has nobody's audio, naming the beats to record.
+ */
+export async function dialogueTrackFor(deck, html, { log = console.log } = {}) {
+  // read off the config alone: a deck with no voices loads nothing more
+  const { deckConfig } = await import('../cli/runtime-link.mjs');
+  const { deckVoices } = await import('../shared/voice-marks.mjs');
+  const voices = deckVoices(deckConfig(html)?.narration);
+  if (!voices) return null;
+  const { dialogueVoicers } = await import('../cli/narrate-dialogue.mjs');
+  const { buildDialogueTrack, dialogueDir } = await import('./dialogue-track.mjs');
+  const { findEncoder } = await import('./narration-synth.mjs');
+  const dir = join(resolve(deck, '..'), dialogueDir(resolve(deck)));
+  log(`  narration: the joined track of ${voices.length} voices (${dialogueDir(resolve(deck))}/), rebuilt where it is out of step`);
+  const { voicerFor, close } = await dialogueVoicers({ html, dir, log });
+  let r;
+  try {
+    r = await buildDialogueTrack({ html, deckPath: deck, voices, dir, voicerFor, haveFfmpeg: findEncoder() === 'ffmpeg', log });
+  } finally { close(); }
+  if (r.missing.length) {
+    const list = r.missing.map((m) => `slide ${m.slide} beat ${m.beat} (${m.voice})`).join(', ');
+    throw new Error(`the joined track has no audio for ${list}: record ${r.missing.length === 1 ? 'it' : 'them'} first `
+      + `(decklight narrate ${basename(deck)} --check says how), or pass --narration <dir>`);
+  }
+  return dir;
 }
 
 /** Check the chosen track without writing audio, sidecars, or video. */
@@ -1677,7 +1726,11 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
     log(`exporting → ${out}`);
     onStart?.();
 
-    if (argv.includes('--voiceover')) {
+    // a deck in several voices (DIALOGUE) is exported from its joined track
+    // when --narration names no other: rebuilt first where it is stale, and a
+    // beat nobody's audio can say stops the export with the beats to record
+    const dialogue = !argv.includes('--no-narration') && !opt('--narration') ? await dialogueTrackFor(deck, html, { log }) : null;
+    if (argv.includes('--voiceover') && !dialogue) {
       const vo = voiceoverArgs(deck, { narration: opt('--narration'), slides: opt('--slides') });
       const r = spawnSync(process.execPath, vo, { stdio: 'inherit' });
       if (r.status !== 0) throw new Error('voiceover batch failed — see its output above');
@@ -1685,7 +1738,7 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
 
     // --no-narration is silence asked for by name: without it, a voiceover/
     // beside the deck narrates whether or not that was the voice wanted
-    let narration = argv.includes('--no-narration') ? null : resolveNarration(deck, opt('--narration'));
+    let narration = argv.includes('--no-narration') ? null : resolveNarration(deck, dialogue ?? opt('--narration'));
     // Is the track still THIS deck's notes? Each manifest slide carries the
     // hash of the notes it was voiced from; a slide whose notes moved since
     // would speak against its own captions, so it is named and, unless asked
@@ -1760,7 +1813,8 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
     // a video voiced by an AI voice says so (TRANSLATION_VOICE): in its
     // metadata unless --no-disclose, and on its first slide with --disclose
     const deckLanguage = deckLang(html);
-    const aiVoice = narration?.engine && !argv.includes('--no-disclose') ? narration.engine : null;
+    const engines = narration ? trackEngines(narration, range) : [];
+    const aiVoice = engines.length && !argv.includes('--no-disclose') ? engines : null;
     const disclosure = aiVoice ? disclosureLine(aiVoice, deckLanguage) : null;
     const showDisclosure = !!disclosure && argv.includes('--disclose');
     const inject = (text, file) => {
