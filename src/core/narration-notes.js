@@ -9,7 +9,7 @@
 
 import { canonMarks, writtenMarks, stripAudioTags, stripPauses, hasWords, CLICK_MARK, PAUSE_MARK } from '../../shared/sentences.mjs';
 import { clickMismatch } from '../../shared/click-match.mjs';
-import { draftVoices, typedVoice, voiceSentinel } from '../../shared/voice-marks.mjs';
+import { draftVoices, performerOf, segmentTurns, typedVoice, voiceSentinel } from '../../shared/voice-marks.mjs';
 // One segmentation per notes element, and it is the same segmentation nearly
 // every time it is asked for. `notesSegsOf` is reached on every slide change,
 // on every build step, and once per sentence by the lookahead worker — each
@@ -33,6 +33,25 @@ const notesCache = new WeakMap();
  * with build step k. `notesSegments` in tools/ drops them because it is naming
  * files; that difference is the contract asserted in test/narration.test.mjs.
  */
+/**
+ * The turns of each beat of a slide's notes (DIALOGUE), for a deck whose
+ * voices are `voices`: for a beat in which a second voice speaks,
+ * `[{ text, id, said, entry }]` in order, each turn's words (spaced as
+ * `notesSegsOf` spaces a beat) and who performs it; null for a beat in one
+ * voice. One list per ⟨CLICK⟩ segment, as `notesSegsOf`.
+ */
+const turnsCache = new WeakMap();
+export function notesTurnsOf(aside, voices) {
+  if (!aside || !voices?.length) return [];
+  const html = aside.innerHTML;
+  const hit = turnsCache.get(aside);
+  if (hit && hit.html === html && hit.voices === voices) return hit.turns;
+  const turns = segmentTurns(notesPlain(aside, { voices: true }), { fallback: voices[0].id })
+    .map((list) => (list.length > 1 ? list.map((t) => ({ text: t.text.replace(/\s+/g, ' ').trim(), ...performerOf(voices, t.voice) })) : null));
+  turnsCache.set(aside, { html, voices, turns });
+  return turns;
+}
+
 export function notesSegsOf(aside) {
   const html = aside?.innerHTML ?? '';
   const hit = aside && notesCache.get(aside);

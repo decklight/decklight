@@ -449,17 +449,19 @@ export function createSynthRecorder(nx) {
    *  by the server: the runtime is the only side that has the notes, and the
    *  server stays what it is — a writer that is told a folder and a number and
    *  builds the name itself, so no request can choose one. */
-  async function saveRecording(slide, kind, blob, dir, seg = null) {
+  async function saveRecording(slide, kind, blob, dir, seg = null, turn = null) {
     if (dir) {
       try {
         const r = await deckFetch(`${dir.base}${EDIT_ROUTES.postNarrationRecord.path}?slide=${slide}&kind=${kind}`
           + (seg == null ? '' : `&seg=${seg}`)
+          + (turn == null ? '' : `&turn=${turn}`)
           + `&dir=${encodeURIComponent(dir.name)}`, { method: 'POST', body: blob });
         if ((await r.json())?.ok) return true;
       } catch { /* server gone mid-recording — the browser still gets the file */ }
     }
     const name = `slide-${String(slide).padStart(2, '0')}`
       + (seg == null ? '' : `-${String(seg).padStart(2, '0')}`)
+      + (turn == null ? '' : `-t${turn}`)
       + `.${kind === 'wav' ? 'wav' : 'visemes.json'}`;
     const url = URL.createObjectURL(blob);
     downloadFromUrl(url, name);

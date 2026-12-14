@@ -234,7 +234,7 @@ test('narrate --check reports by voice: who performs each, what is out of date a
   assert.match(out, /slide 3, beat 1: not recorded\n {6}decklight narrate \S+talk\.html --mic --dir voices\/me --slides 3/);
   assert.match(out, /batchy · Puck · gemini\n {4}slide 1, beat 2: not in the joined track yet\n {6}decklight narrate \S+ --only batchy --slides 1/);
   assert.match(out, /hugo: written in the notes of slide 3, performed by nobody \(presenter reads it\)/);
-  assert.match(out, /slide 3, beat 1 is said by two voices \(presenter, hugo\)/);
+  assert.doesNotMatch(out, /said by two voices/, 'a beat in two voices is two turns, not a problem');
   assert.match(out, /add "voices\/dialogue" to narration.files/);
   assert.deepEqual(dirs, ['voices/dialogue', 'voices/me'], 'the folders it spoke for are not checked again as one voice');
   rmSync(root, { recursive: true, force: true });
@@ -362,4 +362,76 @@ test('the bundled character listens: a listening pose beside its mouth shapes, s
   assert.match(DEFAULT_CHARACTER_SVG, /<g data-mouth="listening">/);
   const css = readFileSync(new URL('../src/decklight.css', import.meta.url), 'utf8');
   assert.match(css, /\[data-viseme="listening"\] \[data-mouth="listening"\]/);
+});
+
+test('a beat in turns: each turn from its voice, joined a sentence pause apart, each also a file with its script, timed in the manifest', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dl-dialogue-'));
+  const me = join(root, 'voices/me');
+  mkdirSync(me, { recursive: true });
+  // slide 1, one beat: the presenter asks, Batchy answers, the presenter closes
+  const notes = ['<p>Who are you?</p><p data-voice="batchy">A broker.</p><p data-voice="presenter">Thanks.</p>'];
+  const cfg = { narration: { sentencePause: 0.5, voices: { presenter: { dir: 'voices/me' }, batchy: { name: 'Batchy', engine: 'gemini', voice: 'Puck' } } } };
+  const html = `<script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>${deck(notes)}`;
+  writeFileSync(join(root, 'talk.html'), html);
+  const voices = deckVoices(cfg.narration);
+  const [[beat]] = dialogueBeats(html, 'presenter');
+  assert.deepEqual(beat.turns.map((t) => [t.voice, t.text]), [['presenter', 'Who are you?'], ['batchy', 'A broker.'], ['presenter', 'Thanks.']]);
+  writeFileSync(join(me, 'slide-01-01-t1.wav'), wav(2400, 7));
+  writeFileSync(join(me, 'slide-01-01-t3.wav'), wav(1200, 7));
+  const take = (words) => JSON.stringify({ recorder: 'mic', slides: [{ file: 'slide-01.wav', hash: 'x', turns: [
+    { file: 'slide-01-01-t1.wav', words: 'Who are you?' }, { file: 'slide-01-01-t3.wav', words } ] }] });
+  writeFileSync(join(me, 'manifest.json'), take('Thanks.'));
+  const dir = join(root, 'voices/dialogue');
+  const calls = [];
+  const { manifest, built } = await buildDialogueTrack({ html, deckPath: join(root, 'talk.html'), voices, dir, voicerFor: fakeVoicer(calls), log: () => {} });
+  assert.equal(built, 1);
+  assert.deepEqual(calls.map((c) => c.text), ['A broker.'], 'only the AI voice is synthesized, and only its turn');
+  const rec = manifest.slides[0].voices[0];
+  assert.deepEqual(rec.turns, [
+    { said: 'presenter', at: 0, dur: 0.1, file: 'slide-01-01-t1.wav' },
+    { said: 'batchy', at: 0.6, dur: 0.01, file: 'slide-01-01-t2.wav' },
+    { said: 'presenter', at: 1.11, dur: 0.05, file: 'slide-01-01-t3.wav' },
+  ], 'each turn starts after the one before and the deck\'s sentence pause');
+  assert.equal(rec.dur, 1.16);
+  const joined = readWav(readFileSync(join(dir, 'slide-01.wav')));
+  assert.equal(joined.data.length / 2, 2400 + 12000 + 240 + 12000 + 1200, 'the beat file is its turns joined, 0.5 s apart');
+  assert.equal(readFileSync(join(dir, 'slide-01-01-t2.txt'), 'utf8'), 'A broker.', 'a turn carries its own script, for the subtitles');
+  assert.deepEqual(dialogueDrift({ manifest, html, voices, deckDir: root, readTrackAt: (d) => JSON.parse(readFileSync(join(d, 'manifest.json'), 'utf8')) }), []);
+
+  // a take of a turn whose words changed is the microphone's to fix, and says which turn
+  writeFileSync(join(me, 'manifest.json'), take('Thank you.'));
+  const drift = dialogueDrift({ manifest, html, voices, deckDir: root, readTrackAt: (d) => JSON.parse(readFileSync(join(d, 'manifest.json'), 'utf8')) });
+  assert.deepEqual(drift.map((d) => [d.slide, d.beat, d.why, d.turn, d.said]), [[1, 1, 'take', 3, 'presenter']]);
+  // …and a turn nobody recorded leaves the beat unsaid, named for its voice
+  rmSync(join(me, 'slide-01-01-t3.wav'));
+  const gone = dialogueDrift({ manifest, html, voices, deckDir: root, readTrackAt: (d) => JSON.parse(readFileSync(join(d, 'manifest.json'), 'utf8')) });
+  assert.deepEqual(gone.map((d) => [d.why, d.voice, d.source]), [['missing', 'presenter', null]]);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('the video plays a beat in turns turn by turn, each with its speaker, and the turn files are cleaned with the slide', async () => {
+  const { splitDialogueBeats, dialoguePresence } = await import('../tools/video.mjs');
+  const narration = { recorder: 'dialogue', gap: 0.35, slides: [{ file: 'slide-01.wav', voices: [{ said: 'presenter', dur: 1.16, turns: [
+    { said: 'presenter', at: 0, dur: 0.1, file: 'slide-01-01-t1.wav' },
+    { said: 'batchy', at: 0.6, dur: 0.01, file: 'slide-01-01-t2.wav' },
+    { said: 'presenter', at: 1.11, dur: 0.05, file: 'slide-01-01-t3.wav' }] }] }] };
+  const durations = { 'slide-01.wav': 1.16, 'slide-01-01-t1.wav': 0.1, 'slide-01-01-t2.wav': 0.01, 'slide-01-01-t3.wav': 0.05 };
+  const plan = splitDialogueBeats([{ slide: 1, audio: 'slide-01.wav', duration: 2.16, pad: 1 }], narration, durations);
+  assert.deepEqual(plan.map((p) => [p.audio, p.duration, p.pad]), [
+    ['slide-01-01-t1.wav', 0.6, 0.5], ['slide-01-01-t2.wav', 0.51, 0.5], ['slide-01-01-t3.wav', 1.05, 1]]);
+  const cfg = { narration: { voices: { presenter: { dir: 'voices/me', onScreen: 'camera' }, batchy: { engine: 'gemini', voice: 'Puck', onScreen: 'nobody' } } } };
+  const html = `<script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>${deck(['x'])}`;
+  const presenceOf = await dialoguePresence(html, narration);
+  assert.deepEqual(plan.map((p) => presenceOf(p).kind), ['camera', 'nobody', 'camera']);
+});
+
+test('trackCues: when the speaker changes inside a file of the joined track', async () => {
+  const { trackCues } = await import('../shared/voice-marks.mjs');
+  const entry = { voices: [
+    { said: 'presenter', dur: 1 },
+    { said: 'presenter', dur: 2, turns: [{ said: 'presenter', at: 0, dur: 0.5 }, { said: 'batchy', at: 0.75, dur: 1.25 }] },
+  ] };
+  assert.deepEqual(trackCues(entry, 2), [{ at: 0, said: 'presenter' }, { at: 0.75, said: 'batchy' }], 'a beat file: its turns');
+  assert.deepEqual(trackCues(entry, null, 0.35), [{ at: 0, said: 'presenter' }, { at: 1.35, said: 'presenter' }, { at: 2.1, said: 'batchy' }], 'the whole slide: its beats, a gap apart');
+  assert.deepEqual(trackCues({ voices: [{ said: 'a' }, { said: 'b' }] }), [{ at: 0, said: 'a' }], 'with no lengths written, only the first beat is known');
 });

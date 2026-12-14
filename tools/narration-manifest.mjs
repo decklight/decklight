@@ -99,6 +99,21 @@ export function markerPauses(html) {
   });
 }
 
+/**
+ * Each slide's sentence pause in seconds, as the runtime reads it
+ * (`sentencePauseFor`): the slide's `data-narration-sentence-pause`, else
+ * `narration.sentencePause`, else 0.25. The pause between the turns of a beat
+ * in a dialogue (DIALOGUE), so the joined track keeps the live timing.
+ */
+export function sentencePauses(html) {
+  const cfg = deckConfig(html)?.narration?.sentencePause;
+  const deck = typeof cfg === 'number' && Number.isFinite(cfg) && cfg >= 0 ? cfg : 0.25;
+  return sectionBodies(html).map((sec) => {
+    const raw = sec.slice(0, sec.indexOf('>')).match(/\sdata-narration-sentence-pause="([^"]*)"/)?.[1];
+    const n = raw != null && raw.trim() !== '' ? Number(raw) : NaN;
+    return Number.isFinite(n) && n >= 0 ? n : deck;
+  });
+}
 
 /**
  * The key fields for a manifest header, the way `clipKey` derives them from

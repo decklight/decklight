@@ -11,7 +11,7 @@
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { CLICK_MARK, spoken, stripAudioTags, voicedPauses } from '../../shared/sentences.mjs';
 import { TONES, cutNote } from '../../shared/tone-cue.mjs';
-import { beatPerformers, beatPresence, deckVoices, performedBy, voiceStyle } from '../../shared/voice-marks.mjs';
+import { beatPerformers, beatPresence, deckVoices, performedBy, trackCues, voiceStyle } from '../../shared/voice-marks.mjs';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
 import { createCharacter } from './character.js';
 import { TIMER, TOAST } from './durations.js';
@@ -20,7 +20,7 @@ import { createFilmRecorder } from './film.js';
 import { createLiveClipCache } from './live-clip-cache.js';
 import {
   BEAT_PAUSE_S, SLIDE_PAUSE_S, liveClipKey, narrationTracks, notesDisplaySegsOf, notesDraft,
-  notesPlain, notesSegsOf, pauseFor, sentencePauseFor, stepPlan,
+  notesPlain, notesSegsOf, notesTurnsOf, pauseFor, sentencePauseFor, stepPlan,
 } from './narration.js';
 import { readJson, readPref, writePref } from './prefs.js';
 import { deckFetch } from './session.js';
@@ -441,8 +441,13 @@ export function createLiveVoice(nx) {
   }
   /** Who says beat `seg` of slide `sl`, as the voice of the deck that performs it, or null. */
   const beatVoice = (sl, seg) => performersOf(sl)?.[seg] ?? null;
-  /** Who is on screen while ⟨CLICK⟩ segment `seg` of slide `sl` is said, or null for a deck with no voices. */
-  const presenceOfSeg = (sl, seg) => (performersOf(sl) ? beatPresence(voicesOfDeck(), beatVoice(sl, seg)?.said ?? null) : null);
+  /**
+   * The turns of each beat of slide `sl` (DIALOGUE): for a beat in which a
+   * second voice speaks, `[{ text, said, entry }]` in order, each turn's words
+   * and the voice that performs it; null for a beat in one voice, and for a
+   * deck with no voices.
+   */
+  const turnsOf = (sl) => notesTurnsOf(instance._sections?.[sl - 1]?.querySelector('aside.notes'), voicesOfDeck());
   /**
    * …and while a beat of a saved track plays: a joined track's, read off its
    * manifest (who said beat file KK is `voices[KK-1]`), as `decklight video`
@@ -453,17 +458,36 @@ export function createLiveVoice(nx) {
     if (!voices || !beat.track?.dir) return;
     nx.loadManifest(beat.track.dir + '/manifest.json').catch(() => null).then((m) => {
       if (recordedBeat !== beat) return;
+      cueOff?.();
       if (m?.recorder !== 'dialogue') { character.presence(null); return; }
-      const said = m.slides?.[beat.slide - 1]?.voices?.[(Number(beat.segment) || 1) - 1]?.said ?? null;
-      character.presence(beatPresence(voices, said));
+      // the speaker changes inside the file at each turn (and, for a whole
+      // slide's file, each beat): followed by the time the audio is at
+      const cues = trackCues(m.slides?.[beat.slide - 1], Number(beat.segment) || null, m.gap);
+      if (!cues.length) { character.presence(beatPresence(voices, null)); return; }
+      let shown = -1;
+      const follow = () => {
+        if (recordedBeat !== beat) { cueOff?.(); return; }
+        const t = narrAudio?.currentTime ?? 0;
+        let k = 0;
+        while (k + 1 < cues.length && cues[k + 1].at <= t) k++;
+        if (k !== shown) { shown = k; character.presence(beatPresence(voices, cues[k].said)); }
+      };
+      follow();
+      if (cues.length > 1 && narrAudio) {
+        const el = narrAudio;
+        el.addEventListener('timeupdate', follow);
+        cueOff = () => { el.removeEventListener('timeupdate', follow); cueOff = null; };
+      }
     });
   }
+  let cueOff = null;
   /**
    * The request a beat is sent with: its AI voice's engine, voice and style,
    * or, for a beat the live voice cannot perform, the voice in the picker.
    */
-  function beatRequest(sl, seg) {
-    const entry = beatVoice(sl, seg)?.entry;
+  const beatRequest = (sl, seg) => voiceRequest(beatVoice(sl, seg)?.entry);
+  /** The request a voice of the deck is sent with (its config `entry`), as `beatRequest`. */
+  function voiceRequest(entry) {
     if (performedBy(entry) !== 'ai' || !liveFound || onBrowser()) return liveVoiceRequest();
     // Another engine than the bridge's own is asked for by name, as the
     // bridge allows; once it has said it cannot speak it (probeVoiceEngines),
@@ -605,13 +629,37 @@ export function createLiveVoice(nx) {
     if (audioTags !== undefined || !performersOf(sl)) return stepPlan((audioTags ?? liveAudioTags) ? beats.map(voicedPauses) : beats);
     // A deck with voices (SPEC DIALOGUE): each beat goes to its own voice,
     // and a beat's `[pause]` is that voice's to hold when it can. `requests`
-    // is the request of each sentence, beside the sentences.
-    const asks = beats.map((_, k) => beatRequest(sl, step + k));
-    const plan = stepPlan(beats.map((b, k) => (asks[k].audioTags ? voicedPauses(b) : b)));
+    // is the request of each sentence, beside the sentences, and `saidOf`
+    // the voice that says it. A beat in turns is planned turn by turn, so a
+    // turn never shares a sentence with the next one, and the sentence pause
+    // falls between them, as in the joined track.
+    const turns = turnsOf(sl);
+    const parts = [];
+    beats.forEach((b, k) => {
+      const list = turns?.[step + k];
+      if (list) list.forEach((t, j) => parts.push({ k, text: t.text, ask: voiceRequest(t.entry), said: t.said, turn: j + 1 }));
+      else parts.push({ k, text: b, ask: beatRequest(sl, step + k), said: beatVoice(sl, step + k)?.said ?? null, turn: null });
+    });
+    const plan = stepPlan(parts.map((p) => (p.ask.audioTags ? voicedPauses(p.text) : p.text)));
+    // …and back to one run per beat, the unit every reader of a plan counts in
+    const runs = plan.segRuns;
+    plan.segRuns = [];
+    plan.segStarts = new Set();
     plan.requests = [];
     plan.segOf = [];
-    for (const run of plan.segRuns) {
-      for (let j = 0; j < run.count; j++) { plan.requests[run.from + j] = asks[run.seg]; plan.segOf[run.from + j] = step + run.seg; }
+    plan.saidOf = [];
+    plan.turnOf = [];
+    for (const run of runs) {
+      const p = parts[run.seg];
+      const last = plan.segRuns[plan.segRuns.length - 1];
+      if (last?.seg === p.k) last.count += run.count;
+      else { plan.segRuns.push({ seg: p.k, from: run.from, count: run.count }); plan.segStarts.add(run.from); }
+      for (let j = 0; j < run.count; j++) {
+        plan.requests[run.from + j] = p.ask;
+        plan.segOf[run.from + j] = step + p.k;
+        plan.saidOf[run.from + j] = p.said;
+        plan.turnOf[run.from + j] = p.turn;
+      }
     }
     return plan;
   }
@@ -1002,8 +1050,8 @@ export function createLiveVoice(nx) {
           // audio never waits on lip-sync; a late timeline lands mid-sentence
           // and the fallback animates until it does.
           // a deck in several voices: who is on screen while this sentence is said (DIALOGUE)
-          const seg = performersOf(sl) ? stepAudio(sl, step).segOf?.[i] : null;
-          if (seg != null) character.presence(presenceOfSeg(sl, seg));
+          const said = performersOf(sl) ? stepAudio(sl, step).saidOf?.[i] : undefined;
+          if (said !== undefined) character.presence(beatPresence(voicesOfDeck(), said));
           // a talking head rests while another voice speaks: it is not handed that voice's line
           if (character.mode !== 'off' && !(character.listening && character.mode === 'video')) {
             character.attachAudio(narrAudio);

@@ -130,13 +130,11 @@ test('a writing tool sees the marks and may not change who speaks', () => {
   assert.match(spokenProblem(script, script.replace('@presenter: ', '')), /who speaks in beat 4/);
 });
 
-test('check: a beat in two voices, and a voice the deck does not list', () => {
+test('check: a voice the deck does not list, and a beat in two voices is not a problem', () => {
   const voices = { presenter: { dir: 'voices/me' }, batchy: { engine: 'piper' } };
   assert.deepEqual(voiceMarkProblems(DIALOGUE, voices), []);
   assert.deepEqual(voiceMarkProblems(PLAIN, null), [], 'a deck with no marks has nothing to report');
-  const [mixed] = voiceMarkProblems('<p>Question?</p><p data-voice="batchy">Answer.</p>', voices);
-  assert.equal(mixed.rule, 'beat-voices');
-  assert.match(mixed.text, /^beat 1 is said by two voices \(presenter, batchy\): put a \[click\] between them; until then presenter says all of it/);
+  assert.deepEqual(voiceMarkProblems('<p>Question?</p><p data-voice="batchy">Answer.</p>', voices), [], 'a beat in two voices is two turns');
   assert.deepEqual(voiceMarkProblems('<p data-voice="presenter">Hello.</p><p>More.</p>', voices), [], 'naming the default voice is not a second voice');
   const [unknown] = voiceMarkProblems('<p data-voice="hugo">Hello.</p>', voices);
   assert.equal(unknown.rule, 'unknown-voice');
@@ -149,4 +147,17 @@ test('check: a beat in two voices, and a voice the deck does not list', () => {
   assert.deepEqual(found.map((f) => [f.level, f.rule, f.slide]), [['warn', 'unknown-voice', 1], ['warn', 'unknown-voice', 1]],
     'with no narration.voices, each named voice is reported once on its slide');
   assert.deepEqual(staticFindings(deck.replace(/ data-voice="[^"]*"/g, ''), { dir: '/decks', exists: () => true }).filter((f) => /voice/.test(f.rule)), []);
+});
+
+test('turns: a mark inside a beat starts a turn, a pause goes with the turn around it, and a mark holds across beats', async () => {
+  const { segmentTurns, voiceTags } = await import('../shared/voice-marks.mjs');
+  const { readNotes } = await import('../tools/deck-html.mjs');
+  const html = '<p>Question?</p><p data-voice="batchy">Answer. [pause] More.</p>[click]<p>Still Batchy.</p><p data-voice="presenter">Me.</p>';
+  const turns = segmentTurns(readNotes(voiceTags(html)), { fallback: 'presenter' })
+    .map((beat) => beat.map((t) => [t.voice, t.text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()]));
+  assert.deepEqual(turns, [
+    [['presenter', 'Question?'], ['batchy', 'Answer. ⟨PAUSE⟩ More.']],
+    [['batchy', 'Still Batchy.'], ['presenter', 'Me.']],
+  ]);
+  assert.deepEqual(segmentTurns('Plain words.', { fallback: 'presenter' }), [[{ voice: 'presenter', text: 'Plain words.' }]]);
 });

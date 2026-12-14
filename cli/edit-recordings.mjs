@@ -53,6 +53,14 @@ export function createRecordings(srv) {
     if (seg !== null && (!Number.isInteger(seg) || seg < 1 || seg > 999)) {
       return json(400, { ok: false, error: 'bad seg' });
     }
+    // `turn`: a turn of a dialogue's beat (DIALOGUE), slide-NN-KK-tT.wav, a
+    // take of one voice's words inside a beat others speak in too. Only with
+    // a beat, only audio, and bounded the same way.
+    const turnRaw = url.searchParams.get('turn');
+    const turn = turnRaw == null ? null : Number(turnRaw);
+    if (turn !== null && (!Number.isInteger(turn) || turn < 1 || turn > 99 || seg === null || kind !== 'wav')) {
+      return json(400, { ok: false, error: 'bad turn' });
+    }
     // The player names the FOLDER (its own `narration.files`, so a recorded
     // set lands where that deck already plays from) and nothing else: the
     // file name is built here, so no request can choose one. The folder is
@@ -68,7 +76,8 @@ export function createRecordings(srv) {
       return json(409, { ok: false, error: `${want}/ is the joined track of the deck's voices: record into a voice's own folder, then Rebuild` });
     }
     const stem = `slide-${String(slide).padStart(2, '0')}`
-      + (seg === null ? '' : `-${String(seg).padStart(2, '0')}`);
+      + (seg === null ? '' : `-${String(seg).padStart(2, '0')}`)
+      + (turn === null ? '' : `-t${turn}`);
     const name = `${stem}.${kind === 'wav' ? 'wav' : kind === 'face' ? 'mp4' : 'visemes.json'}`;
     // Your face, filmed with the beat (PRESENTING, the your-voice recorder):
     // made into a clip exactly as long as the beat's WAV, which is uploaded
@@ -149,6 +158,10 @@ export function createRecordings(srv) {
         const n = Number(k);
         if (!Number.isInteger(n) || n < from || n > to) continue;
         recorded[n] = { segments: Array.isArray(v?.segments) ? v.segments.map(Number) : [], ...(v?.face === true ? { face: true } : {}) };
+        // the turns of a dialogue taken on this slide (DIALOGUE), by file name
+        const nn = String(n).padStart(2, '0');
+        const turns = Array.isArray(v?.turns) ? v.turns.filter((f) => typeof f === 'string' && new RegExp(`^slide-${nn}-\\d{2}-t\\d{1,2}\\.wav$`).test(f)) : [];
+        if (turns.length) recorded[n].turns = turns;
       }
       if (!mine && Array.isArray(prev?.slides) && prev.engine === header.engine && header.voice
         && (prev.voiceId ? prev.voiceId === header.voiceId : prev.voice === header.voice
@@ -184,6 +197,28 @@ export function createRecordings(srv) {
       // all be filmed): its clips show a face saying what was said before.
       // A beat's clip is only ever filmed, so it goes; the slide's goes when
       // the manifest said it was filmed, never one `decklight lipsync` made.
+      // A turn keeps its words as the notes read them now, which is how the
+      // joined track tells a take of other words; the turns of a beat not
+      // taken this time stand, as long as their files do.
+      if (mine && Object.entries(recorded).some(([n, r]) => r.turns || prev?.slides?.[n - 1]?.turns)) {
+        const { deckConfig } = await import('./runtime-link.mjs');
+        const { deckVoices } = await import('../shared/voice-marks.mjs');
+        const { dialogueBeats } = await import('../tools/dialogue-track.mjs');
+        const voices = deckVoices(deckConfig(deckNow)?.narration);
+        const beatsNow = voices ? dialogueBeats(deckNow, voices[0].id) : [];
+        for (const [n, r] of Object.entries(recorded)) {
+          const entry = manifest.slides[n - 1];
+          if (!entry) continue;
+          const fresh = (r.turns ?? []).map((f) => {
+            const [, k, t] = /-(\d+)-t(\d+)\.wav$/.exec(f);
+            return { file: f, words: beatsNow[n - 1]?.[k - 1]?.turns?.[t - 1]?.text ?? null };
+          });
+          const kept = (prev?.slides?.[n - 1]?.turns ?? [])
+            .filter((t) => t?.file && !fresh.some((x) => x.file === t.file) && existsSync(resolve(dir, t.file)));
+          const turns = [...kept, ...fresh].sort((a, b) => a.file.localeCompare(b.file));
+          if (turns.length) entry.turns = turns;
+        }
+      }
       if (mine) {
         let names = [];
         try { names = readdirSync(dir); } catch { /* no folder, nothing filmed */ }

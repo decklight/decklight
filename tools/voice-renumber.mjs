@@ -39,8 +39,11 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { slideBeats, slideTexts, priorSlideTexts, entryMatches, scriptDrift } from './narration-manifest.mjs';
 import { deckFamily, ownsTrack, readManifest } from './deck-family.mjs';
 
-/** A per-slide file of a track: `slide-NN` then an optional `-KK` beat, then its extension. */
-const SLIDE_FILE = /^slide-(\d+)((?:-\d+)?\..+)$/;
+/**
+ * A per-slide file of a track: `slide-NN` then an optional `-KK` beat, and
+ * after it an optional `-tT` turn (DIALOGUE), then its extension.
+ */
+const SLIDE_FILE = /^slide-(\d+)((?:-\d+(?:-t\d+)?)?\..+)$/;
 /** The audio a track plays — what makes a folder a voice folder, with or without a manifest. */
 const SLIDE_AUDIO = /^slide-\d+(-\d+)?\.(wav|m4a|mp3|ogg|opus|flac|aac)$/i;
 const pad = (n) => String(n).padStart(2, '0');
@@ -241,6 +244,7 @@ export function planFolder(deckDir, step) {
         ...entry,
         ...(entry.file !== undefined ? { file: renameRef(entry.file, renumber) } : {}),
         ...(Array.isArray(entry.segments) ? { segments: entry.segments.map((s) => (s && s.file !== undefined ? { ...s, file: renameRef(s.file, renumber) } : s)) } : {}),
+        ...(Array.isArray(entry.turns) ? { turns: entry.turns.map((t) => (t && t.file !== undefined ? { ...t, file: renameRef(t.file, renumber) } : t)) } : {}),
       };
     });
     for (const r of restore) {

@@ -669,7 +669,10 @@
       // voices&camera: the presenter is seen by the camera
       if (params.has('camera')) cfg.narration.voices.presenter.onScreen = 'camera';
       const first = document.querySelector('.decklight > section');
-      first.querySelector('aside.notes').innerHTML = '<p>Hello from me. [click]</p><p data-voice="batchy">Hi, I am Batchy.</p>';
+      // voices&turns: beat two is three turns, the presenter, Batchy, the presenter
+      first.querySelector('aside.notes').innerHTML = params.has('turns')
+        ? '<p>Hello from me. [click]</p><p>Ask a thing</p><p data-voice="batchy">Hi, I am Batchy.</p><p data-voice="presenter">Back to me.</p>'
+        : '<p>Hello from me. [click]</p><p data-voice="batchy">Hi, I am Batchy.</p>';
       first.insertAdjacentHTML('beforeend', '<p data-build>Second</p>');
     }
     const deck = Decklight.init(cfg);
@@ -2523,6 +2526,24 @@
           }
           deck.toggleNarration();                                // V
           await until(() => bodies.some((b) => /Batchy/.test(b.text ?? '')), 6000);
+          if (params.has('turns')) {
+            // each turn is its own sentence in its own voice: "Ask a thing"
+            // has no full stop, and still never runs into Batchy's words
+            await until(() => bodies.some((b) => /Back to me/.test(b.text ?? '')), 6000);
+            const ask = bodies.find((b) => /Ask a thing/.test(b.text ?? ''));
+            const back = bodies.find((b) => /Back to me/.test(b.text ?? ''));
+            r.turnBodies = bodies.filter((b) => /Ask|Batchy|Back/.test(b.text ?? '')).map((b) => [b.text, b.engine, b.voice]);
+            r.turnsSplit = !!ask && !!back && !/Batchy/.test(ask.text) && ask.voice === 'Alnilam' && back.voice === 'Alnilam'
+              && bodies.filter((b) => /Batchy/.test(b.text ?? '')).every((b) => !/Ask|Back/.test(b.text) && b.voice === 'Puck');
+            if (params.has('screen')) {
+              // nobody for the presenter, Batchy's art, nobody again, in the order the turns are said
+              const order = () => presences.map((p) => p?.kind).filter((k, i, a) => k !== a[i - 1]);
+              await until(() => /nobody,character,nobody/.test(order().join(',')), 8000);
+              const kinds = order();
+              r.turnPresences = kinds;
+              r.presenceFollowsTurns = /nobody,character,nobody/.test(kinds.join(','));
+            }
+          }
           if (listenWatch) {
             await new Promise((ok) => setTimeout(ok, 800));
             clearInterval(listenWatch);
@@ -2563,6 +2584,7 @@
           r.rowsInOrder = !!panel && [...panel.querySelectorAll('.nw-choice span')].map((x) => x.textContent).join('|') === 'presenter (default)|Batchy';
           r.saysPerformers = /your voice \(voices\/me\)/.test(text) && /Puck · /.test(text);
           r.PASS = r.presenterByPicker && r.batchyByItsVoice && r.markNeverSaid && r.headerSaysTwo && r.rowsInOrder && r.saysPerformers
+            && (!params.has('turns') || (r.turnsSplit && (!params.has('screen') || r.presenceFollowsTurns)))
             && (!(params.has('screen') || params.has('camera')) || (r.nobodyForPresenter && r.batchyCharacter && r.absentThenShown && r.noFlash && r.handedBack))
             && (!params.has('listen') || r.listened);
           if (voicesWrite) {

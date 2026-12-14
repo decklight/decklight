@@ -25,12 +25,12 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, copyFileSync } from 'node:fs';
 import { join, extname, dirname, resolve } from 'node:path';
 import { readNotes, cleanNotes, isHiddenSection, sectionBodies } from './deck-html.mjs';
-import { slideNotes, slideTexts, manifestHash, markerPauses } from './narration-manifest.mjs';
+import { slideNotes, slideTexts, manifestHash, markerPauses, sentencePauses } from './narration-manifest.mjs';
 import { readWav, joinWav } from './narration-synth.mjs';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { run as runBounded, CODEC_MS } from './exec.mjs';
 import { CLICK_MARK, hasWords, writtenMarks } from '../shared/sentences.mjs';
-import { notesVoices, performedBy, voiceStyle } from '../shared/voice-marks.mjs';
+import { notesVoices, performedBy, segmentTurns, voiceStyle, voiceTags } from '../shared/voice-marks.mjs';
 import { deckFamily, tracksRoot } from './deck-family.mjs';
 
 /** Seconds between two beats in a slide file: the gap the browser's recorder already leaves. */
@@ -64,12 +64,16 @@ export function dialogueBeats(html, fallback) {
     if (!raw) return [];
     const parts = readNotes(raw).split(CLICK_MARK);
     const who = notesVoices(raw, { fallback });
+    const turnsOf = segmentTurns(readNotes(voiceTags(raw)), { fallback });
     const out = [];
     parts.forEach((part, j) => {
       const text = cleanNotes(part, { marks: true });
       if (!hasWords(text)) return;
       const v = who[j] ?? { voice: fallback, voices: [fallback] };
-      out.push({ text, voice: v.voice ?? fallback, voices: v.voices.length ? v.voices : [v.voice ?? fallback] });
+      // a mark inside the beat: its turns, each said by its voice (DIALOGUE)
+      const turns = (turnsOf[j] ?? []).map((t) => ({ voice: t.voice ?? fallback, text: cleanNotes(t.text, { marks: true }) }))
+        .filter((t) => hasWords(t.text));
+      out.push({ text, voice: v.voice ?? fallback, voices: v.voices.length ? v.voices : [v.voice ?? fallback], ...(turns.length > 1 ? { turns } : {}) });
     });
     return out;
   });
@@ -100,6 +104,20 @@ export function recordedBeat(manifest, n, k, count) {
 }
 
 /**
+ * Where turn t of beat k of slide n of a recorded track is: `{ file }` from
+ * its manifest's `turns` (`slide-NN-KK-tT.wav`), or null with no take of it.
+ */
+export function recordedTurn(manifest, n, k, t) {
+  const entry = manifest?.slides?.[n - 1];
+  const want = new RegExp(`^slide-${nn(n)}-${nn(k)}-t${t}\\.\\w+$`);
+  const hit = (entry?.turns ?? []).find((x) => want.test(x?.file ?? ''));
+  return hit ? { file: hit.file, words: hit.words ?? null } : null;
+}
+
+/** The file of turn t of beat k of slide n (DIALOGUE), in a voice's own folder. */
+export const turnFile = (n, k, t, ext = 'wav') => `slide-${nn(n)}-${nn(k)}-t${t}.${ext}`;
+
+/**
  * Who says one beat and from what, before anything is built: `{ said, source }`
  * where `source` is `{ dir, file, take }` for a recording (take: a hash of the
  * audio, so a new take of the same words is a new source) or `{ engine,
@@ -109,17 +127,35 @@ export function recordedBeat(manifest, n, k, count) {
  */
 export function beatSource({ beat, n, k, count, voices, deckDir, readTrackAt }) {
   const byId = new Map(voices.map((v) => [v.id, v]));
+  // a beat in turns: each turn from its own voice, else the default voice's;
+  // one that nobody can say leaves the beat unsaid, and names whose it is
+  if (beat.turns?.length > 1) {
+    const parts = beat.turns.map((turn, ti) => {
+      const t = ti + 1;
+      const tryTurn = (entry) => {
+        const how = performedBy(entry);
+        if (how === 'ai') return { said: entry.id, source: aiSource(entry) };
+        if (how !== 'recorded') return null;
+        const abs = resolve(deckDir, entry.dir);
+        const at = recordedTurn(readTrackAt(abs), n, k, t);
+        if (!at || !existsSync(join(abs, at.file))) return null;
+        return { said: entry.id, source: { dir: entry.dir, file: at.file, take: sha16(readFileSync(join(abs, at.file))) }, words: at.words };
+      };
+      return tryTurn(byId.get(turn.voice)) || tryTurn(voices[0]) || { missing: turn.voice };
+    });
+    const gap = parts.find((x) => x.missing !== undefined);
+    if (gap) return { said: null, source: null, missingVoice: gap.missing };
+    // a take that reads other words than its turn now: re-recorded, never joined
+    const stale = parts.findIndex((x, ti) => x.source.dir && x.words != null && x.words !== beat.turns[ti].text);
+    return {
+      said: parts[0].said,
+      source: { turns: parts.map((x) => ({ said: x.said, ...x.source })) },
+      ...(stale >= 0 ? { staleTurn: stale + 1, words: '' } : {}),
+    };
+  }
   const tryVoice = (entry) => {
     const how = performedBy(entry);
-    if (how === 'ai') {
-      return {
-        said: entry.id,
-        source: {
-          engine: entry.engine, voice: entry.voice ?? entry.voiceId, ...(entry.voiceId ? { voiceId: entry.voiceId } : {}),
-          ...(entry.model ? { model: entry.model } : {}), style: voiceStyle(entry),
-        },
-      };
-    }
+    if (how === 'ai') return { said: entry.id, source: aiSource(entry) };
     if (how === 'recorded') {
       const abs = resolve(deckDir, entry.dir);
       const at = recordedBeat(readTrackAt(abs), n, k, count);
@@ -135,6 +171,12 @@ export function beatSource({ beat, n, k, count, voices, deckDir, readTrackAt }) 
   const own = byId.get(beat.voice);
   return (own && tryVoice(own)) || tryVoice(voices[0]) || { said: null, source: null };
 }
+
+/** What an AI voice of the deck is asked for: its engine, voice and style. */
+const aiSource = (entry) => ({
+  engine: entry.engine, voice: entry.voice ?? entry.voiceId, ...(entry.voiceId ? { voiceId: entry.voiceId } : {}),
+  ...(entry.model ? { model: entry.model } : {}), style: voiceStyle(entry),
+});
 
 /** The key one beat is built under: its words, who says it, and from what. */
 export const beatKey = (text, said, source) => sha16(JSON.stringify([text, said, source]));
@@ -173,12 +215,13 @@ export function dialogueDrift({ manifest, html, voices, deckDir, readTrackAt, ra
     const entry = manifest?.slides?.[i] ?? null;
     list.forEach((beat, j) => {
       const k = j + 1;
-      const { said, source, words } = beatSource({ beat, n, k, count: list.length, voices, deckDir, readTrackAt });
+      const { said, source, words, missingVoice, staleTurn } = beatSource({ beat, n, k, count: list.length, voices, deckDir, readTrackAt });
       const at = entry?.voices?.[j];
-      const base = { slide: n, beat: k, count: list.length, voice: beat.voice, said, source, mixed: beat.voices.length > 1 ? beat.voices : null };
+      const base = { slide: n, beat: k, count: list.length, voice: missingVoice ?? beat.voice, said, source, turns: beat.turns?.length ?? 0 };
       if (!source) { out.push({ ...base, why: 'missing' }); return; }
       // a recording that reads other words than the notes now: only the
       // microphone fixes it, whatever the joined track holds
+      if (staleTurn) { out.push({ ...base, why: 'take', turn: staleTurn, said: source.turns[staleTurn - 1].said }); return; }
       if (source.dir && words != null && words !== beat.text) { out.push({ ...base, why: 'take' }); return; }
       if (!entry || !at || at.missing) { out.push({ ...base, why: 'missing' }); return; }
       if (entry.beats?.[j] !== beat.text) { out.push({ ...base, why: 'text' }); return; }
@@ -193,6 +236,13 @@ export function dialogueDrift({ manifest, html, voices, deckDir, readTrackAt, ra
   });
   return out;
 }
+
+/** How long a WAV plays, in seconds: 0 for anything that is not one. */
+const wavSeconds = (buf) => {
+  const f = readWav(buf);
+  return f && f.rate && f.channels && f.bits ? f.data.length / (f.rate * f.channels * (f.bits / 8)) : 0;
+};
+const round3 = (x) => Math.round(x * 1000) / 1000;
 
 /** Decode or resample audio into WAV of a given format, through ffmpeg. */
 function toWav(audio, ext, { run, dir, rate = null, channels = null }) {
@@ -212,13 +262,13 @@ function toWav(audio, ext, { run, dir, rate = null, channels = null }) {
  * beats unlike the first are resampled to it with ffmpeg; without ffmpeg
  * that is a refusal that says so, never a file of mismatched samples.
  */
-export function joinBeats(wavs, { run, dir, haveFfmpeg }) {
-  const joined = joinWav(wavs, wavs.map((_, j) => (j < wavs.length - 1 ? DIALOGUE_GAP : 0)));
+export function joinBeats(wavs, { run, dir, haveFfmpeg, gap = DIALOGUE_GAP }) {
+  const joined = joinWav(wavs, wavs.map((_, j) => (j < wavs.length - 1 ? gap : 0)));
   if (joined) return joined;
   if (!haveFfmpeg) throw new Error('the voices of a slide are recorded at different sample rates; joining them needs ffmpeg (brew install ffmpeg)');
   const f = readWav(wavs[0]);
   const same = wavs.map((w) => toWav(w, 'wav', { run, dir, rate: f.rate, channels: f.channels }));
-  const out = joinWav(same, same.map((_, j) => (j < same.length - 1 ? DIALOGUE_GAP : 0)));
+  const out = joinWav(same, same.map((_, j) => (j < same.length - 1 ? gap : 0)));
   if (!out) throw new Error('the beats of a slide could not be brought to one sample format');
   return out;
 }
@@ -246,6 +296,7 @@ export async function buildDialogueTrack({
   const deckDir = dirname(resolve(deckPath));
   const beats = dialogueBeats(html, voices[0].id);
   const holds = markerPauses(html);
+  const turnGaps = sentencePauses(html);
   const texts = slideTexts(html);
   const hidden = sectionBodies(html).map(isHiddenSection);
   const prev = readTrackAt(dir);
@@ -299,7 +350,8 @@ export async function buildDialogueTrack({
       const before = sameShape ? was.voices[j] : null;
       const onDisk = existsSync(join(dir, file));
       // --only: another voice's beat stands as it was built, whatever moved
-      const notMine = only && said !== only && (before?.said ?? said) !== only;
+      const sayers = source?.turns?.map((t) => t.said) ?? [said];
+      const notMine = only && !sayers.includes(only) && (before?.said ?? said) !== only;
       if (notMine && before && onDisk && !before.missing) {
         records.push(before);
         wavs.push(readFileSync(join(dir, file)));
@@ -322,7 +374,43 @@ export async function buildDialogueTrack({
       }
       let wav;
       let filmed = false;
-      if (source.dir) {
+      let turnTimes = null;
+      if (source.turns) {
+        // its turns, each its voice's, a sentence pause apart (DIALOGUE)
+        const parts = [];
+        for (const [ti, turn] of source.turns.entries()) {
+          if (turn.dir) {
+            const audio = readFileSync(join(resolve(deckDir, turn.dir), turn.file));
+            const ext = extname(turn.file).slice(1).toLowerCase();
+            if (ext === 'wav') parts.push(audio);
+            else if (haveFfmpeg) parts.push(toWav(audio, ext, { run, dir }));
+            else throw new Error(`${turn.dir}/${turn.file} is ${ext}; copying it into the joined track needs ffmpeg (brew install ffmpeg)`);
+          } else {
+            const { said: _said, ...asked } = turn;
+            const voicer = await voicerFor(asked);
+            const out = await voicer.voiceText(beat.turns[ti].text, holds[i], `slide ${n} beat ${k} turn ${ti + 1}`);
+            parts.push(out.ext === 'wav' ? out.wav
+              : haveFfmpeg ? toWav(out.wav, out.ext, { run, dir })
+                : (() => { throw new Error(`${turn.engine} speaks ${out.ext}; the joined track is WAV, which needs ffmpeg (brew install ffmpeg)`); })());
+          }
+        }
+        wav = joinBeats(parts, { run, dir, haveFfmpeg, gap: turnGaps[i] });
+        // where each turn starts in the beat's file, for captions that name
+        // the speaker and a presence that follows the turn; and each turn as
+        // a file of its own, which the video plays turn by turn
+        let at = 0;
+        turnTimes = parts.map((w, ti) => {
+          const dur = wavSeconds(w);
+          const out = { said: source.turns[ti].said, at: round3(at), dur: round3(dur), file: turnFile(n, k, ti + 1) };
+          writeFileSync(join(dir, out.file), w);
+          writeFileSync(join(dir, out.file.replace(/\.wav$/, '.txt')), writtenMarks(beat.turns[ti].text));
+          rmSync(join(dir, out.file.replace(/\.wav$/, '.visemes.json')), { force: true });
+          at += dur + turnGaps[i];
+          return out;
+        });
+        rmSync(join(dir, file.replace(/\.wav$/, '.visemes.json')), { force: true });
+        rmSync(join(dir, file.replace(/\.wav$/, '.mp4')), { force: true });
+      } else if (source.dir) {
         const abs = resolve(deckDir, source.dir);
         const audio = readFileSync(join(abs, source.file));
         const ext = extname(source.file).slice(1).toLowerCase();
@@ -352,10 +440,14 @@ export async function buildDialogueTrack({
       }
       writeFileSync(join(dir, file), wav);
       writeFileSync(join(dir, file.replace(/\.wav$/, '.txt')), writtenMarks(beat.text));
-      records.push({ voice: beat.voice, said, source, key, ...(filmed ? { face: true } : {}) });
+      records.push({
+        voice: beat.voice, said, source, key, dur: round3(wavSeconds(wav)),
+        ...(filmed ? { face: true } : {}), ...(turnTimes ? { turns: turnTimes } : {}),
+      });
       wavs.push(wav);
       built++;
-      log(`  slide ${nn(n)} beat ${k}: ${said}${said !== beat.voice ? ` (for ${beat.voice})` : ''} → ${file}`);
+      log(`  slide ${nn(n)} beat ${k}: ${source.turns ? source.turns.map((t) => t.said).join(' + ') : said}`
+        + `${said !== beat.voice ? ` (for ${beat.voice})` : ''} → ${file}`);
     }
     // the slide's words as every reader of a track reads them (a [pause]
     // between beats included), so the slide hash is theirs
@@ -392,7 +484,11 @@ export async function buildDialogueTrack({
 
 /** The audio files a joined track's entry names. */
 const filesOf = (entry) => [entry?.file, ...(entry?.segments ?? []).map((s) => s.file)].filter(Boolean)
-  .flatMap((f) => [f, f.replace(/\.wav$/, '.mp4')]);
+  .flatMap((f) => [f, f.replace(/\.wav$/, '.mp4')])
+  // a beat's turns, each its own file beside the beat (for the video, which
+  // shows each turn's speaker), with the lip-sync made from it
+  .concat((entry?.voices ?? []).flatMap((v) => (v?.turns ?? []).map((t) => t.file)).filter(Boolean)
+    .flatMap((f) => [f, f.replace(/\.wav$/, '.visemes.json'), f.replace(/\.wav$/, '.txt')]));
 
 /** A track's manifest, or null. */
 export function readTrackFile(dir) {
