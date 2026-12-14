@@ -107,6 +107,15 @@ test('a harness fixture selects its own harness', () => {
   assert.deepEqual(forPath('test/narration.html').harnesses, ['narration-render:live', 'narration-render:picker', 'narration-render:recorded', 'narration-render:segments', 'narration-render:record']);
 });
 
+test('what a long deck exercises selects perf-render, and its deck selects only it', () => {
+  // the overview clones every slide; the engine and builds run on every step
+  for (const p of ['src/core/overview.js', 'src/core/engine.js', 'src/core/builds.js']) {
+    assert.ok(forPath(p).harnesses.includes('perf-render'), `${p} should select perf-render`);
+  }
+  assert.deepEqual(forPath('test/perf-render.mjs').harnesses, ['perf-render']);
+  assert.deepEqual(forPath('test/fixtures/big-deck.mjs').harnesses, ['perf-render']);
+});
+
 test('an engine mode file selects its own group, and the page\'s shared scripts select them all', () => {
   assert.deepEqual(forPath('test/engine/diagrams/connectors.js').harnesses, ['engine-render:diagrams']);
   assert.deepEqual(forPath('test/engine/typing/listkeys.js').harnesses, ['engine-render:typing']);

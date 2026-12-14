@@ -32,6 +32,10 @@ dist/
 # run, not a fact about the repo — so it is per-clone and never committed.
 .soak-pass.json
 
+# What test/perf-render.mjs measured on this machine (#1162). CI uploads it as
+# an artifact; a local one is a reading, not a fact about the repo.
+perf-results.json
+
 # `npm pack` output. test/soak.mjs packs into a temp dir, but a stray manual
 # pack at the root was committed once (0.6.0, ~1 MB of tarball in every clone).
 *.tgz

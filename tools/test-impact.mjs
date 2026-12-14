@@ -52,7 +52,7 @@ export const ALL = [
   'record-render', 'review-render',
   'character-render', 'engine-render:themes', 'engine-render:palette', 'engine-render:narration', 'engine-render:navigation', 'engine-render:handover', 'engine-render:sources', 'engine-render:typing', 'engine-render:blocks', 'engine-render:diagrams', 'engine-render:builds', 'pin-render', 'overflow-render', 'split-render', 'fit-render', 'lines-render', 'figure-render', 'steps-render', 'travel-render', 'conversation-render', 'print-visibility-render',
   'strict-render', 'shot-render', 'plugin-render', 'extension-check-render',
-  'deckfile-render', 'pdf-render', 'pptx-render', 'import-render', 'starter-render', 'theme-config-render', 'edit-e2e', 'contrast', 'palette-rules',
+  'deckfile-render', 'pdf-render', 'pptx-render', 'import-render', 'starter-render', 'theme-config-render', 'perf-render', 'edit-e2e', 'contrast', 'palette-rules',
 ];
 
 /**
@@ -159,6 +159,7 @@ const RULES = [
   [/^(docs|\.github|\.claude)\//, [], 'not read by any harness'],
   [/^(SPEC|README|CONTRIBUTING|CLAUDE|CHANGELOG)\.md$/, [], 'prose'],
   [/^test\/.*\.test\.mjs$/, [], 'a unit test — the unit suite covers it'],
+  [/^test\/fixtures\/big-deck\.mjs$/, ['perf-render'], 'the long deck perf-render times'],
   [/^cli\/(editor-support|vocabulary-docs)\.mjs$/, [], 'the .vscode/ files init and vscode write: no browser reads them, the unit suite does'],
 ];
 
@@ -264,7 +265,7 @@ const COST = {
   'engine-render:sources': 3, 'engine-render:typing': 2, 'engine-render:blocks': 2, 'engine-render:diagrams': 1, 'engine-render:builds': 3,
   'pdf-render': 10, 'split-render': 9, 'fit-render': 8, 'lines-render': 4, 'figure-render': 3, 'conversation-render': 3, 'steps-render': 3, 'travel-render': 3, 'print-visibility-render': 6, 'review-render': 8, 'pin-render': 7, 'record-render': 7,
   'strict-render': 6, 'overflow-render': 6, 'plugin-render': 6, 'deckfile-render': 4,
-  'shot-render': 4, 'pptx-render': 6, 'edit-e2e': 30, 'player-render': 3, 'character-render': 2, 'import-render': 2, 'starter-render': 12, 'theme-config-render': 3,
+  'shot-render': 4, 'pptx-render': 6, 'edit-e2e': 30, 'player-render': 3, 'character-render': 2, 'import-render': 2, 'starter-render': 12, 'theme-config-render': 3, 'perf-render': 20,
   contrast: 1, 'palette-rules': 1,
 };
 const cost = (list) => list.reduce((n, h) => n + (COST[h] ?? 10), 0);
