@@ -31,6 +31,9 @@
  *   unknown-value     a build effect, layout, route… an attribute does not take
  *   config-json       the configuration block is not JSON (an error: the deck booted on defaults)
  *   config-key        a configuration key Decklight does not read; config-value, a value it does not take
+ *                     (narration.voices included: a voice nobody performs, a voice id that is not one)
+ *   beat-voices       a beat said by two voices: put a [click] between them (SPEC DIALOGUE)
+ *   unknown-voice     a voice the notes name that narration.voices does not list, or a data-voice that is not an id
  *
  * INVISIBLE IN PRINT is the one the live page cannot measure on itself: an
  * entrance the deck animates with its own CSS is at opacity 0 until it runs,
@@ -87,6 +90,7 @@ import { slideClickMatch } from './narration.js';
 import { clickMismatchText } from '../../shared/click-match.mjs';
 import { attributeFindings, configFindings } from '../../shared/vocabulary.mjs';
 import { fence } from '../../shared/agent-fence.mjs';
+import { voiceMarkProblems } from '../../shared/voice-marks.mjs';
 import { injectedIn, createSpotlight } from './pick.js';
 import { fileElementAt } from './element-path.js';
 import { aiIcon } from './aiicon.js';
@@ -362,6 +366,10 @@ export function createDeckCheck({
       // the engine's own count, providers included (shared/click-match.mjs, #929)
       const clicks = slideClickMatch(sec, inst._records?.[i]);
       if (clicks) add('warn', 'clicks-vs-builds', clickMismatchText(clicks));
+      // who says each beat (SPEC DIALOGUE), as `decklight check` reads it, from the notes as they are now
+      for (const problem of voiceMarkProblems(sec.querySelector('aside.notes')?.innerHTML, inst.config?.narration?.voices ?? null)) {
+        add('warn', problem.rule, problem.text);
+      }
       // built is what the engine built: a step on the svg, or on anything in it
       if (!sec.hasAttribute('data-static-ok')) {
         const built = (inst._records?.[i]?.steps ?? []).map((st) => st.el).filter(Boolean);

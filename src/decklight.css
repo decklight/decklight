@@ -2464,6 +2464,12 @@
 .decklight-narr-workspace .nw-beat textarea[readonly] { cursor: default; }
 .decklight-narr-workspace .nw-beat-meta { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-left: 6px; font-size: 12.5px; }
 .decklight-narr-workspace .nw-beat-meta small { color: #9aa1ab; }
+.decklight-narr-workspace .nw-beat-meta .nw-beat-voice { color: inherit; }
+/* Voices in this deck (SPEC DIALOGUE): Add a voice…'s id field */
+.decklight-narr-workspace .nw-add-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px 6px 32px; }
+.decklight-narr-workspace .nw-add-voice input { font: inherit; color: inherit; background: #22252a; border: 1px solid #3d424b; border-radius: 6px; padding: 3px 6px; width: 10em; }
+.decklight-narr-workspace .nw-add-voice small { flex-basis: 100%; color: #e8a33a; }
+.decklight-narr-workspace .nw-add-voice small:empty { display: none; }
 .decklight-narr-workspace .nw-chip { border: 1px solid #353941; border-radius: 99px; padding: 0 8px; font-size: 11.5px; color: #9aa1ab; }
 .decklight-narr-workspace .nw-chip.ok { color: #7bd88f; border-color: #2f5a3d; }
 .decklight-narr-workspace .nw-chip.old, .decklight-narr-workspace .nw-drift { color: #f3cb8b; }

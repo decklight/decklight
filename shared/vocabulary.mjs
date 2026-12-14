@@ -1,6 +1,8 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { voicesConfigProblems } from './voice-marks.mjs';
+
 /**
  * Decklight's authoring vocabulary: every `data-*` attribute an author writes
  * that the runtime (or a command that reads the deck) acts on, and every key
@@ -394,6 +396,10 @@ export function configFindings(text, { line = null } = {}) {
       const meant = didYouMean(value, entry.values);
       head('warn', 'config-value', `"${key}": "${value}" is not ${an(entry.kind)}${meant ? `: did you mean "${meant}"?` : '.'} It takes ${entry.values.map((v) => `"${v}"`).join(', ')}`);
     }
+  }
+  // the voices of a dialogue (SPEC DIALOGUE): a voice nobody performs is read by the default voice
+  if (parsed.narration && typeof parsed.narration === 'object') {
+    for (const problem of voicesConfigProblems(parsed.narration)) head('warn', 'config-value', problem);
   }
   return out;
 }

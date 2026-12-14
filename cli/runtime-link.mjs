@@ -401,6 +401,29 @@ export const DECK_SETTINGS = {
 };
 
 /**
+ * One voice of a dialogue (SPEC DIALOGUE), `narration.voices.<id>`: written
+ * whole by the Narration panel's Voices in this deck, and taken off with
+ * null. A voice may have no performer yet (Add a voice…, then Choose…).
+ */
+const VOICE_KEY = /^narration\.voices\.[a-z][a-z0-9-]*$/;
+const VOICE_FIELDS = ['name', 'dir', 'engine', 'voice', 'voiceId', 'model', 'style'];
+const voiceText = (v) => typeof v === 'string' && v.length <= 200 && !/[<>]/.test(v);
+const VOICE_SETTING = {
+  ok: (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+    && Object.keys(v).every((k) => VOICE_FIELDS.includes(k) || k === 'onScreen')
+    && VOICE_FIELDS.every((k) => v[k] === undefined || voiceText(v[k]))
+    && (v.dir === undefined || relPath(v.dir))
+    && (v.onScreen === undefined || v.onScreen === 'camera' || (typeof v.onScreen === 'object' && v.onScreen && !Array.isArray(v.onScreen)
+      && JSON.stringify(v.onScreen).length <= 2000)),
+  dflt: undefined,
+};
+/** All the voices at once, taken off only: the way back to one voice for the whole deck. */
+const VOICES_OFF = { ok: () => false, dflt: undefined };
+/** The rule a settings key is written by, or null for a key this server does not write. */
+const settingRule = (key) => (Object.hasOwn(DECK_SETTINGS, key) ? DECK_SETTINGS[key]
+  : key === 'narration.voices' ? VOICES_OFF : VOICE_KEY.test(String(key)) ? VOICE_SETTING : null);
+
+/**
  * The deck's settings (`set`: `{ key: value | null }`, DECK_SETTINGS), each
  * written in its place in the configuration block or the init literal: a
  * value its default (or null) takes the key off. Throws on a key or a value
@@ -410,7 +433,7 @@ export const DECK_SETTINGS = {
 export function setDeckConfig(html, set) {
   if (!set || typeof set !== 'object' || Array.isArray(set) || !Object.keys(set).length) throw new Error('bad set');
   for (const [key, v] of Object.entries(set)) {
-    const rule = Object.hasOwn(DECK_SETTINGS, key) ? DECK_SETTINGS[key] : null;
+    const rule = settingRule(key);
     if (!rule) throw new Error(`not a deck setting this server writes: ${String(key).slice(0, 40)}`);
     if (v !== null && !rule.ok(v)) throw new Error(`not a value ${key} takes: ${JSON.stringify(v)?.slice(0, 60)}`);
   }
@@ -420,7 +443,7 @@ export function setDeckConfig(html, set) {
       // Removing br would reveal the system's corner again on the next load.
       if (configBlock(html)?.config?.designSystems?.length || /<script\b[^>]*\bdata-design-system-meta=/i.test(html)) return false;
     }
-    return JSON.stringify(v) === JSON.stringify(DECK_SETTINGS[key].dflt);
+    return JSON.stringify(v) === JSON.stringify(settingRule(key).dflt);
   };
   return withDeckConfigText(html, (text) => {
     let next = text;

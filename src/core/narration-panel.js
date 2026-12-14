@@ -240,7 +240,8 @@ export function createPanel(nx) {
       if (extra) extra.className = 'nw-export';
       const header = workspaceHeader(card, {
         slide, total, slideName, open: nx.workspaceTab, choose: switchWorkspace,
-        speaks: nx.narrSet ? (nx.narrSet.live ? nx.liveCfg.voice ?? 'AI voice' : voiceName(nx.narrSet)) : 'Nobody',
+        speaks: studio.voicesView.active() ? studio.voicesView.said()
+          : nx.narrSet ? (nx.narrSet.live ? nx.liveCfg.voice ?? 'AI voice' : voiceName(nx.narrSet)) : 'Nobody',
         onScreen: SCREEN_SAID[view === 'face' && facePlacing.narrFace?.track ? 'camera' : onScreen()] ?? 'Nobody',
         goto: (n) => instance.goto(n, 0), controls: workspaceDock.controls(donePanel), extra,
       });

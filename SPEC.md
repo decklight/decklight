@@ -1580,7 +1580,7 @@ The live voice is synthesized by the local bridge (`decklight tts`, `PRESENTING_
 
 ### DIALOGUE · A narration in several voices
 
-**Status: being built (#1375).** Built so far: the marks, which are read, typed, kept by every writer of notes and checked (`shared/voice-marks.mjs`). Not built yet: `narration.voices` and everything that plays, records or exports by voice, so a mark does not yet change what a deck says or sounds like, and a deck still has one voice, as PRESENTING_VOICE describes. This section is the contract the build follows; the bullets marked *first*, *second* and *later* say in which order the rest lands.
+**Status: being built (#1375).** Built so far: the marks, which are read, typed, kept by every writer of notes and checked (`shared/voice-marks.mjs`); `narration.voices`, read in the browser and in Node and checked by `decklight check` and Check deck…; the live voice, which sends each beat to its own AI voice; and **Voices in this deck** under V → Who speaks, where a voice is added, given a performer or taken off, with who says each beat in the slide's rows. Until the joined track is built, the live voice says a beat of a recorded voice (the default voice included) in the voice chosen in the picker, as it does every beat when only the browser's own voice speaks or when the bridge cannot speak a voice's engine, and a saved track still plays in one voice. Two gaps remain in what is built: **More AI voices…** under a voice's Change… opens the picker of the whole deck, so a voice found there is given by choosing it in the picker and then "the AI voice in the picker" for that voice; and a voice its engine does not have stops the live voice with the bridge's error, as a voice chosen in the picker does, rather than falling back to the default voice. Not built yet: the joined track and Rebuild, `narrate --check` by voice, recording your part, whoever speaks on screen, `decklight video` and `decklight translate` by voice, and turns. This section is the contract the build follows; the bullets marked *first*, *second* and *later* say in which order the rest lands.
 
 A narration can be a dialogue: some beats are said by one voice, the rest by another, for example the presenter and an animated character taking turns on a slide. A **voice** here is a named speaker of the deck (`presenter`, `batchy`), and each deck says who performs it: a recording of your own, or any AI voice of any engine. A translation is a deck, so it gives the same voice its own performer (TRANSLATION_VOICE).
 
@@ -2137,7 +2137,7 @@ re-translated beat does. What a second language in the same folder needs:
   visible line along the bottom of the first slide, in the deck's language; `--no-disclose` writes neither.
   A take in your own voice (`voices/me`, `voices-<lang>/me`) carries nothing. A `--render live` video gets
   both, through the same last ffmpeg pass.
-- **Its voices are its own** (DIALOGUE, specified and not built yet). The voice marks in the notes are carried
+- **Its voices are its own** (DIALOGUE: the marks are carried today; copying `narration.voices` is not built yet). The voice marks in the notes are carried
   through a translation as they are, and `decklight translate` copies `narration.voices` into a new language:
   a voice performed by an AI voice keeps it (the engine picks the language's own where it has one, as above),
   and a voice performed by a recording has no performer there until it is recorded in `voices-<lang>/` or

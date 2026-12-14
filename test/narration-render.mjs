@@ -182,7 +182,7 @@ let slowest = 0;
 // assertion used to cost the whole suite — which is how a mode gets added
 // without ever being watched fail.
 const only = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const MODES = ['healthy', 'livecache', 'livetimeout', 'livetimeout&stop', 'pause', 'sentpause', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'reccount', 'pausedefaults', 'pausenav', 'flaky', 'dead', 'keys', 'modules', 'recorded', 'roster', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'voicelangs', 'endoftalk', 'filmrow',
+const MODES = ['healthy', 'livecache', 'livetimeout', 'livetimeout&stop', 'pause', 'sentpause', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'voices', 'voices&write', 'reccount', 'pausedefaults', 'pausenav', 'flaky', 'dead', 'keys', 'modules', 'recorded', 'roster', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'voicelangs', 'endoftalk', 'filmrow',
   'writeface', 'writeface&filmed', 'writeface&filmed&workspace', 'writeface&off', 'writeface&nosrv', 'writeface&empty', 'writeface&print', 'writeface&capture',
   'elevenlabsv3', 'engineback', 'enginegone', 'scroll', 'sayshelves', 'filter', 'segoverflow', 'switch', 'hint', 'hint&print', 'hint&capture', 'hint&midtalk', 'captions', 'captions&embedded', 'captions&dead', 'edited', 'manifest', 'expired',
   'segments', 'segfold', 'segmiss', 'segnav', 'beatpause', 'plainrec', 'plainpause', 'segpause', 'segpause&live', 'segmanifest', 'segsigned', 'bundledaudio', 'off',
@@ -329,6 +329,15 @@ for (const mode of (only.length ? MODES.filter((m) => only.includes(m) || only.i
   if (mode === 'askingbridge') {
     if (!ok) console.error('   ', JSON.stringify(r));
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${mode.padEnd(8)} waiting for the engine list turns: ${JSON.stringify(r.frames)} · stops when it lands=${r.answerReplacesIt}`
+      + (r.exception ? ` · ${r.exception.split('\n')[0]}` : ''));
+    continue;
+  }
+  if (m === 'voices') {
+    if (!ok) console.error('   ', JSON.stringify(r));
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${mode.padEnd(8)} the presenter's beat by the picker's voice=${r.presenterByPicker}`
+      + ` · batchy's by its own engine, voice and style=${r.batchyByItsVoice} · the mark never said=${r.markNeverSaid}`
+      + ` · Who speaks says 2 voices=${r.headerSaysTwo} · rows in config order=${r.rowsInOrder} · performers named=${r.saysPerformers}`
+      + (r.addedOne !== undefined ? ` · a bad id refused=${r.refusesABadId} · added=${r.addedOne} · given a performer=${r.gavePerformer} · rows follow=${r.rowsFollow} · all taken off=${r.tookAllOff} · one voice again=${r.oneVoiceAgain}` : '')
       + (r.exception ? ` · ${r.exception.split('\n')[0]}` : ''));
     continue;
   }

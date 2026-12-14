@@ -56,7 +56,7 @@ const env = { ...process.env, DECKLIGHT_HOME: HOME };
  * tools/test-impact.mjs and anyone's muscle memory keep working.
  */
 const NARRATION_GROUPS = {
-  live: ['healthy', 'livecache', 'livetimeout', 'livetimeout&stop', 'pause', 'sentpause', 'pausedefaults', 'pausenav', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'flaky', 'dead', 'keys', 'modules', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'filmrow', 'writeface', 'writeface&filmed', 'writeface&filmed&workspace', 'writeface&off', 'writeface&nosrv', 'writeface&empty', 'writeface&print', 'writeface&capture', 'endoftalk', 'voicelangs', 'switch', 'hint', 'hint&print', 'hint&capture', 'hint&midtalk', 'captions', 'captions&embedded', 'captions&dead', 'edited'],
+  live: ['healthy', 'livecache', 'livetimeout', 'livetimeout&stop', 'pause', 'sentpause', 'pausedefaults', 'pausenav', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'voices', 'voices&write', 'flaky', 'dead', 'keys', 'modules', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'filmrow', 'writeface', 'writeface&filmed', 'writeface&filmed&workspace', 'writeface&off', 'writeface&nosrv', 'writeface&empty', 'writeface&print', 'writeface&capture', 'endoftalk', 'voicelangs', 'switch', 'hint', 'hint&print', 'hint&capture', 'hint&midtalk', 'captions', 'captions&embedded', 'captions&dead', 'edited'],
   picker: ['roster', 'elevenlabsv3', 'engineback', 'enginegone', 'scroll', 'sayshelves', 'filter', 'off', 'realsay'],
   recorded: ['recorded', 'manifest', 'expired', 'plainrec', 'plainpause', 'segmanifest', 'segsigned', 'bundledaudio'],
   segments: ['segoverflow', 'segments', 'segfold', 'segmiss', 'segnav', 'beatpause', 'segpause', 'segpause&live'],

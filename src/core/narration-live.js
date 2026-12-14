@@ -11,6 +11,7 @@
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { CLICK_MARK, spoken, stripAudioTags, voicedPauses } from '../../shared/sentences.mjs';
 import { TONES, cutNote } from '../../shared/tone-cue.mjs';
+import { beatPerformers, deckVoices, performedBy } from '../../shared/voice-marks.mjs';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
 import { createCharacter } from './character.js';
 import { TIMER, TOAST } from './durations.js';
@@ -168,6 +169,7 @@ export function createLiveVoice(nx) {
         // exactly the kind of thing that should never be silent. adoptBridge
         // holds that rule, because a mid-session engine swap needs it too.
         adoptBridge(p);
+        probeVoiceEngines();
         debugLog('tts', `bridge: ${p.engine} · ${p.model} · ${liveVoices.length} voice(s)`
           + (liveStylable ? '' : ' · no style'));
         return p;
@@ -385,6 +387,86 @@ export function createLiveVoice(nx) {
   const liveVoiceRequest = () => ({
     engine: liveEngine, model: liveModel, voice: liveCfg.voice, style: liveStyle(), audioTags: liveAudioTags,
   });
+
+  // ── the voices of a dialogue (SPEC DIALOGUE) ─────────────────────────────
+  // A deck with `narration.voices` sends each beat to the voice its notes name.
+  // A deck without them never reaches any of this: `performersOf` is null and
+  // every request is `liveVoiceRequest()`, as it always was, so its clips keep
+  // their keys. What the live voice cannot perform yet (a recorded voice's
+  // take, which the joined track brings, or any AI voice when only the
+  // browser speaks) is said by the voice chosen in the picker.
+  // read again when the panel writes a voice (it replaces `narration.voices`)
+  let voicesSeen, voicesRead = null;
+  let performersMemo = new WeakMap();
+  function voicesOfDeck() {
+    const raw = config.narration?.voices;
+    if (raw !== voicesSeen) {
+      voicesSeen = raw;
+      voicesRead = deckVoices(config.narration);
+      performersMemo = new WeakMap();
+    }
+    return voicesRead;
+  }
+  // what the bridge said about each engine a voice of the deck is on, other
+  // than its own: null while asking, false when it cannot speak it, else
+  // whether it acts on audio tags
+  const engineCaps = new Map();
+  function probeVoiceEngines() {
+    const voices = voicesOfDeck();
+    if (!voices || onBrowser()) return;
+    for (const e of new Set(voices.filter((v) => performedBy(v) === 'ai').map((v) => v.engine))) {
+      if (e === liveEngine || engineCaps.has(e)) continue;
+      engineCaps.set(e, null);
+      deckFetch(forEngine(PING_URL, e)).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((p) => {
+        if (p?.engine === e) { engineCaps.set(e, { audioTags: p.audioTags === true }); return; }
+        engineCaps.set(e, false);
+        debugLog('tts', `voices: the bridge cannot speak ${e}, so the voice in the picker says its beats`);
+      });
+    }
+  }
+  // the beats' performers of a slide, read again only when its notes change
+  function performersOf(sl) {
+    const voices = voicesOfDeck();
+    if (!voices) return null;
+    const aside = instance._sections?.[sl - 1]?.querySelector('aside.notes');
+    if (!aside) return null;
+    const html = aside.innerHTML;
+    const hit = performersMemo.get(aside);
+    if (hit?.html === html) return hit.performers;
+    const performers = beatPerformers(html, voices);
+    performersMemo.set(aside, { html, performers });
+    return performers;
+  }
+  /** Who says beat `seg` of slide `sl`, as the voice of the deck that performs it, or null. */
+  const beatVoice = (sl, seg) => performersOf(sl)?.[seg] ?? null;
+  /**
+   * The request a beat is sent with: its AI voice's engine, voice and style,
+   * or, for a beat the live voice cannot perform, the voice in the picker.
+   */
+  function beatRequest(sl, seg) {
+    const entry = beatVoice(sl, seg)?.entry;
+    if (performedBy(entry) !== 'ai' || !liveFound || onBrowser()) return liveVoiceRequest();
+    // Another engine than the bridge's own is asked for by name, as the
+    // bridge allows; once it has said it cannot speak it (probeVoiceEngines),
+    // the picker's voice says the beat. Until it has said whether that engine
+    // acts on audio tags, it is sent none.
+    const own = entry.engine === liveEngine;
+    if (!own && !engineCaps.has(entry.engine)) probeVoiceEngines();   // a voice the panel just gave an engine
+    const caps = own ? { audioTags: liveAudioTags } : engineCaps.get(entry.engine);
+    if (caps === false) return liveVoiceRequest();
+    const tone = TONES.find(([label]) => label === entry.style);
+    return {
+      engine: entry.engine, model: entry.model ?? (own ? liveModel : null), voice: entry.voice ?? entry.voiceId,
+      ...(entry.voiceId ? { voiceId: entry.voiceId } : {}),
+      style: tone ? (entry.engine === 'elevenlabs' ? tone[2] : tone[1]) : (entry.style ?? ''),
+      audioTags: caps?.audioTags ?? false,
+    };
+  }
+  /** The request sentence `i` of a step is sent with: the beat's voice in a deck with voices. */
+  function sentenceRequest(sl, step, i) {
+    if (!performersOf(sl)) return liveVoiceRequest();
+    return stepAudio(sl, step).requests?.[i] ?? liveVoiceRequest();
+  }
   // resolves { url, blob }: playback needs the object URL, the the synthesized recorder stitcher
   // needs the raw bytes — one cache serves both
   function synthLive(text, key, label, request, position) {
@@ -497,10 +579,20 @@ export function createLiveVoice(nx) {
    * `audioTags`): there each is sent as that tag, inside the sentence, and
    * decklight holds nothing (`voicedPauses`).
    */
-  function stepAudio(sl, step, audioTags = liveAudioTags) {
+  function stepAudio(sl, step, audioTags) {
     const segs = notesSegs(sl);
     const beats = step < buildSteps(sl) ? [segs[step]] : segs.slice(step);
-    return stepPlan(audioTags ? beats.map(voicedPauses) : beats);
+    // a caller that names the voice's audio tags speaks the step in that one
+    // voice (the synthesized recorder, which records a track in one voice)
+    if (audioTags !== undefined || !performersOf(sl)) return stepPlan((audioTags ?? liveAudioTags) ? beats.map(voicedPauses) : beats);
+    // A deck with voices (SPEC DIALOGUE): each beat goes to its own voice,
+    // and a beat's `[pause]` is that voice's to hold when it can. `requests`
+    // is the request of each sentence, beside the sentences.
+    const asks = beats.map((_, k) => beatRequest(sl, step + k));
+    const plan = stepPlan(beats.map((b, k) => (asks[k].audioTags ? voicedPauses(b) : b)));
+    plan.requests = [];
+    for (const run of plan.segRuns) for (let j = 0; j < run.count; j++) plan.requests[run.from + j] = asks[run.seg];
+    return plan;
   }
   const stepSentences = (sl, step) => stepAudio(sl, step).sentences;
 
@@ -527,7 +619,7 @@ export function createLiveVoice(nx) {
   }
 
   const voiceKey = (request) => JSON.stringify([request.engine, request.model, request.voiceId ?? request.voice, request.style, request.audioTags]);
-  const sentenceKey = (sl, step, i, text, request = liveVoiceRequest()) =>
+  const sentenceKey = (sl, step, i, text, request = sentenceRequest(sl, step, i)) =>
     JSON.stringify([voiceKey(request), liveClipKey(sl, step, i, text, request.voiceId ?? request.voice, request.style)]);
   function useLiveVoice() {
     const voice = voiceKey(liveVoiceRequest());
@@ -545,7 +637,7 @@ export function createLiveVoice(nx) {
    * sentence list — which every loop that walks a step does. Without it this
    * re-segments the whole slide to fetch ONE sentence, once per sentence.
    */
-  function fetchLiveSentence(sl, step, i, text, request = liveVoiceRequest()) {
+  function fetchLiveSentence(sl, step, i, text, request = sentenceRequest(sl, step, i)) {
     const sentence = text ?? stepSentences(sl, step)[i] ?? '';
     const position = { slot: [sl, step, i].join(':'), voice: voiceKey(request) };
     return synthLive(sentence, sentenceKey(sl, step, i, sentence, request), `slide ${sl} seg ${step} #${i + 1}`, request, position);
@@ -1016,6 +1108,8 @@ export function createLiveVoice(nx) {
     sentencePause,
     stepAudio,
     liveStyle,
+    voicesOfDeck,
+    beatVoice,
     get bufferGen() { return bufferGen; },
     set bufferGen(v) { bufferGen = v; },
     get chainActive() { return chainActive; },

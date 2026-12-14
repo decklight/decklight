@@ -11,11 +11,14 @@ import {
   FACE_ZOOM_MAX, FACE_ZOOM_MIN, faceValue, parseFaceLayout, validFaceZoom,
 } from '../../shared/face-layout.mjs';
 import { CLICK_MARK, canonMarks, hasWords, writtenMarks } from '../../shared/sentences.mjs';
+import { TONES } from '../../shared/tone-cue.mjs';
+import { beatPerformers, deckVoices } from '../../shared/voice-marks.mjs';
 import { TOAST } from './durations.js';
 import {
   workspaceButton, workspaceChoice, workspaceGroup, workspaceSegments, workspaceSelect,
 } from './narration-workspace.js';
 import { notesWithBeat, recordPlan } from './narration.js';
+import { createVoicesView } from './narration-voices-view.js';
 import { readJson, writeJson, writePref } from './prefs.js';
 import { deckFetch } from './session.js';
 
@@ -118,6 +121,17 @@ export function createStudio(nx) {
     if (filmedOf(nx.narrSet).length) return nx.narrSet;
     return narrSets.find((t) => filmedOf(t).includes(instance.state.slide)) ?? narrSets.find((t) => filmedOf(t).length);
   }
+
+  // Voices in this deck (SPEC DIALOGUE): what Who speaks is for a deck with voices
+  const voicesView = createVoicesView({
+    config, editBase, instance, narrSets, isMine, knownOf, voiceName, engineName, toast,
+    rerender: () => renderNarr('studio'),
+    openAiVoices: () => renderNarr('voices'),
+    live: () => (nx.liveFound && nx.liveEngine && nx.liveEngine !== 'browser'
+      // a built-in tone is saved by its label, which each engine says its own way; a custom one as typed
+      ? { engine: nx.liveEngine, voice: nx.liveCfg.voice, voiceId: nx.liveCfg.voiceId,
+        tone: TONES.some(([label]) => label === nx.liveCfg.tone) ? nx.liveCfg.tone : nx.liveCfg.style } : null),
+  });
 
   // The Record button's own choices: open or not, and how much of the deck a take covers.
   let recordMenu = false, recordScope = 'this';
@@ -246,6 +260,9 @@ export function createStudio(nx) {
     const canRetake = plan.length > 1 && recorded?.slides?.includes(slide) && segmented;
     const rules = parseFaceLayout(instance._sections[slide - 1].getAttribute('data-face')).rules;
     let status = beatStatus(t, slide);
+    // who says each beat, in a deck with voices (SPEC DIALOGUE)
+    const deckVoiceList = deckVoices(config.narration);
+    const speakers = deckVoiceList && beatPerformers(instance._sections[slide - 1].querySelector('aside.notes')?.innerHTML ?? '', deckVoiceList);
     const repaints = [];
     const list = document.createElement('ol');
     list.className = 'nw-beats';
@@ -307,6 +324,14 @@ export function createStudio(nx) {
       const meta = document.createElement('div');
       meta.className = 'nw-beat-meta';
       meta.append(chip);
+      const speaker = speakers?.[i];
+      if (speaker) {
+        const name = (id) => deckVoiceList.find((v) => v.id === id)?.name ?? id;
+        const said = speaker.id === speaker.said ? name(speaker.id) : `${speaker.id}, read by ${name(speaker.said)}`;
+        const who = Object.assign(document.createElement('small'), { className: 'nw-beat-voice', textContent: 'said by ' + said });
+        if (speaker.id !== speaker.said) who.title = `Nobody performs ${speaker.id}: V → Who speaks → Choose…`;
+        meta.append(who);
+      }
       const rule = rules.find((r) => r.from === i + 1);
       if (rule) meta.append(Object.assign(document.createElement('small'), { textContent: 'on screen · ' + (faceValue(rule) || 'corner') }));
       meta.append(Object.assign(document.createElement('span'), { className: 'nw-gap' }));
@@ -367,12 +392,19 @@ export function createStudio(nx) {
    * the one that is generated as you present. Picking one is using it.
    */
   function workspaceVoice(body, slide) {
+    // a dialogue: its voices first, then what the deck plays with today (the
+    // AI voice in the picker sends each beat to its own voice)
+    if (voicesView.active()) {
+      voicesView.render(body);
+      if (voicesView.choosing()) return;   // one voice at a time: the deck's own choice waits
+    }
     const list = document.createElement('div');
     list.className = 'nw-choices';
     list.setAttribute('role', 'radiogroup');
     list.setAttribute('aria-label', 'Who speaks');
     body.append(list);
     const heading = (text) => list.append(Object.assign(document.createElement('h3'), { textContent: text }));
+    if (voicesView.active()) heading('The deck plays with');
     const record = () => { recordMenu = true; switchWorkspace('Script'); };
     list.append(workspaceChoice({
       name: 'Nobody', line: 'The deck is silent', checked: !nx.narrSet,
@@ -711,6 +743,7 @@ export function createStudio(nx) {
     workspaceVoice,
     workspaceScript,
     workspaceRecordMenu,
+    voicesView,
     sizeSaid,
     autoChoice,
     flushScript,
