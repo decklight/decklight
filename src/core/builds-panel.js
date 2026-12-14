@@ -77,7 +77,7 @@ export function whatIs(el) {
 }
 
 /** What one step of a slide's record is, for its row. */
-function describe(st) {
+export function describe(st) {
   if (st.kind === 'provider') {
     const code = st.el?.matches?.('pre');
     const said = st.provider?.label ? st.provider.label(st.sub + 1) : `stage ${st.sub + 1}`;

@@ -92,6 +92,37 @@ export function figureOf(target) {
   return all.length === 1 ? all[0] : null;
 }
 
+/** A code block's settings as its Options show them, read from its source (a `<pre>` holding a `<code>`). */
+export function codeSettingsOf(node) {
+  const code = node.querySelector(':scope > code');
+  const raw = [...(code?.classList ?? [])].find((c) => c.startsWith('language-'))?.slice(9) ?? '';
+  return {
+    raw, language: languageOf(raw),
+    numbers: node.hasAttribute('data-lines-numbers'),
+    fit: fitOf(node.getAttribute('data-fit')),
+    steps: stepsOf(node.getAttribute('data-lines')),
+    endLit: node.getAttribute('data-lines-end') === 'all',
+    labels: calloutsOf(node.getAttribute('data-callouts')),
+    keep: node.hasAttribute('data-callouts-keep'),
+  };
+}
+
+/**
+ * What a video's changed fields write: its source as typed, a poster or null
+ * to take it off, and a switch as `true` or null (the attribute gone).
+ */
+export function videoSet(changed, state) {
+  const set = {};
+  for (const k of changed) {
+    const v = state[k];
+    set[k] = k === 'src' ? v : k === 'poster' ? (v || null) : (v ? true : null);
+  }
+  return set;
+}
+
+/** Where a figure counts up from: a plain number, as the file writes it. */
+export const isCountFrom = (v) => /^-?\d{1,12}(?:\.\d{1,6})?$/.test(v);
+
 /** Where a framed page is blank, said in its Options and by Check deck. */
 export const FRAME_BLANK = 'blank in no-trust mode, in a video export and offline: the page is someone else’s, fetched as the slide shows';
 
@@ -147,19 +178,6 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
     const letGo = holdDraft(() => (dirty.size || saving ? `the code block’s settings on slide ${slide}` : null));
 
     const copy = (o) => ({ ...o, steps: [...o.steps], labels: [...o.labels] });
-    const settingsOf = (node) => {
-      const code = node.querySelector(':scope > code');
-      const raw = [...(code?.classList ?? [])].find((c) => c.startsWith('language-'))?.slice(9) ?? '';
-      return {
-        raw, language: languageOf(raw),
-        numbers: node.hasAttribute('data-lines-numbers'),
-        fit: fitOf(node.getAttribute('data-fit')),
-        steps: stepsOf(node.getAttribute('data-lines')),
-        endLit: node.getAttribute('data-lines-end') === 'all',
-        labels: calloutsOf(node.getAttribute('data-callouts')),
-        keep: node.hasAttribute('data-callouts-keep'),
-      };
-    };
     async function load() {
       try {
         if (!path) throw new Error('the block is not where the file has it');
@@ -173,7 +191,7 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
         text = node.querySelector(':scope > code').textContent;
         total = lineCount(text);
         srcStyle = node.getAttribute('style');
-        saved = settingsOf(node);
+        saved = codeSettingsOf(node);
         state = copy(saved);
       } catch (e) {
         problem = `could not read the block from the file: ${String(e.message || e)}`;
@@ -501,16 +519,11 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
       // play on arrival is the runtime's to keep (slide-media.js), never a live autoplay
       media()?.setPlaysOnArrival?.(video, state.autoplay);
     }
-    const NAMES = { src: 'src', poster: 'poster', controls: 'controls', loop: 'loop', muted: 'muted', autoplay: 'autoplay' };
     function change(k) { dirty.add(k); show(); clearTimeout(timer); timer = setTimeout(() => flush(), QUIET_MS); paint(); }
     function flush() {
       clearTimeout(timer);
       if (!dirty.size || !saved) return queue;
-      const set = {};
-      for (const k of dirty) {
-        const v = state[k];
-        set[NAMES[k]] = k === 'src' ? v : k === 'poster' ? (v || null) : (v ? true : null);
-      }
+      const set = videoSet(dirty, state);
       dirty.clear();
       saving++;
       const was = { ...saved };
@@ -669,7 +682,7 @@ export function createOptionsTab({ instance, runtime, editmode, toast }) {
     const commitFrom = () => {
       const v = from.value.trim();
       if (v === was) return;
-      if (v && !/^-?\d{1,12}(?:\.\d{1,6})?$/.test(v)) { toast('a count starts from a plain number, like 0, 50 or 1.5', TOAST.long); from.value = was; return; }
+      if (v && !isCountFrom(v)) { toast('a count starts from a plain number, like 0, 50 or 1.5', TOAST.long); from.value = was; return; }
       const before = was;
       was = v;
       write({ 'data-count-from': v || null }, () => { from.value = was = before; });

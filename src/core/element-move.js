@@ -36,6 +36,45 @@ const LIVE = '.terminal, video, audio, iframe, canvas';
 const RESELECT_KEY = 'decklight-move-select:' + (typeof location !== 'undefined' ? location.pathname : '');
 const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? '');
 
+/** Do two boxes sit side by side (a split layout's columns) rather than one above the other? */
+export const sideBySide = (a, b) => a && b && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 * Math.min(a.height, b.height);
+
+/**
+ * Where a drop at (x, y) would put a dragged element, from its peers' boxes
+ * (`rects`, in page order), where each peer sits among the slide's elements
+ * (`slots`), where the dragged one was (`from`) and the root's box (`base`):
+ * `{ to, at }`, `to` its new place and `at` the line to draw, in root
+ * coordinates, across the column (`row` false) or down beside a column (`row`
+ * true). The drop goes beside the peer nearest the point; null with no peers.
+ */
+export function dropTarget({ rects, slots, from, base, x, y }) {
+  let i = -1; let bestD = Infinity;
+  rects.forEach((r, k) => {
+    const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+    if (d < bestD) { bestD = d; i = k; }
+  });
+  if (i < 0) return null;
+  const r = rects[i];
+  const prev = i > 0 ? rects[i - 1] : null;
+  const next = i + 1 < rects.length ? rects[i + 1] : null;
+  const row = sideBySide(r, prev) || sideBySide(r, next);
+  const before = row ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
+  const slot = slots[i] + (before ? 0 : 1);
+  const to = slot > from ? slot - 1 : slot;
+  const near = before ? prev : next;
+  let at;
+  if (row) {
+    const edge = before ? (near && sideBySide(r, near) ? (near.right + r.left) / 2 : r.left - 8) : (near && sideBySide(r, near) ? (r.right + near.left) / 2 : r.right + 8);
+    at = { left: edge - base.left, top: r.top - base.top, width: 0, height: r.height, row: true };
+  } else {
+    const edge = before ? (near && !sideBySide(r, near) && near.bottom <= r.top ? (near.bottom + r.top) / 2 : r.top - 8)
+      : (near && !sideBySide(r, near) && near.top >= r.bottom ? (r.bottom + near.top) / 2 : r.bottom + 8);
+    const lefts = rects.map((b) => b.left); const rights = rects.map((b) => b.right);
+    at = { left: Math.min(...lefts) - base.left, top: edge - base.top, width: Math.max(...rights) - Math.min(...lefts), height: 0, row: false };
+  }
+  return { to, at };
+}
+
 /** Can this slide follow a move in its own DOM? Not one a template built, nor one with something live on it. */
 const followsInPlace = (sec, instance) => !!instance.sync && !sec.hasAttribute('data-template') && !sec.querySelector(LIVE);
 
@@ -182,42 +221,11 @@ export function createElementMove({ root, instance, editmode, toast, select = ()
   let drag = null;
   let swallowClick = false;
   const box = (el) => el.getBoundingClientRect();
-  /** Do two boxes sit side by side (a split layout's columns) rather than one above the other? */
-  const sideBySide = (a, b) => a && b && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 * Math.min(a.height, b.height);
 
   /** Where a drop at (x, y) would put the element: `{ to, at }`, `at` the line to draw (root coordinates). */
   function dropAt(x, y) {
     const { peers, content, from } = drag;
-    let best = null; let bestD = Infinity;
-    for (const p of peers) {
-      const r = box(p);
-      const dx = Math.max(r.left - x, 0, x - r.right);
-      const dy = Math.max(r.top - y, 0, y - r.bottom);
-      const d = Math.hypot(dx, dy);
-      if (d < bestD) { bestD = d; best = p; }
-    }
-    if (!best) return null;
-    const i = peers.indexOf(best);
-    const r = box(best);
-    const prev = i > 0 ? box(peers[i - 1]) : null;
-    const next = i + 1 < peers.length ? box(peers[i + 1]) : null;
-    const row = sideBySide(r, prev) || sideBySide(r, next);
-    const before = row ? x < r.left + r.width / 2 : y < r.top + r.height / 2;
-    const slot = content.indexOf(best) + (before ? 0 : 1);
-    const to = slot > from ? slot - 1 : slot;
-    const base = root.getBoundingClientRect();
-    const near = before ? prev : next;
-    let at;
-    if (row) {
-      const edge = before ? (near && sideBySide(r, near) ? (near.right + r.left) / 2 : r.left - 8) : (near && sideBySide(r, near) ? (r.right + near.left) / 2 : r.right + 8);
-      at = { left: edge - base.left, top: r.top - base.top, width: 0, height: r.height, row: true };
-    } else {
-      const edge = before ? (near && !sideBySide(r, near) && near.bottom <= r.top ? (near.bottom + r.top) / 2 : r.top - 8)
-        : (near && !sideBySide(r, near) && near.top >= r.bottom ? (r.bottom + near.top) / 2 : r.bottom + 8);
-      const lefts = peers.map((p) => box(p).left); const rights = peers.map((p) => box(p).right);
-      at = { left: Math.min(...lefts) - base.left, top: edge - base.top, width: Math.max(...rights) - Math.min(...lefts), height: 0, row: false };
-    }
-    return { to, at };
+    return dropTarget({ rects: peers.map(box), slots: peers.map((p) => content.indexOf(p)), from, base: root.getBoundingClientRect(), x, y });
   }
 
   function paintLine(d) {

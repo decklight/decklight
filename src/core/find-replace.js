@@ -22,8 +22,8 @@ import { createEditCommit } from './edit-commit.js';
 import { boundedFetch } from './devmode.js';
 import { TOAST } from './durations.js';
 
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : (w.endsWith('ch') ? 'es' : 's')}`;
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : (w.endsWith('ch') ? 'es' : 's')}`;
+export const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * How many times the slides SHOW `find` across formatting, beyond the text
