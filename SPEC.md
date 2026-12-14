@@ -19,7 +19,7 @@ being moved, and it says what it points at.
 | `THEMING` · `THEME_DISTRIBUTION` | the token contract, and sharing a theme |
 | `CODE_AND_MATH` | code blocks and LaTeX |
 | `TERMINAL_RECORDINGS` · `RECORDER_CLI` · `CAST_FORMAT` · `TERMINAL_PLAYER` · `ASCIICAST_INTEROP` | truthful terminals |
-| `PRESENTING` · `PRESENTING_NAVIGATION` · `PRESENTING_CHROME` · `PRESENTING_LOOK` · `PRESENTING_MODES` · `PRESENTING_EDITING` · `PRESENTING_WRITING` · `PRESENTING_VOICE` · `PRESENTING_BROWSER_VOICE` · `FACE_LAYOUT` · `PRESENTING_FIT` · `PRESENTING_OUTPUT` | moving through a deck, the presenter's chrome, themes, write and no-trust mode, editing, the writing tools, the voice, the browser's own voice when no bridge answers, keeping a slide on the slide, and print and export |
+| `PRESENTING` · `PRESENTING_NAVIGATION` · `PRESENTING_CHROME` · `PRESENTING_LOOK` · `PRESENTING_MODES` · `PRESENTING_EDITING` · `PRESENTING_WRITING` · `PRESENTING_VOICE` · `PRESENTING_BROWSER_VOICE` · `DIALOGUE` · `FACE_LAYOUT` · `PRESENTING_FIT` · `PRESENTING_OUTPUT` | moving through a deck, the presenter's chrome, themes, write and no-trust mode, editing, the writing tools, the voice, the browser's own voice when no bridge answers, a narration in several voices, keeping a slide on the slide, and print and export |
 | `REVIEW` | reviewer comments on a deck, anchored to slides and carried by git |
 | `TRANSLATIONS` · `TRANSLATION_UNITS` · `TRANSLATION_RECORD` · `TRANSLATE_CLI` · `TRANSLATE_PANEL` · `TRANSLATION_VOICE` · `TRANSLATION_SWITCH` | a deck in several languages, each a file generated from the source deck and a record of its translated text, with its own voice, captions and video |
 | `JS_API` · `DECK_IMPORT` | the public API, and bringing a deck across |
@@ -1578,6 +1578,55 @@ The live voice is synthesized by the local bridge (`decklight tts`, `PRESENTING_
 - **What it sounds like is the viewer's.** The same deck speaks with different voices on different machines and browsers. That is the trade: a voice everywhere, against a voice the author picked. The engine bar names it (`browser · <voice>`), so nobody mistakes it for the bridge's.
 - **It fails loudly, like the bridge.** An utterance that errors stops the narration and says so (`🔇 the browser's voice failed`), and an utterance the browser refuses before any gesture (`not-allowed`) gets the same message as blocked audio: click the deck once, then V. The voice is the clock, here as with the bridge.
 
+### DIALOGUE · A narration in several voices
+
+**Status: specified, not built yet (#1375).** This section is the contract the build follows; the bullets marked *first*, *second* and *later* say in which order it lands. Until then a deck has one voice, as PRESENTING_VOICE describes.
+
+A narration can be a dialogue: some beats are said by one voice, the rest by another, for example the presenter and an animated character taking turns on a slide. A **voice** here is a named speaker of the deck (`presenter`, `batchy`), and each deck says who performs it: a recording of your own, or any AI voice of any engine. A translation is a deck, so it gives the same voice its own performer (TRANSLATION_VOICE).
+
+- **A deck with no voice marks and no `narration.voices` is unchanged**: the same notes bytes, the same sentence splitting, the same clip and track cache keys, the same files, the same `narrate --check` and `decklight video` output. Nothing is re-voiced. A test pins this on a fixture deck.
+- **The mark, in the deck.** A notes paragraph names its voice: `<p data-voice="batchy">It keeps your messages.</p>`. A voice id is a lowercase word (`[a-z][a-z0-9-]*`), the same in every language of the deck.
+- **The mark, as typed.** Wherever the notes are edited as text (the notes card, the per-beat rows of the Narration panel, an agent's rewrite), a paragraph that starts `@batchy:` is that voice's, and that is what an existing mark is shown as. It is written back as `data-voice` and the `@batchy:` is not kept in the text. A paragraph that must start with those characters literally is written `\@batchy:`. Square brackets are not used: they are `[click]`, `[pause]` and the audio tags.
+- **A mark holds until the next one.** It covers its paragraph and every paragraph after it, across `[click]`s, until another mark or the end of the slide. Each slide starts on the **default voice**, which is the first entry of `narration.voices`; `@presenter:` (the default voice's id) switches back to it. Text before any mark is the default voice's.
+- **A mark is not a beat.** It adds no `[click]`, moves no build and is never spoken or captioned, so `clicks-vs-builds` (BUILD_SEMANTICS) is unchanged. The text sent to an engine, shown in captions and written in the transcript is the text without its marks.
+- **Every writer of notes keeps the marks**: the notes card, the panel's rows, `decklight enhance`, the writing tools and `decklight translate` (TRANSLATION_UNITS: the mark is not a unit and is carried as it is).
+- **The voices of the deck** are in its config, in the order the panel shows them:
+  ```json
+  "narration": {
+    "voices": {
+      "presenter": { "dir": "voices/me", "onScreen": "camera" },
+      "batchy":    { "name": "Batchy", "engine": "elevenlabs", "voice": "George - Warm, Captivating Storyteller",
+                     "style": "friendly but grumpy", "onScreen": { "svg": "batchy.svg" } }
+    }
+  }
+  ```
+  A voice is performed either by a recorded track (`dir`) or by an AI voice (`engine`, `voice`, and optionally `voiceId`, `model`, `style`, as a saved AI voice's identity in PRESENTING_VOICE). `name` is what people read (the panel, the caption label); without it the id is shown. `onScreen` is who is seen while this voice speaks: absent for nobody, `"camera"` for the face filmed with its recording (FACE_LAYOUT), or a character (the fields of `narration.character`).
+- **One beat, one voice** *(first)*. A beat is said by the voice in force where it starts. A beat whose text holds a second mark is reported by `decklight check` and `narrate --check` (`slide 4, beat 2 is said by two voices: put a [click] between them`), and its first voice says all of it. *Later*, a mark inside a beat cuts it into **turns**: see the last bullet.
+- **A voice with no performer is read by the default voice**, live and in the joined track, so nothing is silent: a voice written in the notes and missing from `narration.voices`, or a recorded voice with no take for that beat. The panel marks the beat and `narrate --check` names the voice.
+- **Live, each beat is sent to its own voice** *(first)*. With no saved track in use, the live voice (PRESENTING_VOICE) asks the bridge for each sentence with the engine, voice and style of the beat's voice; a beat of a recorded voice plays its take when the track has one. A deck with voices keeps the sentences of two engines apart in the clip store (the engine is part of its key); a deck without voices keeps today's keys.
+- **The joined track** *(first)*. `voices/dialogue` (`voices-<lang>/dialogue` in a translation) is an ordinary track listed in `narration.files`: `slide-NN.wav`, `slide-NN-MM.wav`, their `.txt` and `.visemes.json`, and a manifest. Each beat file is its voice's own audio for that beat: copied from the recorded track, or synthesized with the AI voice (the clip cache key is the text and the voice, as for any sentence; it holds no voice id of the deck, so two decks share clips). The slide file is its beats joined with 0.35 s between them, the gap the browser's recorder already uses. Its manifest says `"recorder": "dialogue"` and gives each beat its voice, its source (the folder, or the engine and voice identity) and a hash of that beat's text and voice.
+  - **It is rebuilt where it changed.** Keeping a take, regenerating a beat, changing who performs a voice, and `decklight narrate <deck>` rebuild the beats whose text, voice or source changed, and the slide files that contain them. Nothing else is re-voiced.
+  - **A change of voice makes a beat stale**, as a change of words does: the panel says `out of date`, `narrate --check` says `the voice changed (presenter → batchy), the words did not`, and the warning before an edit that would strand a recording (PRESENTING_EDITING) counts it.
+  - **Everything downstream reads it as a single track**: playback, captions, `decklight video`, `bundle`, `publish`, slide renumbering.
+- **`narrate --check` reports by voice** *(first)*: for each voice, who performs it, the beats with no take, the beats out of date and why, and the command that fixes them; then the voices written in the notes that have no performer. It exits 1 on any of them. `--only <id>` limits a `narrate` run to one voice of the deck; `--voice` stays the name of an engine's voice.
+  ```
+  voices/dialogue/  2 voices: 1 beat to re-voice, 1 beat to record
+    presenter · your voice (voices/me)
+      slide 5, beat 1: not recorded
+        decklight narrate talk.html --mic --only presenter --slides 5
+    batchy · George · elevenlabs
+      slide 3, beat 3: the notes changed since it was voiced
+        decklight narrate talk.html --only batchy --slides 3
+    hugo: written in the notes of slide 7, performed by nobody (presenter reads it)
+  ```
+- **The Narration panel** *(first)*. **Who speaks** answers `2 voices` and opens **Voices in this deck**: one row per voice, in config order, with its name, who performs it, and who is on screen for it; **Change…** opens the existing choices (my voice, a saved AI voice, More AI voices…) for that voice alone; a voice found in the notes with no performer is listed with **Choose…**; **Add a voice…** asks for an id. Under them, the joined track with what is out of date and **Rebuild**, and the way back to one voice for the whole deck. In the slide's rows, each beat shows its voice beside its status, a beat that sets a voice shows `@voice:` at the start of its words, and **Retake** or **Regenerate…** is offered according to who performs that beat.
+- **Recording your part** *(second)*. Recording a deck with voices records the beats of one recorded voice. At a beat of another voice the recorder steps the slide, plays that voice's line (its take, else the live voice) and shows it greyed; at yours it waits for you as today. The take holds only your beats, and keeping it rebuilds the joined track.
+- **Whoever speaks is on screen** *(second)*. On each beat, the presence of its voice is shown where the slide places the presenter (FACE_LAYOUT): the filmed face, that voice's character, or nobody. A character's mouth moves on its own voice only, on a saved track, live and in the video; it never follows another voice's sound.
+  - **A character that is on screen while another voice speaks listens.** A 2D character's SVG may carry a listening pose, a group named as its mouth shapes are; it is shown while another voice speaks, and without one the mouth rests. The bundled characters have one. A talking head and a filmed face rest.
+- **`decklight video`** *(first)*. A deck with voices is exported from its joined track when `--narration` names no other, rebuilt first where it is stale: AI voices are re-voiced as a stale track already is, and a missing recording stops the export with the beats to record. The AI-voice disclosure (TRANSLATION_VOICE) is made when any voice is synthetic, and names each engine.
+- **Turns within a beat** *(later)*. A mark inside a beat cuts it into turns, each said by its voice, with the sentence pause between them. A voice's turns are files beside its beat files (`slide-NN-MM-tK.wav`), so a recorded track still plays alone for the beats it says entirely. The recorder prompts turn by turn, and the joined track's beat file is its turns joined. With turns comes the **speaker label**: `"labels": true` in `narration` puts the voice's name before its words (`Batchy: …`) in live captions, the `.srt` and `.vtt`, the embedded subtitles and the transcript.
+- **Not here**: a voice that is performed live by the person presenting, where the narration stops at that voice's turn and waits for a key, is a separate feature.
+
 ### FACE_LAYOUT · Your face, filmed with the recording
 
 The your-voice recorder (`PRESENTING_VOICE`) can film your face while you read, so the talk plays back with you in it: in the character's medallion, full screen on the beats that ask for it, and in the exported video. It is real footage of the take, not a talking head made from a photo, so it needs no lip-sync engine and no GPU. A deck whose narrator is the 2D character instead (`narration.character.mode: "viseme"`) is placed by the same `data-face`, so it too can have a presenter-to-camera moment on the slides that ask for one.
@@ -2088,6 +2137,12 @@ re-translated beat does. What a second language in the same folder needs:
   visible line along the bottom of the first slide, in the deck's language; `--no-disclose` writes neither.
   A take in your own voice (`voices/me`, `voices-<lang>/me`) carries nothing. A `--render live` video gets
   both, through the same last ffmpeg pass.
+- **Its voices are its own** (DIALOGUE, specified and not built yet). The voice marks in the notes are carried
+  through a translation as they are, and `decklight translate` copies `narration.voices` into a new language:
+  a voice performed by an AI voice keeps it (the engine picks the language's own where it has one, as above),
+  and a voice performed by a recording has no performer there until it is recorded in `voices-<lang>/` or
+  given an AI voice; the default voice reads it meanwhile and `narrate --check` says so. The `name` of a voice
+  is the translation's to change.
 - **Pronunciation is fixed by rewording**, as in any deck: the notes are also the captions, so they are never
   respelled for the voice.
 
