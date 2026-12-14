@@ -307,9 +307,8 @@ headless refuses `fetch()` over `file://` whatever `--allow-file-access-from-
 files` says, and both are about exactly that: `player-render` loads its cast
 fixtures that way, and `shot-render` asserts that the danger it exists to
 contain *is real*, which on this binary it is not. Both run on Linux on every
-PR, and on Windows on every push to `main` (`verify · windows` is the slowest
-job in CI and gates neither PRs nor the merge queue; `gh workflow run CI --ref
-<branch>` asks for it early on a PR that touches rendering).
+PR, and on Windows on every PR too (`verify · windows`, which since #1161
+gates pull requests but not the merge queue).
 
 The two macOS jobs are complements, not alternatives: the hosted one catches a
 layout or font regression on the PR that causes it, and the self-hosted one

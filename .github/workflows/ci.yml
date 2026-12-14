@@ -29,23 +29,25 @@ concurrency:
 # WHICH JOBS RUN WHEN. A merge pays for CI twice — once on the PR, once more
 # when the queue retests it on a gh-readonly-queue/* ref — and each run is as
 # slow as its slowest job. On 2026-10-20 that was `verify · windows` at 11-16
-# minutes (the verify step alone takes ten on windows-latest, against five on
-# Ubuntu, and the runner itself can queue for five more), while every other job
-# was done inside seven. Since verify runs its harnesses side by side (#1157),
-# a Windows shard takes 2.5-4.5 minutes (December 2026: 155-269s) and an
-# Ubuntu render shard about one, but the queueing has not changed. So:
+# minutes (the verify step alone took ten on windows-latest, against five on
+# Ubuntu), so it was taken off pull requests. Since verify runs its harnesses
+# side by side (#1157) it is no longer the slowest. On three runs of main
+# (December 2026: #1366, #1369, #1370) the slowest Windows shard ran 244s, 238s
+# and 257s, against 461s, 440s and 409s for `verify · macos-hosted`, the
+# slowest job a pull request already waits on, and every job queued for 2-5s.
+# So it gates pull requests again (#1161):
 #
-#   pull_request   everything except `verify · windows`: Ubuntu build/test/
-#                  render, Windows unit tests, hosted-macOS render and soak,
-#                  Firefox + WebKit, and lint and type checks
-#   merge_group    the Ubuntu jobs only, including lint and type checks.
-#                  The PR already carried the platform jobs on
-#                  this very diff; what the queue re-checks is how it combines
-#                  with what landed ahead of it, and the Ubuntu jobs answer that
-#   push to main   everything, `verify · windows` included — the Windows render
-#                  answer still arrives on every commit, it just stops gating
-#                  the queue. A red run here is a red main, and claude-fix-ci
-#                  picks it up
+#   pull_request   everything but the self-hosted Mac: Ubuntu build/test/
+#                  render on the engines floor and on Node 24, Windows unit
+#                  tests and verify, hosted-macOS render and soak, Firefox +
+#                  WebKit, and lint and type checks
+#   merge_group    the Ubuntu jobs only (both Node versions), including lint
+#                  and type checks. The PR already carried the platform jobs
+#                  on this very diff; what the queue re-checks is how it
+#                  combines with what landed ahead of it, and the Ubuntu jobs
+#                  answer that
+#   push to main   everything the PR ran. A red run here is a red main, and
+#                  claude-fix-ci picks it up
 #   dispatch       everything, plus `verify · macos` on the self-hosted Mac
 #
 # A job skipped by its `if:` still reports — as skipped, which a required
@@ -168,6 +170,97 @@ jobs:
         env:
           UNIT_RESULT: ${{ needs.test.result }}
           RENDER_RESULT: ${{ needs.render.result }}
+        run: |
+          echo "Unit tests: $UNIT_RESULT"
+          echo "Render matrix: $RENDER_RESULT"
+          [[ "$UNIT_RESULT" == success && "$RENDER_RESULT" == success ]]
+
+  # THE CURRENT LTS (#1161). The jobs above test the floor in package.json
+  # engines; these run the same unit tests and verify on Node 24, the line
+  # people install today and the one release.yml publishes with. SEPARATE JOBS
+  # WITH STATIC NAMES, not a matrix on the ones above: a matrix would rename
+  # `build · test · render` to `build · test · render (22)` and every ruleset
+  # naming it would wait forever (the pitfall recorded under verify-windows,
+  # #897). Ubuntu only — the floor's Windows and macOS jobs answer "does it run
+  # there", and this answers "does it run on current Node".
+  test-node24:
+    name: unit tests · Ubuntu · node 24
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --omit=optional
+
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        id: chrome
+        with:
+          chrome-version: stable
+
+      - name: unit tests
+        run: npm test
+
+      # tools/cdp.mjs drives a page over Node's global WebSocket: `decklight
+      # video` films a moving slide through it, and `check --watch` holds one
+      # Chrome open across saves with it. Neither is in npm test or verify
+      # (video needs ffmpeg, which a contributor may not have), so this is the
+      # one gating job that runs them against a real Chrome. CI is set, so a
+      # SKIP — no ffmpeg, no Chrome — fails the step instead of passing it.
+      - name: install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: video + cdp end to end
+        timeout-minutes: 15
+        run: |
+          node test/video-e2e.mjs
+          node test/check-watch-e2e.mjs
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+
+  render-node24:
+    name: render · Ubuntu · node 24
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --omit=optional
+
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        id: chrome
+        with:
+          chrome-version: stable
+
+      - name: build, render, contrast, palette (npm run verify)
+        run: npm run verify
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+          VERIFY_SHARD: ${{ matrix.shard }}/6
+
+  build-test-render-node24:
+    # The required check for the current LTS, the same shape as the floor's
+    # gate: fails if any dependency fails, is cancelled, or is skipped.
+    name: build · test · render · node 24
+    needs: [test-node24, render-node24]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: require unit tests, the CDP end to end, and every render shard
+        env:
+          UNIT_RESULT: ${{ needs.test-node24.result }}
+          RENDER_RESULT: ${{ needs.render-node24.result }}
         run: |
           echo "Unit tests: $UNIT_RESULT"
           echo "Render matrix: $RENDER_RESULT"
@@ -299,14 +392,15 @@ jobs:
   # decklight bug: `npm run verify` passes on a SELF-HOSTED Mac in ~155s and on a
   # developer's own machine in ~135s — see the `verify-macos` job below.
   verify-windows:
-    # ON MAIN AND ON DEMAND, not on every PR and not in the merge queue: this is
-    # the slowest job here by a wide margin (see WHICH JOBS RUN WHEN at the
-    # top), and the question it answers — does it LOOK right on Windows — is
-    # not one a PR has to wait on twice. Every commit on main still gets the
-    # answer; a PR that touches rendering can ask for it early:
-    #
-    #   gh workflow run CI --ref <branch>
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # ON EVERY PR, NOT IN THE MERGE QUEUE. From 2026-10-20 until #1161 it ran
+    # only on main and on demand, as the slowest job here by a wide margin.
+    # Since #1157 its slowest shard finishes minutes before `verify ·
+    # macos-hosted`, which a PR already waits on (the numbers are in WHICH JOBS
+    # RUN WHEN at the top), so a Windows-only render break is stopped on its
+    # PR again instead of being found on main. The queue skips it: it re-checks
+    # how a diff combines with what landed ahead, which Ubuntu answers, and a
+    # job skipped by its `if:` reports as passing.
+    if: github.event_name != 'merge_group'
     runs-on: windows-latest
     timeout-minutes: 30
     # THREE SHARDS, because the verify step alone took 654s here against 300s on
@@ -317,7 +411,9 @@ jobs:
     # and a hang still names itself inside its own budget. Since #1157 the
     # harnesses inside a shard also run side by side: the shards took 155s,
     # 156s and 269s on a December 2026 dispatch run, against 301s, 378s and
-    # 513s before that.
+    # 513s before that. The shards stay: the three together ran 528-587s per
+    # main run (#1161), longer than the slowest PR job (409-461s), so one
+    # runner would be the slowest job again.
     strategy:
       fail-fast: false
       matrix:
