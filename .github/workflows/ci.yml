@@ -31,7 +31,9 @@ concurrency:
 # slow as its slowest job. On 2026-10-20 that was `verify · windows` at 11-16
 # minutes (the verify step alone takes ten on windows-latest, against five on
 # Ubuntu, and the runner itself can queue for five more), while every other job
-# was done inside seven. So:
+# was done inside seven. Since verify runs its harnesses side by side (#1157),
+# a Windows shard takes 2.5-4.5 minutes (December 2026: 155-269s) and an
+# Ubuntu render shard about one, but the queueing has not changed. So:
 #
 #   pull_request   everything except `verify · windows`: Ubuntu build/test/
 #                  render, Windows unit tests, hosted-macOS render and soak,
@@ -312,7 +314,10 @@ jobs:
     # owns the browser). `VERIFY_SHARD=i/3` deals the harness list out
     # round-robin (test/verify-shard.mjs), which on the 2026-10-20 timings
     # gives 170s, 266s and 217s: the longest shard is a third of the whole,
-    # and a hang still names itself inside its own budget.
+    # and a hang still names itself inside its own budget. Since #1157 the
+    # harnesses inside a shard also run side by side: the shards took 155s,
+    # 156s and 269s on a December 2026 dispatch run, against 301s, 378s and
+    # 513s before that.
     strategy:
       fail-fast: false
       matrix:
