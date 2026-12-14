@@ -53,6 +53,36 @@ export const ALIGN_ROWS = [['left', 'Align column left'], ['center', 'Align colu
 /** How close to a cell's right edge a press takes its column's width (px). */
 const EDGE = 5;
 
+/**
+ * The cells a table session writes: `cells` maps each cell edited to the HTML
+ * it had, `rows` are the table's rows as the page has them, `added` the rows
+ * Tab added, and `cellsOf(row)` a row's cells. A cell no longer in the page
+ * is passed over, one left as it was is not written, and an empty cell in an
+ * added row is the file's to fill. Each comes back as `{ row, col, html }`, its
+ * HTML cleaned of what the browser put there (a style only if it had one).
+ */
+export function changedCells(cells, { rows, added, cellsOf }) {
+  const out = [];
+  for (const [cell, was] of cells) {
+    if (!cell.isConnected) continue;
+    const isNew = added.includes(cell.parentElement);
+    if (!isNew && cell.innerHTML === was) continue;
+    const html = cleanInline(cell.innerHTML, { keepStyle: /\sstyle=/i.test(was) });
+    if (isNew && !html) continue;
+    out.push({ row: rows.indexOf(cell.parentElement), col: cellsOf(cell.parentElement).indexOf(cell), html });
+  }
+  return out;
+}
+
+/**
+ * A column's width while its edge is dragged, in percent of the table: where
+ * the press started plus how far it went, kept between the drag's `min` and
+ * `max` (px).
+ */
+export function dragWidth({ start, x, min, max, table }, clientX) {
+  return (Math.max(min, Math.min(max, start + (clientX - x))) / table) * 100;
+}
+
 // ── the live list ──────────────────────────────────────────────────────────
 
 /** An item's words as the page shows them: everything before its sublist. */
@@ -489,15 +519,7 @@ export function createListSessions(ctx) {
     endHost(cur);
     if (ctx.editing() === cur) ctx.setEditing(null);
     const rows = liveRows(s.table);
-    const cells = [];
-    for (const [cell, was] of s.cells) {
-      if (!cell.isConnected) continue;
-      const added = s.added.includes(cell.parentElement);
-      if (!added && cell.innerHTML === was) continue;
-      const html = cleanInline(cell.innerHTML, { keepStyle: /\sstyle=/i.test(was) });
-      if (added && !html) continue;
-      cells.push({ row: rows.indexOf(cell.parentElement), col: liveCellsOf(cell.parentElement).indexOf(cell), html });
-    }
+    const cells = changedCells(s.cells, { rows, added: s.added, cellsOf: liveCellsOf });
     if (!cells.length && !s.added.length) { ctx.unstrand(s.table); return; }   // nothing changed: nothing written
     try {
       const at = await source(cur.slide, cur.index, s.tablePath, 'table');
@@ -589,9 +611,8 @@ export function createListSessions(ctx) {
   let drag = null;
   root?.addEventListener('pointermove', (e) => {
     if (drag) {
-      const w = Math.max(drag.min, Math.min(drag.max, drag.start + (e.clientX - drag.x)));
-      drag.col.style.width = `${(w / drag.table) * 100}%`;
-      drag.pct = (w / drag.table) * 100;
+      drag.pct = dragWidth(drag, e.clientX);
+      drag.col.style.width = `${drag.pct}%`;
       return;
     }
     root.classList.toggle('dl-col-edge', !!edgeCell(e));

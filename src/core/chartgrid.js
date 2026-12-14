@@ -34,6 +34,23 @@ import { holdDraft } from './drafts.js';
 import { UNDO_CHORD } from './undo-chord.js';
 import { TOAST } from './durations.js';
 
+/**
+ * What typing `value` in one cell of the grid makes of the chart's JSON text.
+ * `row` -1 is a series' name, `col` -1 a row's label, `part` 'label' a
+ * marker's words, 'low' or 'high' a band's edge, and anything else a number.
+ * `next` is the new text, or null when nothing changes. A number that is not
+ * one (`ok` false) puts back `was`, what the cell held when the caret came in,
+ * never the `19` on the way to `19o`; `number` says the cell takes a number.
+ */
+export function cellEdit(json, { row, col, part = null, value, was = '' }) {
+  if (row === -1) return { next: setSeriesName(json, col, value), ok: true, number: false };
+  if (col === -1) return { next: setLabel(json, row, value), ok: true, number: false };
+  if (part === 'label') return { next: setMarkerLabel(json, row, col, value), ok: true, number: false };
+  const put = (v) => (part === 'low' || part === 'high' ? setBandCell(json, row, col, part, v) : setCell(json, row, col, v));
+  if (cellNumber(value).ok) return { next: put(value), ok: true, number: true };
+  return { next: cellNumber(was).ok ? put(was) : null, ok: false, number: true };
+}
+
 /** How long the typing must pause before it is written. */
 const QUIET_MS = 700;
 
@@ -746,24 +763,14 @@ export function createChartGrid({ chart, target, ordinal, editmode, toast = () =
   /** What was typed in `c`, shown at once; a number that is not one is marked and kept off the chart and the file. */
   function edit(c) {
     if (readOnly) return;
-    const row = Number(c.dataset.row), col = Number(c.dataset.col);
-    let next;
-    if (row === -1) next = setSeriesName(json, col, c.value);
-    else if (col === -1) next = setLabel(json, row, c.value);
-    else if (c.dataset.part === 'label') next = setMarkerLabel(json, row, col, c.value);
-    else {
-      const part = c.dataset.part;
-      const put = (v) => (part === 'low' || part === 'high' ? setBandCell(json, row, col, part, v) : setCell(json, row, col, v));
-      const ok = cellNumber(c.value).ok;
-      c.classList.toggle('dg-bad', !ok);
-      c.setAttribute('aria-invalid', String(!ok));
-      c.title = ok ? '' : 'not a number: not saved';
-      // not a number: the cell keeps, on the slide and in the file, what it
-      // held when the caret came in, never the `19` on the way to `19o`
-      if (!ok) { if (cellNumber(c.dataset.was ?? '').ok) { apply(put(c.dataset.was ?? '')); later(); } return; }
-      next = put(c.value);
+    const r = cellEdit(json, { row: Number(c.dataset.row), col: Number(c.dataset.col), part: c.dataset.part ?? null, value: c.value, was: c.dataset.was ?? '' });
+    if (r.number) {
+      c.classList.toggle('dg-bad', !r.ok);
+      c.setAttribute('aria-invalid', String(!r.ok));
+      c.title = r.ok ? '' : 'not a number: not saved';
     }
-    apply(next);
+    if (r.next === null) return;
+    apply(r.next);
     later();
   }
 

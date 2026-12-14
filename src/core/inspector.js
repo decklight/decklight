@@ -61,6 +61,44 @@ const KNOWN_TOKENS = ['--fg', '--heading-color', '--accent', '--muted', '--link'
   '--accent-contrast', '--d-text', '--d-accent', '--d-stroke', '--d-muted', '--code-fg', '--code-bg', '--block-bg'];
 const LAST = /^--(ansi|hl|tm|term)-/;
 
+/** An element as its tag and first class, and its size: `ul · 5 items`, `svg · 14 nodes`, `figure.diagram`. */
+export function describe(node) {
+  const tag = node.tagName.toLowerCase();
+  const cls = typeof node.className === 'string' ? node.className : node.getAttribute('class') ?? '';
+  const first = cls.split(/\s+/).find((c) => c && !c.startsWith('dl-'));
+  const name = first ? `${tag}.${first}` : tag;
+  if (tag === 'ul' || tag === 'ol') return `${name} · ${node.querySelectorAll(':scope > li').length} items`;
+  if (tag === 'table') return `${name} · ${node.querySelectorAll('tr').length} rows`;
+  if (tag === 'svg') return `${name} · ${node.querySelectorAll('*').length} nodes`;
+  return name;
+}
+
+/** One crumb of the path to a node: a leaf's words, quoted and cut short, else what it is. */
+export function crumbLabel(n) {
+  if (!n.children.length) {
+    const t = (n.textContent ?? '').trim().replace(/\s+/g, ' ');
+    if (t) return `"${t.length > 18 ? t.slice(0, 17) + '…' : t}"`;
+  }
+  return describe(n).split(' · ')[0];
+}
+
+/** Which build step of the slide's record `rec` shows `node`: its own, the steps inside it, or none. */
+export function buildStepOf(rec, node) {
+  if (!rec?.groups.length) return 'always';
+  const inside = [];
+  for (let g = 0; g < rec.groups.length; g++) {
+    for (const i of rec.groups[g]) {
+      const el_ = rec.steps[i]?.el;
+      if (!el_) continue;
+      if (el_ === node || el_.contains(node)) return `appears on step ${g + 1}`;
+      if (node.contains(el_)) inside.push(g + 1);
+    }
+  }
+  if (!inside.length) return 'always';
+  const lo = Math.min(...inside), hi = Math.max(...inside);
+  return lo === hi ? `holds step ${lo}` : `holds steps ${lo}–${hi}`;
+}
+
 export function createInspector({
   root, overlays, toast, copyText,
   instance, runtime, stage, editmode, editbar, review, narration, sources,
@@ -291,18 +329,6 @@ export function createInspector({
     return rows;
   }
 
-  /** `ul · 5 items`, `svg · 14 nodes`, `figure.diagram`. */
-  function describe(node) {
-    const tag = node.tagName.toLowerCase();
-    const cls = typeof node.className === 'string' ? node.className : node.getAttribute('class') ?? '';
-    const first = cls.split(/\s+/).find((c) => c && !c.startsWith('dl-'));
-    const name = first ? `${tag}.${first}` : tag;
-    if (tag === 'ul' || tag === 'ol') return `${name} · ${node.querySelectorAll(':scope > li').length} items`;
-    if (tag === 'table') return `${name} · ${node.querySelectorAll('tr').length} rows`;
-    if (tag === 'svg') return `${name} · ${node.querySelectorAll('*').length} nodes`;
-    return name;
-  }
-
   /** The token the colour is, or its hex: `var(--fg)` says it follows the theme. */
   function colourName(raw, c) {
     const cs = getComputedStyle(root);
@@ -320,23 +346,7 @@ export function createInspector({
     return token ? `var(${token}) · ${value}` : value;
   }
 
-  /** Which build step shows it: its own, the steps inside it, or none. */
-  function buildOf(node) {
-    const rec = inst()._records[slideNo() - 1];
-    if (!rec?.groups.length) return 'always';
-    const inside = [];
-    for (let g = 0; g < rec.groups.length; g++) {
-      for (const i of rec.groups[g]) {
-        const el_ = rec.steps[i]?.el;
-        if (!el_) continue;
-        if (el_ === node || el_.contains(node)) return `appears on step ${g + 1}`;
-        if (node.contains(el_)) inside.push(g + 1);
-      }
-    }
-    if (!inside.length) return 'always';
-    const lo = Math.min(...inside), hi = Math.max(...inside);
-    return lo === hi ? `holds step ${lo}` : `holds steps ${lo}–${hi}`;
-  }
+  const buildOf = (node) => buildStepOf(inst()._records[slideNo() - 1], node);
 
   // ----- painting ------------------------------------------------------------
 
@@ -351,13 +361,6 @@ export function createInspector({
     return chain;
   }
 
-  function crumbLabel(n) {
-    if (!n.children.length) {
-      const t = (n.textContent ?? '').trim().replace(/\s+/g, ' ');
-      if (t) return `"${t.length > 18 ? t.slice(0, 17) + '…' : t}"`;
-    }
-    return describe(n).split(' · ')[0];
-  }
 
   function unhover() { if (!picking) spot.hide(); }
 
