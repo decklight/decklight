@@ -171,7 +171,10 @@
     const filmedFace = writeFace && params.has('filmed');
     const savedFace = { faceZoom: 1.5, faceKey: '#a0b05e' };
     const footageWrites = [], scriptWrites = [];
-    const authored = (recording || writeFace || trackVoice) && !params.has('nosrv');
+    // voices&write: the Voices in this deck view with an edit server to write the config
+    const voicesWrite = mode === 'voices' && params.has('write');
+    const configWrites = [];
+    const authored = (recording || writeFace || trackVoice || voicesWrite) && !params.has('nosrv');
     if (writeFace && authored) window.EventSource = class extends EventTarget {};
     const ttsSeen = new Set();   // sentences the mock bridge has synthesized once
     const residentURLs = new Map();
@@ -239,6 +242,10 @@
         }
         if (writeFace && u.endsWith('/deck/edit/slide/face')) {
           return Response.json({ ok: true });
+        }
+        if (voicesWrite && u.endsWith('/deck/edit/config')) {
+          configWrites.push(JSON.parse(opts.body).set);
+          return Response.json({ ok: true, changed: true });
         }
         if (u.endsWith('/deck/edit/narration/delete')) {
           const ask = JSON.parse(opts.body);
@@ -358,6 +365,11 @@
         window.__voiceRequests.push({ voice, id, engine: q.get('engine') });
         return picked ? Response.json({ voice: picked.name, voiceId: picked.id, engine: 'elevenlabs', model: 'eleven_v4', audioTags: false })
           : Response.json({ error: 'Voice “' + voice + '” is unavailable on elevenlabs' }, { status: 502 });
+      }
+      // voices: the deck's batchy is on gemini, another engine than the bridge's own
+      if (mode === 'voices' && /\/ping\?engine=gemini$/.test(u)) {
+        window.__pingedFor = 'gemini';
+        return Response.json({ ok: true, engine: 'gemini', model: 'gemini-tts', stylable: true, audioTags: false, voices: [['Puck', 'upbeat']] });
       }
       if (u.endsWith('/ping')) {
         // xss: the roster is somebody ELSE'S text — an ElevenLabs voice is
@@ -626,6 +638,16 @@
     if (mode === 'livecache') {
       document.querySelector('.decklight').innerHTML = Array.from({ length: 60 }, (_, i) =>
         '<section><h2>Slide ' + (i + 1) + '</h2><aside class="notes">Speak slide ' + (i + 1) + '.</aside></section>').join('');
+    }
+    if (mode === 'voices') {
+      // a dialogue (SPEC DIALOGUE): the presenter is a recording, batchy an AI voice on another engine
+      cfg.narration = { ...(cfg.narration ?? {}), voices: {
+        presenter: { dir: 'voices/me' },
+        batchy: { name: 'Batchy', engine: 'gemini', voice: 'Puck', style: 'friendly but grumpy' },
+      } };
+      const first = document.querySelector('.decklight > section');
+      first.querySelector('aside.notes').innerHTML = '<p>Hello from me. [click]</p><p data-voice="batchy">Hi, I am Batchy.</p>';
+      first.insertAdjacentHTML('beforeend', '<p data-build>Second</p>');
     }
     const deck = Decklight.init(cfg);
 
@@ -2439,6 +2461,67 @@
           r.captions = [...shown];
           r.neverCaptioned = r.captions.length > 0 && r.captions.every((t) => !t.includes('⟨'));
           r.PASS = r.heldTheMark && r.saidBoth && r.neverSpoken && r.neverCaptioned;
+          sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
+          return;
+        }
+
+        if (mode === 'voices') {
+          // Each beat goes to its own voice: the presenter's (a recording, which
+          // the live voice cannot play yet) is said by the voice in the picker,
+          // batchy's by its own engine, voice and style. Then V → Who speaks is
+          // the deck's voices.
+          deck.toggleNarration();                                // V
+          await until(() => bodies.some((b) => /Batchy/.test(b.text ?? '')), 6000);
+          const hello = bodies.find((b) => /Hello from me/.test(b.text ?? ''));
+          const batchy = bodies.find((b) => /Batchy/.test(b.text ?? ''));
+          r.presenterByPicker = !!hello && hello.voice === 'Alnilam' && hello.engine !== 'gemini';
+          // and never first fetched in the picker's voice, while the bridge was asked about gemini
+          r.batchyByItsVoice = !!batchy && bodies.filter((b) => /Batchy/.test(b.text ?? ''))
+            .every((b) => b.engine === 'gemini' && b.voice === 'Puck' && b.style === 'friendly but grumpy');
+          r.markNeverSaid = bodies.every((b) => !/@batchy|⟨VOICE/.test(b.text ?? ''));
+          r.bodies = bodies.slice(0, 4);
+          deck.toggleNarration();
+          deck.narration.openPicker('workspace-voice');
+          const panel = await until(() => document.querySelector('.decklight-narr-workspace .nw-voices'));
+          const text = document.querySelector('.decklight-narr-workspace')?.textContent ?? '';
+          r.panelText = text.slice(0, 400);
+          r.headerSaysTwo = /Who speaks\s*2 voices/.test(text);
+          r.rowsInOrder = !!panel && [...panel.querySelectorAll('.nw-choice span')].map((x) => x.textContent).join('|') === 'presenter (default)|Batchy';
+          r.saysPerformers = /your voice \(voices\/me\)/.test(text) && /Puck · /.test(text);
+          r.PASS = r.presenterByPicker && r.batchyByItsVoice && r.markNeverSaid && r.headerSaysTwo && r.rowsInOrder && r.saysPerformers;
+          if (voicesWrite) {
+            // Add a voice…, give it a performer, then back to one voice: what is
+            // posted is one voice's entry at a time, and the view follows it
+            const W = '.decklight-narr-workspace';
+            const button = (re) => [...document.querySelectorAll(W + ' button')].find((b) => re.test(b.textContent) && !b.disabled);
+            await until(() => button(/^Add a voice…$/));
+            button(/^Add a voice…$/).click();
+            const field = await until(() => document.querySelector(W + ' .nw-add-voice input'));
+            field.value = 'Bad Id';
+            field.form.requestSubmit();
+            r.refusesABadId = /A lowercase word/.test(document.querySelector(W + ' .nw-add-voice small')?.textContent ?? '') && !configWrites.length;
+            field.value = 'hugo';
+            field.form.requestSubmit();
+            await until(() => document.querySelector(W + ' [aria-label="Who performs hugo"]'));
+            r.addedOne = JSON.stringify(configWrites[0]) === JSON.stringify({ 'narration.voices.hugo': {} });
+            const saved = await until(() => [...document.querySelectorAll(W + ' [aria-label="Who performs hugo"] .nw-choice')]
+              .find((c) => /the AI voice in the picker/.test(c.textContent)));
+            saved?.querySelector('button[role=radio]').click();
+            await until(() => configWrites.length === 2 && document.querySelector(W + ' .nw-voices'));
+            // the picker's voice, with its tone saved by label so each engine says it its own way
+            r.gavePerformer = JSON.stringify(configWrites[1]) === JSON.stringify({ 'narration.voices.hugo': { engine: 'mock', voice: 'Alnilam', style: 'warm' } });
+            const rows = [...document.querySelectorAll(W + ' .nw-voices .nw-choice')].map((c) => c.textContent);
+            r.rowsFollow = rows.length === 3 && /^hugoAlnilam · /.test(rows[2]);
+            button(/^One voice for the whole deck…$/).click();
+            await until(() => button(/^Take off the 3 voices\?/));
+            button(/^Take off the 3 voices\?/).click();
+            await until(() => configWrites.length === 3);
+            r.tookAllOff = JSON.stringify(configWrites[2]) === JSON.stringify({ 'narration.voices': null });
+            await until(() => !document.querySelector(W + ' .nw-voices'));
+            r.oneVoiceAgain = !document.querySelector(W + ' .nw-voices') && !/2 voices|3 voices/.test(document.querySelector(W + ' nav')?.textContent ?? '');
+            r.writes = configWrites;
+            r.PASS = r.PASS && r.refusesABadId && r.addedOne && r.gavePerformer && r.rowsFollow && r.tookAllOff && r.oneVoiceAgain;
+          }
           sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
           return;
         }

@@ -106,3 +106,114 @@ export function notesVoices(html, { fallback = null } = {}) {
     return { voice: voices.length ? voices[0] : start, voices };
   });
 }
+
+// ── the voices of the deck ──────────────────────────────────────────────────
+
+/** What a voice can be performed by, as a saved AI voice's identity (PRESENTING_VOICE). */
+const AI_FIELDS = ['engine', 'voice', 'voiceId', 'model', 'style'];
+
+/**
+ * The deck's `narration.voices`, read: one entry per voice, in config order,
+ * so the first is the default voice. Null when the deck has none, which is
+ * every deck that predates voices and must stay exactly as it was.
+ *
+ * Each entry is `{ id, name, dir, engine, voice, voiceId, model, style,
+ * onScreen }`: `name` is the id when the deck gives none, and a field the deck
+ * does not set is absent. An entry whose id is not a voice id, or that is not
+ * an object, is left out here and reported by `voicesConfigProblems`.
+ */
+export function deckVoices(narration) {
+  const raw = narration?.voices;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = [];
+  for (const [id, v] of Object.entries(raw)) {
+    if (!isVoiceId(id) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const entry = { id, name: typeof v.name === 'string' && v.name.trim() ? v.name.trim() : id };
+    if (typeof v.dir === 'string' && v.dir.trim()) entry.dir = v.dir.trim();
+    for (const k of AI_FIELDS) if (typeof v[k] === 'string' && v[k].trim()) entry[k] = v[k].trim();
+    if (v.onScreen != null) entry.onScreen = v.onScreen;
+    out.push(entry);
+  }
+  return out.length ? out : null;
+}
+
+/** Who performs a voice: `recorded` (a track of its own), `ai` (an engine's voice), or null for nobody. */
+export const performedBy = (entry) => (entry?.dir ? 'recorded' : entry?.engine && (entry.voice || entry.voiceId) ? 'ai' : null);
+
+/**
+ * The voice that says each beat of a slide, as the deck can perform it: the
+ * beat's own voice when the deck lists it, else the default voice (SPEC
+ * DIALOGUE: a voice with no performer is read by the default voice). One entry
+ * per ⟨CLICK⟩ segment, as `notesVoices`: `{ id, said, entry }`, where `id` is
+ * the voice written in the notes, `said` the voice that performs it and
+ * `entry` that voice's config. Null for a deck with no voices.
+ */
+export function beatPerformers(html, voices) {
+  if (!voices?.length) return null;
+  const byId = new Map(voices.map((v) => [v.id, v]));
+  const fallback = voices[0];
+  return notesVoices(html, { fallback: fallback.id }).map(({ voice }) => {
+    const own = byId.get(voice);
+    const entry = own && performedBy(own) ? own : fallback;
+    return { id: voice, said: entry.id, entry };
+  });
+}
+
+/**
+ * What a deck's `narration.voices` gets wrong, as sentences: the shape the
+ * deck boots on regardless, so each is a warning. Empty for a deck with none.
+ */
+export function voicesConfigProblems(narration) {
+  const raw = narration?.voices;
+  if (raw == null) return [];
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return ['"narration.voices" is not an object of voices ({ "presenter": { … } }): the deck has one voice'];
+  }
+  const out = [];
+  for (const [id, v] of Object.entries(raw)) {
+    if (!isVoiceId(id)) { out.push(`"narration.voices": "${id}" is not a voice id (a lowercase word, such as "batchy"): it is ignored`); continue; }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) { out.push(`"narration.voices.${id}" is not an object ({ "dir": … } or { "engine": …, "voice": … }): it is ignored`); continue; }
+    const recorded = typeof v.dir === 'string' && v.dir.trim();
+    const ai = typeof v.engine === 'string' && v.engine.trim();
+    if (recorded && ai) out.push(`"narration.voices.${id}" has both a recording ("dir") and an AI voice ("engine"): the recording performs it`);
+    else if (ai && !(v.voice || v.voiceId)) out.push(`"narration.voices.${id}" names the engine "${v.engine}" but no "voice": nobody performs it, so the default voice says its beats`);
+    else if (!recorded && !ai) out.push(`"narration.voices.${id}" has no "dir" and no "engine": nobody performs it, so the default voice says its beats`);
+  }
+  return out;
+}
+
+/**
+ * What a slide's voice marks get wrong, as `{ rule, text }`. `voices` is the
+ * deck's `narration.voices` as written (an object keyed by id), or null when
+ * it has none; its first entry is the default voice, which says what no mark
+ * claims. The CLI's `decklight check` and the open deck's Check deck… both
+ * report these.
+ *
+ * A beat is said by one voice: a second voice inside a beat is reported, and
+ * the beat's first voice says all of it. A voice the deck does not list has
+ * nobody to perform it, so the default voice says its beats.
+ */
+export function voiceMarkProblems(notesHtml, voices) {
+  const out = [];
+  if (!notesHtml) return out;
+  const ids = voices && typeof voices === 'object' && !Array.isArray(voices) ? Object.keys(voices) : [];
+  const listed = voices && ids.length ? voices : null;
+  const fallback = ids[0] ?? null;
+  const name = (v) => v ?? "the deck's default voice";
+  for (const id of new Set(badVoiceIds(notesHtml))) {
+    out.push({ rule: 'unknown-voice', text: `data-voice="${id}" is not a voice id (a lowercase word, such as "batchy"): the mark is ignored` });
+  }
+  const beats = notesVoices(notesHtml, { fallback });
+  const named = new Set(beats.flatMap((b) => b.voices).filter((v) => v != null && !ids.includes(v)));
+  for (const id of named) {
+    const why = listed ? "which the deck's narration.voices does not list" : 'and the deck has no narration.voices, so nobody performs it';
+    out.push({ rule: 'unknown-voice', text: `the notes name the voice "${id}", ${why}: ${name(fallback)} says its beats` });
+  }
+  beats.forEach((b, k) => {
+    const said = [...new Set(b.voices)];
+    if (said.length > 1) {
+      out.push({ rule: 'beat-voices', text: `beat ${k + 1} is said by ${said.length === 2 ? 'two' : said.length} voices (${said.map(name).join(', ')}): put a [click] between them; until then ${name(b.voice)} says all of it` });
+    }
+  });
+  return out;
+}

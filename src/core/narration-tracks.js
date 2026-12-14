@@ -32,7 +32,6 @@ import {
  * @property {*} liveCfg (read live: a getter)
  * @property {*} liveFound (read live: a getter)
  * @property {*} liveLeft
- * @property {*} liveVoiceRequest
  * @property {*} modeNow
  * @property {*} narrating (read and written: a live getter/setter)
  * @property {*} narrationHolds
@@ -67,7 +66,6 @@ import {
  * @property {*} toggleNarrPause
  * @property {*} upcomingSentences
  * @property {*} updateCaption (read live: a getter)
- * @property {*} voiceKey
  * @property {*} warnSegOverflow
  */
 
@@ -75,10 +73,10 @@ import {
 export function createTracks(nx) {
   const {
     END_OF_TALK, LIVE_LOOKAHEAD, LIVE_TRACK, advanceFrom, browserSynth, buildSteps, character,
-    debugLog, fillLiveBuffer, instance, liveCache, liveLeft, liveVoiceRequest, modeNow, narrSets,
+    debugLog, fillLiveBuffer, instance, liveCache, liveLeft, modeNow, narrSets,
     narrationHolds, notesSegs, notesText, onBrowser, playLive, positionKey, probeLive, sentenceKey,
     showRecordedBeat, stepSentences, stopLiveClip, syncSoundBtn, toast, toggleNarrPause,
-    upcomingSentences, voiceKey, warnSegOverflow,
+    upcomingSentences, warnSegOverflow,
   } = nx;
   // A track can NAME its files instead of living in a directory. That is the
   // whole of what presigned hosting needs: the signature rides in each file's
@@ -630,14 +628,14 @@ export function createTracks(nx) {
   }
 
   instance.on('notes', ({ slide }) => {
-    const voice = voiceKey(liveVoiceRequest());
     const window = nx.narrating && nx.narrSet?.live ? upcomingSentences(LIVE_LOOKAHEAD).map((parts) => sentenceKey(...parts)) : [];
     liveCache.protect(window);
-    liveCache.invalidate((slot, key, cachedVoice) => {
+    liveCache.invalidate((slot, key) => {
       const [sl, step, i] = slot.split(':').map(Number);
       if (sl !== slide) return false;
       const text = stepSentences(sl, step)[i];
-      return cachedVoice !== voice || text === undefined || key !== sentenceKey(sl, step, i, text);
+      // the key names the voice, so a clip of a voice that no longer says it is stale too
+      return text === undefined || key !== sentenceKey(sl, step, i, text);
     });
     if (nx.narrating && nx.narrSet?.live) fillLiveBuffer();
   });

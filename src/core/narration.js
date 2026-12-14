@@ -495,7 +495,7 @@ export function createNarration({
     END_OF_TALK, LIVE_LOOKAHEAD, LIVE_TRACK, advanceFrom, browserSynth, buildSteps, character,
     fillLiveBuffer, liveCache, liveLeft, liveVoiceRequest, modeNow, narrSets, narrationHolds,
     notesSegs, notesText, onBrowser, playLive, positionKey, probeLive, sentenceKey,
-    showRecordedBeat, stepSentences, stopLiveClip, toggleNarrPause, upcomingSentences, voiceKey,
+    showRecordedBeat, stepSentences, stopLiveClip, toggleNarrPause, upcomingSentences,
     warnSegOverflow, notesDisplaySegs, narrKey, useLiveVoice, sayToneCut, film, LIVE_URL, TTS,
     bridgeVoice, placement, toneStyle, notesDraftOf, showFaceKey, ENGINES_URL, PING_URL,
     VOICES_INSTALL_URL, adoptBridge, changeNarrRate, forEngine, narrExpanded, toneCut,
@@ -505,10 +505,10 @@ export function createNarration({
   // ── manifest tracks (narration-tracks.js) ──────────────────────────────────
   const tracks = createTracks({
     END_OF_TALK, LIVE_LOOKAHEAD, LIVE_TRACK, advanceFrom, browserSynth, buildSteps, character,
-    debugLog, fillLiveBuffer, instance, liveCache, liveLeft, liveVoiceRequest, modeNow, narrSets,
+    debugLog, fillLiveBuffer, instance, liveCache, liveLeft, modeNow, narrSets,
     narrationHolds, notesSegs, notesText, onBrowser, playLive, positionKey, probeLive, sentenceKey,
     showRecordedBeat, stepSentences, stopLiveClip, syncSoundBtn, toast, toggleNarrPause,
-    upcomingSentences, voiceKey, warnSegOverflow,
+    upcomingSentences, warnSegOverflow,
     get bufferGen() { return live.bufferGen; }, set bufferGen(v) { live.bufferGen = v; },
     get chainActive() { return live.chainActive; }, set chainActive(v) { live.chainActive = v; },
     get chainGen() { return live.chainGen; }, set chainGen(v) { live.chainGen = v; },

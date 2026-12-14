@@ -13,7 +13,8 @@ import { cleanNotes, notesSegments } from '../tools/deck-html.mjs';
 import { slideTexts } from '../tools/narration-manifest.mjs';
 import { slideUnits, writeSlide } from '../cli/translate-core.mjs';
 import { slideScript, enhanceProblem, spokenProblem } from '../cli/enhance.mjs';
-import { staticFindings, voiceMarkProblems } from '../cli/check.mjs';
+import { staticFindings } from '../cli/check.mjs';
+import { voiceMarkProblems } from '../shared/voice-marks.mjs';
 
 const DIALOGUE = [
   '<p>So what does a broker do?</p>',

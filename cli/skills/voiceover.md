@@ -281,6 +281,44 @@ To add tags to a finished script without touching its words, `decklight
 enhance deck.html --slides 3` does it and checks that every word, `[click]`
 and `[pause]` survived.
 
+### A dialogue: several voices
+
+A narration can be two or more speakers taking turns, for example the
+presenter and an animated character. Each speaker is a **voice** of the deck,
+listed in its config in the order the Narration panel shows them; the first
+is the default voice:
+
+```json
+"narration": {
+  "voices": {
+    "presenter": { "dir": "voices/me" },
+    "batchy":    { "name": "Batchy", "engine": "elevenlabs", "voice": "George", "style": "friendly but grumpy" }
+  }
+}
+```
+
+A voice is performed by a recording (`dir`) or by an AI voice (`engine`,
+`voice`, and optionally `voiceId`, `model`, `style`). Who performs a voice can
+also be chosen in the deck: V, Who speaks, then Change… on the voice.
+
+In the notes, a paragraph that starts `@batchy:` is said by batchy, and so is
+every paragraph after it, across `[click]`s, until another mark or the end of
+the slide. Each slide starts on the default voice; `@presenter:` switches
+back. In the file the mark is `<p data-voice="batchy">`. It is never spoken,
+captioned or counted as a beat.
+
+- **One beat, one voice.** Put a `[click]` where the speaker changes. A beat
+  in which a second voice speaks is said entirely by its first voice, and
+  `decklight check` reports it (`beat-voices`).
+- **Every voice the notes name is listed.** A voice the deck does not list,
+  or that nobody performs, is read by the default voice, and `check` says so
+  (`unknown-voice`).
+- **Write each voice as its own person**, and let the other voice answer the
+  question the line before raised. The rules above hold for every voice.
+
+Live, each beat is sent to its own AI voice. A recorded voice's beats are said
+by the voice chosen in the picker until a track of the whole dialogue exists.
+
 ## Review: read it as the viewer
 
 Three passes. First read the script straight through with the slides, at
@@ -415,7 +453,7 @@ voice decides the accent.
 ## Before you call it done
 
 - Every slide has notes, and `npx decklight@latest check deck.html` shows no
-  `clicks-vs-builds`.
+  `clicks-vs-builds`, and in a dialogue no `beat-voices` or `unknown-voice`.
 - No sentence contains a period, a symbol or a digit that should be a word.
 - Read with every bracketed tag removed, it still sounds like a person.
 - Read without the slides, it follows. Read against the slides, it never
