@@ -124,6 +124,7 @@ import {
   stale, checkPath, locateElement, nodeAt, openElement, attrList, attrOf, withAttr, withStyle, decodeText, withoutNodes,
 } from './edit-address.mjs';
 import { canonMarks, writtenMarks, CLICK_MARK } from '../shared/sentences.mjs';
+import { typedVoice } from '../shared/voice-marks.mjs';
 import { CODE_LANGUAGES, languageOf, lineCount, linesError } from '../shared/code-options.mjs';
 import { webAddress } from '../tools/starters.mjs';
 import { TURN_KINDS, ROLE_WORD, nextTurnRole, callName } from '../shared/conversation.mjs';
@@ -186,7 +187,8 @@ export { isLoopback, lanAddress, escapeHtml } from './serve.mjs';
  * — a blank line apart, as the author wrote them; saving never merges them —
  * and a `<p>[click]</p>` between beats. Every marker spelling is read
  * (`[click]`, `<click>`, `⟨CLICK⟩`…) and each is written back the one way
- * decklight writes them, in square brackets.
+ * decklight writes them, in square brackets. A paragraph typed `@voice:` is
+ * written as that voice's, `<p data-voice="voice">` (SPEC DIALOGUE).
  */
 export function notesTextToAside(text) {
   const ps = [];
@@ -194,7 +196,9 @@ export function notesTextToAside(text) {
     if (i > 0) ps.push('<p>[click]</p>');
     for (const para of writtenMarks(seg).split(/\n[ \t]*\n/)) {
       const p = para.replace(/\s+/g, ' ').trim();
-      if (p) ps.push(`<p>${escapeHtml(p)}</p>`);
+      if (!p) continue;
+      const { voice, text: words } = typedVoice(p);
+      ps.push(voice ? `<p data-voice="${voice}">${escapeHtml(words)}</p>` : `<p>${escapeHtml(words)}</p>`);
     }
   });
   return ps.join('\n        ');

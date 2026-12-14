@@ -45,6 +45,7 @@ import { argReader, firstPositional, isMain } from '../tools/args.mjs';
 import { runMain } from './util.mjs';
 import { NOTES_ASIDE, cleanNotes, readNotes, sectionBodies, isHiddenSection } from '../tools/deck-html.mjs';
 import { canonMarks, captioned, writtenMarks, CLICK_MARK, PAUSE_MARK } from '../shared/sentences.mjs';
+import { draftVoices, typedMarks, voiceTags } from '../shared/voice-marks.mjs';
 import { notesTextToAside, setSlideNotes } from './edit.mjs';
 // a cycle (rewrite.mjs reads this file's ask and timeouts), safe because
 // neither module touches the other's bindings while it loads
@@ -185,15 +186,16 @@ export const enhancePrompt = (script) =>
 /**
  * A slide's notes as the script the agent is shown — plain text, every marker
  * in its written form, paragraphs a blank line apart and one `[click]` line
- * between beats (the notes editor's own shape). Null for a slide with nothing
- * to say.
+ * between beats (the notes editor's own shape), a paragraph that names its
+ * voice starting `@voice:` (SPEC DIALOGUE). Null for a slide with nothing to
+ * say.
  */
 // a paragraph's edges in notes markup — kept as blank lines, as the notes editor keeps them
 const BLOCK_EDGE = /<\/?(?:p|div|li|ul|ol|blockquote|pre|h[1-6]|table|tr)\b[^>]*>|<br\s*\/?>/gi;
 
 export function slideScript(asideInner) {
-  const beats = readNotes(asideInner ?? '').split(CLICK_MARK).map((b) => b.split(BLOCK_EDGE)
-    .map((para) => cleanNotes(para, { marks: true })).filter(Boolean).join('\n\n'));
+  const beats = readNotes(voiceTags(asideInner ?? '')).split(CLICK_MARK).map((b) => b.split(BLOCK_EDGE)
+    .map((para) => draftVoices(cleanNotes(para, { marks: true })).trim()).filter(Boolean).join('\n\n'));
   const script = writtenMarks(beats.join('\n\n⟨CLICK⟩\n\n')).trim();
   return captioned(canonMarks(script).replaceAll(CLICK_MARK, ' ')) ? script : null;
 }
@@ -212,6 +214,17 @@ export function unwrapAnswer(out) {
 const wordsOf = (beat) => captioned(beat).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const beatsOf = (text) => canonMarks(text).split(CLICK_MARK);
 const pausesOf = (beat) => beat.split(PAUSE_MARK).length - 1;
+// A voice mark (`@batchy:`, SPEC DIALOGUE) says who speaks, and a tool that
+// works on the words has no say in that: every beat keeps its marks, in order,
+// each still at the start of its paragraph, where it is read as one.
+const voicesProblem = (was, now) => {
+  for (let k = 0; k < was.length; k++) {
+    if (typedMarks(now[k]).join(' ') !== typedMarks(was[k]).join(' ')) {
+      return `the agent changed who speaks${was.length > 1 ? ` in beat ${k + 1}` : ''}: an @voice: mark was dropped, added or moved off the start of its paragraph`;
+    }
+  }
+  return null;
+};
 
 /**
  * Is `after` the script `before`, only enhanced? Null when it is; otherwise
@@ -230,7 +243,7 @@ export function enhanceProblem(before, after) {
     }
     if (pausesOf(now[k]) < pausesOf(was[k])) return 'the agent dropped a [pause]';
   }
-  return null;
+  return voicesProblem(was, now);
 }
 
 // ── written for the ear ─────────────────────────────────────────────────────
@@ -312,7 +325,7 @@ export function spokenProblem(before, after) {
   const ratio = wordCount(after) / Math.max(1, wordCount(before));
   if (ratio > 2.5) return 'the agent\'s answer is far longer than the notes — commentary, not a rewrite';
   if (ratio < 0.5) return 'the agent\'s answer is far shorter than the notes — points were dropped';
-  return null;
+  return voicesProblem(was, now);
 }
 
 // ── rewritten ───────────────────────────────────────────────────────────────

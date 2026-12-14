@@ -9,6 +9,7 @@
 
 import { canonMarks, writtenMarks, stripAudioTags, stripPauses, hasWords, CLICK_MARK, PAUSE_MARK } from '../../shared/sentences.mjs';
 import { clickMismatch } from '../../shared/click-match.mjs';
+import { draftVoices, typedVoice, voiceSentinel } from '../../shared/voice-marks.mjs';
 // One segmentation per notes element, and it is the same segmentation nearly
 // every time it is asked for. `notesSegsOf` is reached on every slide change,
 // on every build step, and once per sentence by the lookahead worker — each
@@ -78,8 +79,12 @@ export function slideClickMatch(sec, record) {
  * are canonical after `canonMarks`. The
  * file-reading twin is `readNotes` in tools/deck-html.mjs, and the two must
  * agree or the deck and its recording disagree about where a beat is.
+ *
+ * `voices` leaves the sentinel of a `data-voice` element where it opens (SPEC
+ * DIALOGUE), for the one reader that shows marks, `notesDraft`. Every other
+ * reading is of the words, and a mark is not one.
  */
-export function notesPlain(node, { blocks = false } = {}) {
+export function notesPlain(node, { blocks = false, voices = false } = {}) {
   let out = '';
   const walk = (el) => {
     for (const c of el.childNodes) {
@@ -92,6 +97,7 @@ export function notesPlain(node, { blocks = false } = {}) {
       else if (blocks && tag === 'br') out += '\n';
       const block = blocks && BLOCKS.has(tag);
       if (block) out += '\n\n';
+      if (voices) out += voiceSentinel(c.getAttribute?.('data-voice'));
       walk(c);
       if (block) out += '\n\n';
     }
@@ -126,10 +132,12 @@ export function captionText(segs, step, steps) {
  * apart by a blank line — the author's own layout, which the narration's
  * flattened `notesSegsOf` has no use for but a person editing it does — and a
  * `⟨CLICK⟩` line between beats. Saving writes a paragraph back per blank-line
- * block (`notesTextToAside`), so opening and saving changes nothing.
+ * block (`notesTextToAside`), so opening and saving changes nothing. A
+ * paragraph that names its voice starts `@voice:` (SPEC DIALOGUE), which is
+ * how saving reads it back.
  */
 export function notesDraft(aside) {
-  return notesPlain(aside, { blocks: true }).split(CLICK_MARK)
+  return draftVoices(notesPlain(aside, { blocks: true, voices: true })).split(CLICK_MARK)
     .map((beat) => beat.split(/\n[ \t]*\n/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n\n'))
     .join('\n\n⟨CLICK⟩\n\n').trim();
 }
@@ -144,6 +152,10 @@ export function notesDraft(aside) {
  * emptied of words is no longer a beat to read: both come back as `why`, the
  * reason, and nothing is written.
  */
+// a beat's words as the card shows them to be read: one line, and no @voice: mark, which is not said
+const readWords = (words) => words.split(/\n[ \t]*\n/).map((p) => typedVoice(p.trim()).text)
+  .join(' ').replace(/\s+/g, ' ').trim();
+
 export function notesWithBeat(draft, seg, text) {
   const words = canonMarks(String(text ?? '')).trim();
   if (words.includes(CLICK_MARK)) return { why: 'a [click] moves a build, and the takes cannot follow it: change the split in the notes card (S), then record the slide again.' };
@@ -151,5 +163,5 @@ export function notesWithBeat(draft, seg, text) {
   const segs = String(draft ?? '').split(CLICK_MARK).map((t) => t.trim());
   if (!Number.isInteger(seg) || seg < 0 || seg >= segs.length) return { why: 'the notes changed under the recorder: close it and open it again.' };
   segs[seg] = words;
-  return { text: writtenMarks(segs.join('\n\n⟨CLICK⟩\n\n').trim()), read: words.replace(/\s+/g, ' ').trim() };
+  return { text: writtenMarks(segs.join('\n\n⟨CLICK⟩\n\n').trim()), read: readWords(words) };
 }
