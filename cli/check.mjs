@@ -64,6 +64,7 @@ import { serveForRender } from './serve.mjs';
 import { printUrl, invisibleSaid } from './pdf.mjs';
 import { invisibleMessage } from '../shared/invisible-in-print.mjs';
 import { configBlock, hasDoctype, isDeck } from './runtime-link.mjs';
+import { badVoiceIds, notesVoices } from '../shared/voice-marks.mjs';
 import { attributeFindings, configFindings } from '../shared/vocabulary.mjs';
 import { stepRuns } from '../shared/steps.mjs';
 import { runMain } from './util.mjs';
@@ -390,6 +391,39 @@ const hasProvider = (node) => [...descendants(node)].some((n) => {
 });
 
 /**
+ * What a slide's voice marks get wrong (SPEC DIALOGUE), as `{ rule, text }`.
+ * `voices` is the deck's `narration.voices`, or null when it has none; its
+ * first entry is the default voice, which says what no mark claims.
+ *
+ * A beat is said by one voice: a second voice inside a beat is reported, and
+ * the beat's first voice says all of it. A voice the deck does not list has
+ * nobody to perform it, so the default voice says its beats.
+ */
+export function voiceMarkProblems(notesHtml, voices) {
+  const out = [];
+  if (!notesHtml) return out;
+  const ids = voices ? Object.keys(voices) : [];
+  const fallback = ids[0] ?? null;
+  const name = (v) => v ?? "the deck's default voice";
+  for (const id of new Set(badVoiceIds(notesHtml))) {
+    out.push({ rule: 'unknown-voice', text: `data-voice="${id}" is not a voice id (a lowercase word, such as "batchy"): the mark is ignored` });
+  }
+  const beats = notesVoices(notesHtml, { fallback });
+  const named = new Set(beats.flatMap((b) => b.voices).filter((v) => v != null && !ids.includes(v)));
+  for (const id of named) {
+    const why = voices ? "which the deck's narration.voices does not list" : 'and the deck has no narration.voices, so nobody performs it';
+    out.push({ rule: 'unknown-voice', text: `the notes name the voice "${id}", ${why}: ${name(fallback)} says its beats` });
+  }
+  beats.forEach((b, k) => {
+    const said = [...new Set(b.voices)];
+    if (said.length > 1) {
+      out.push({ rule: 'beat-voices', text: `beat ${k + 1} is said by ${said.length === 2 ? 'two' : said.length} voices (${said.map(name).join(', ')}): put a [click] between them; until then ${name(b.voice)} says all of it` });
+    }
+  });
+  return out;
+}
+
+/**
  * How many ⟨CLICK⟩ segments a slide's notes have, by the RUNTIME's rule.
  *
  * `notesSegsOf` (src/core/narration.js) keeps every part of the split, empties
@@ -625,6 +659,7 @@ export function staticFindings(html, { dir = '.', exists = existsSync, designSys
     out.push(finding('error', 'empty-deck', null, 'head', 'This deck has no slides yet. Add a section to the deck.'));
   }
   const ranges = rangesFromSections(src, slides);
+  const deckVoices = configBlock(src)?.config?.narration?.voices ?? null;
   for (const { start } of parked) {
     const line = src.slice(0, start).split('\n').length;
     out.push(finding('warn', 'parked-slide', null, 'head', 'parked slide: not shown, not numbered (line ' + line + ')'));
@@ -912,6 +947,7 @@ export function staticFindings(html, { dir = '.', exists = existsSync, designSys
       });
       if (m) out.push(finding('warn', 'clicks-vs-builds', slide, head, clickMismatchText(m, { steps: buildSteps(tree) })));
     }
+    for (const problem of voiceMarkProblems(notesHtml, deckVoices)) out.push(finding('warn', problem.rule, slide, head, problem.text));
 
 
     // A diagram that lands all at once (SVG_DIAGRAMS, BUILDS): a HINT per

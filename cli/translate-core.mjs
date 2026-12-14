@@ -22,6 +22,7 @@
 import { createHash } from 'node:crypto';
 import { NOTES_ASIDE, decodeNoteEntities, readNotes, sectionCloseIndex, deckLang, deckSections, splitOpenTag } from '../tools/deck-html.mjs';
 import { CLICK_MARK, hasWords } from '../shared/sentences.mjs';
+import { draftVoices, typedVoice, voiceTags } from '../shared/voice-marks.mjs';
 import { textRuns } from './rewrite.mjs';
 import { deckTitle, setDeckTitle, withConfigKeys } from './runtime-link.mjs';
 
@@ -48,6 +49,48 @@ export function beatText(part) {
     .replace(/<[^>]+>/g, ''))
     .replace(/⟨(\/?)([A-Z][A-Z ]*)⟩/g, (m, close, word) => `[${close}${word.toLowerCase()}]`);
   return s.split(/\n[ \t]*\n/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n\n');
+}
+
+/**
+ * The beats of a slide's notes markup with who speaks kept apart from what is
+ * said (SPEC DIALOGUE): `{ text, voices }` per beat, `text` what `beatText`
+ * gives (the unit a translator is sent, with no mark in it) and `voices` the
+ * voice each of its paragraphs names, null for a paragraph that names none. A
+ * mark with no words of its own is carried to the next paragraph that has some.
+ */
+export function beatsWithVoices(asideInner) {
+  let pending = null;
+  return readNotes(voiceTags(asideInner)).split(CLICK_MARK).map((part) => {
+    const paras = [];
+    const voices = [];
+    for (const p of draftVoices(beatText(part)).split(/\n[ \t]*\n/)) {
+      const { voice, text } = typedVoice(p.trim());
+      if (voice) pending = voice;
+      if (!text.trim()) continue;
+      paras.push(text.trim());
+      voices.push(pending);
+      pending = null;
+    }
+    return { text: paras.join('\n\n'), voices };
+  });
+}
+
+/**
+ * A translated beat with the source's voice marks put back: each marked
+ * paragraph a `<p data-voice>`, the rest as text. The marks follow the
+ * paragraphs when the translation kept as many as the source. When it did not,
+ * the first mark opens the beat and the last one is restated after it, so the
+ * beats that follow are still said by the voice the source leaves in force.
+ */
+function voicedBeat(text, voices, enc) {
+  if (!voices.some(Boolean)) return enc(text);
+  const paras = String(text).split(/\n[ \t]*\n/);
+  const mark = (v, p) => (v ? `<p data-voice="${v}">${enc(p)}</p>` : enc(p));
+  if (paras.length === voices.length) return paras.map((p, i) => mark(voices[i], p)).join('\n\n');
+  const out = paras.map((p, i) => mark(i === 0 ? voices[0] : null, p));
+  const last = voices.filter(Boolean).pop();
+  if (last !== voices[0]) out.push(`<p data-voice="${last}"></p>`);
+  return out.join('\n\n');
 }
 
 /** A chart's strings a reader sees, by path: labels, series names, axis titles, marker, threshold and now labels. */
@@ -111,7 +154,8 @@ export function slideParts(body) {
   if (aside) {
     const aStart = from + aside.index + aside[0].indexOf('>') + 1;
     const aEnd = aStart + aside[1].length;
-    const parts = readNotes(aside[1]).split(CLICK_MARK).map(beatText);
+    const beats = beatsWithVoices(aside[1]);
+    const parts = beats.map((b) => b.text);
     const ids = parts.map((p) => (hasWords(p) ? add('beat', p) : -1));
     edits.push({
       start: aStart, end: aEnd,
@@ -119,7 +163,7 @@ export function slideParts(body) {
       make: (T) => {
         const ind = /(?:^|\n)([ \t]*)[^\n]*$/.exec(src.slice(0, aStart))?.[1] ?? '';
         const at = `\n${ind}  `;
-        const beat = (k) => encText(ids[k] >= 0 ? T[ids[k]] : parts[k]).split('\n').join(at).replace(new RegExp(`${at}(?=${at})`, 'g'), '\n');
+        const beat = (k) => voicedBeat(ids[k] >= 0 ? T[ids[k]] : parts[k], beats[k].voices, encText).split('\n').join(at).replace(new RegExp(`${at}(?=${at})`, 'g'), '\n');
         return `${at}${parts.map((_, k) => beat(k)).join(`${at}[click]${at}`)}\n${ind}`;
       },
     });
