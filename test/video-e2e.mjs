@@ -7,7 +7,9 @@
 // `npm test` (the *.test.mjs glob) or `npm run verify`: it needs ffmpeg, which
 // a contributor's machine may not have, and skipping inside the blessed suites
 // would let "green" mean "not actually run". When ffmpeg (or a Chrome) is
-// missing it says so and exits 0.
+// missing it says so and exits 0 — except when CI is set, where a SKIP exits 1:
+// the `video + cdp end to end` step of `unit tests · Ubuntu · node 24` runs it,
+// and a gating step that skipped would be a green tick for nothing.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -18,26 +20,27 @@ import { unzip } from '../tools/zip.mjs';
 import { ffprobeArgs } from '../tools/video.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const skip = (why) => {
+  console.log(`video-e2e: SKIP — ${why}`);
+  process.exit(process.env.CI ? 1 : 0);
+};
 
 const have = (bin) => {
   try { execFileSync(bin, ['-version'], { stdio: 'ignore' }); return true; }
   catch (e) { return e?.code !== 'ENOENT'; }
 };
 if (!have('ffmpeg') || !have('ffprobe')) {
-  console.log('video-e2e: SKIP — ffmpeg/ffprobe not installed (apt install ffmpeg / brew install ffmpeg)');
-  process.exit(0);
+  skip('ffmpeg/ffprobe not installed (apt install ffmpeg / brew install ffmpeg)');
 }
 // chromeBin() exits the process when no browser exists, so probe it out-of-process
 const { spawnSync } = await import('node:child_process');
 const probe = spawnSync(process.execPath,
   ['-e', `import(${JSON.stringify(pathToFileURL(join(root, 'tools', 'chrome.mjs')).href)}).then(m => m.chromeBin('probe'))`]);
 if (probe.status !== 0) {
-  console.log('video-e2e: SKIP — no Chrome found (install one, or point $CHROME at it)');
-  process.exit(0);
+  skip('no Chrome found (install one, or point $CHROME at it)');
 }
 if (!existsSync(join(root, 'dist', 'decklight.js'))) {
-  console.log('video-e2e: SKIP — dist/ not built (run npm install or npm run build)');
-  process.exit(0);
+  skip('dist/ not built (run npm install or npm run build)');
 }
 
 // A 2-slide fixture: slide 2 opts into a per-slide hold via data-video-hold —
@@ -140,7 +143,10 @@ try {
     const moved = execFileSync(process.execPath,
       [join(root, 'cli', 'decklight.mjs'), 'video', moverDeck, '-o', mover, '--hold', '1', '--fps', '10'],
       { encoding: 'utf8', cwd: root });
-    assert.match(moved, /slide 01: 1\.0s \(silence\) · moving 1\.0s/, moved);
+    // `moving` is printed only when the frames came from a page held open over
+    // CDP (tools/cdp.mjs, Node 22's WebSocket); a slide that fell back to a
+    // still has no `moving` in its line, and fails here.
+    assert.match(moved, /slide 01: 1\.0s \(silence\) · moving 1\.0s/, `the moving slide fell back to a still:\n${moved}`);
     const frameHash = (t) => execFileSync('ffmpeg', ['-v', 'error', '-ss', String(t), '-i', mover, '-frames:v', '1', '-f', 'md5', '-'], { encoding: 'utf8' }).trim();
     assert.notEqual(frameHash(0.1), frameHash(0.6), 'the dot moved between 0.1s and 0.6s');
     const len = Number(execFileSync('ffprobe', ffprobeArgs(mover), { encoding: 'utf8' }).trim());
