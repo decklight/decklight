@@ -7,12 +7,16 @@
 // to honor the same contract: a root <svg> containing a [data-mouth="…"]
 // group per shape it supports (missing shapes simply never show — the rest
 // pose X should always exist). Optional extras the CSS also animates:
-// [data-eyelid] groups blink, [data-idle] gets a subtle sway.
+// [data-eyelid] groups blink, [data-idle] gets a subtle sway, and a
+// [data-mouth="listening"] group is shown in place of the rest pose while
+// another voice of a dialogue speaks (SPEC DIALOGUE); without one, X.
 //
 // Clothing and the backdrop read theme tokens (--accent, --block-bg) so the
 // character restyles with the deck; skin, hair and lips are fixed — they are
 // a person, not a UI element.
 
+/** The pose a character holds while another voice of a dialogue speaks (DIALOGUE). */
+export const LISTENING = 'listening';
 export const VISEMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'X'];
 
 const SKIN = '#edb58e';
@@ -51,6 +55,7 @@ export const DEFAULT_CHARACTER_SVG = `<svg viewBox="0 0 240 240" role="img" aria
       <ellipse cx="96" cy="115" rx="6.5" ry="4" fill="#e59e7d" opacity=".4"/>
       <ellipse cx="144" cy="115" rx="6.5" ry="4" fill="#e59e7d" opacity=".4"/>
       <g data-mouth="X"><path d="M106 130 Q 120 136 134 130" stroke="${LIP}" stroke-width="4" fill="none" stroke-linecap="round"/></g>
+      <g data-mouth="listening"><path d="M103 127 Q 120 140 137 127" stroke="${LIP}" stroke-width="3.5" fill="none" stroke-linecap="round"/></g>
       <g data-mouth="A"><path d="M105 130 Q 120 124 135 130 Q 120 137 105 130 Z" fill="${LIP}"/></g>
       <g data-mouth="B"><path d="M104 129 Q 120 122 136 129 Q 120 141 104 129 Z" fill="${MOUTH}"/><rect x="110" y="126" width="20" height="5" rx="2" fill="${TEETH}"/></g>
       <g data-mouth="C"><ellipse cx="120" cy="131" rx="13" ry="8.5" fill="${MOUTH}"/><rect x="109" y="124.5" width="22" height="4.5" rx="2" fill="${TEETH}"/></g>

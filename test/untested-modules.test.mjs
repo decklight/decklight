@@ -34,7 +34,6 @@ const UNTESTED = {
   'src/core/block-resize.js': EDITOR,
   'src/core/brand-logo.js': PAGE,
   'src/core/build-edit.js': EDITOR,
-  'src/core/character-art.js': PAGE,
   'src/core/choice.js': PAGE,
   'src/core/concept-analysis.js': PAGE,
   'src/core/concept-tools.js': EDITOR,

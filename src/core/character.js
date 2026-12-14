@@ -30,7 +30,7 @@
 // Audio playback NEVER waits on lip-sync.
 
 import { EDIT_RELAY_PATHS } from '../../shared/edit-routes.mjs';
-import { DEFAULT_CHARACTER_SVG, VISEMES } from './character-art.js';
+import { DEFAULT_CHARACTER_SVG, LISTENING, VISEMES } from './character-art.js';
 import { readJson, writeJson } from './prefs.js';
 import { faceLayout, FACE_CORNER } from '../../shared/face-layout.mjs';
 import { deckFetch, sessionUrl } from './session.js';
@@ -347,7 +347,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   function mountArt(overlay, stillCurrent) {
     overlay.replaceChildren();
     if (cfg.sprites) {
-      for (const v of VISEMES) {
+      for (const v of [...VISEMES, LISTENING]) {
         if (!cfg.sprites[v]) continue;
         const img = document.createElement('img');
         img.src = cfg.sprites[v];
@@ -629,9 +629,9 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   function tick() {
     if (!el?.classList.contains('show')) return;
     if (mode === 'video') { syncVideo(); return; }
+    // another voice of a dialogue is speaking (DIALOGUE): this one listens
+    if (listening) { setViseme(listenPose()); return; }
     if (!audioEl || audioEl.paused || audioEl.ended) { setViseme('X'); return; }
-    // another voice of a dialogue is speaking (DIALOGUE): this mouth rests
-    if (listening) { setViseme('X'); return; }
     // A recorded beat's sidecar is measured against the audio once its length
     // is known: one cut from another take (the audio was re-recorded, the
     // sidecar left) would mouth THAT take, so the voice's loudness drives the
@@ -897,6 +897,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // another voice speaks. Whatever a voice's presence changed (the mode, the
   // art, the camera) is put back when narration stops: presence(null).
   const paint = () => { el?.classList.toggle('voice-absent', absent); el?.classList.toggle('voice-loading', loading); };
+  // the art's listening pose, else the rest pose
+  const listenPose = () => (el?.querySelector(`[data-mouth="${LISTENING}"]`) ? LISTENING : 'X');
   let shown = null;           // what the deck showed before a voice's presence changed it
   let presenceRun = 0;
   const artCache = new Map(); // a voice's art by its reference: its markup, fetched once
@@ -1003,7 +1005,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     if (mode !== 'viseme') return false;
     mount();
     el.classList.add('show');
-    setViseme(v);
+    setViseme(v === LISTENING ? listenPose() : v);
     setFace(placement);
     applySolo();
     return true;

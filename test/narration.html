@@ -656,6 +656,9 @@
       } };
       // voices&screen: whoever speaks is on screen — Batchy is a character of
       // its own (art in the page), the presenter is seen by nobody
+      // voices&listen: no voice sets a presence, and the deck has a character,
+      // which mouths the presenter and listens while Batchy speaks
+      if (params.has('listen')) cfg.narration.character = { mode: 'viseme' };
       // its art by URL, as SPEC's example gives it: fetched, so it arrives late
       // (a data: URL, since this page is a file and may not fetch its neighbours)
       if (params.has('screen') || params.has('camera')) {
@@ -2507,8 +2510,25 @@
                 bust: !!el.querySelector('svg[aria-label="Narrator"]'), camera: character.camera });
             }, 10);
           }
+          const poses = new Set();
+          let listenWatch = null;
+          if (params.has('listen')) {
+            listenWatch = setInterval(() => {
+              const el = document.querySelector('.decklight-character');
+              if (!el?.classList.contains('show')) return;
+              const v = el.getAttribute('data-viseme');
+              const art = el.querySelector(`[data-mouth="${v}"]`);
+              if (v && art && getComputedStyle(art).visibility === 'visible') poses.add(v);
+            }, 10);
+          }
           deck.toggleNarration();                                // V
           await until(() => bodies.some((b) => /Batchy/.test(b.text ?? '')), 6000);
+          if (listenWatch) {
+            await new Promise((ok) => setTimeout(ok, 800));
+            clearInterval(listenWatch);
+            r.listenPoses = [...poses];
+            r.listened = poses.has('listening');
+          }
           if (watch) {
             await new Promise((ok) => setTimeout(ok, 800));
             clearInterval(watch);
@@ -2543,7 +2563,8 @@
           r.rowsInOrder = !!panel && [...panel.querySelectorAll('.nw-choice span')].map((x) => x.textContent).join('|') === 'presenter (default)|Batchy';
           r.saysPerformers = /your voice \(voices\/me\)/.test(text) && /Puck · /.test(text);
           r.PASS = r.presenterByPicker && r.batchyByItsVoice && r.markNeverSaid && r.headerSaysTwo && r.rowsInOrder && r.saysPerformers
-            && (!(params.has('screen') || params.has('camera')) || (r.nobodyForPresenter && r.batchyCharacter && r.absentThenShown && r.noFlash && r.handedBack));
+            && (!(params.has('screen') || params.has('camera')) || (r.nobodyForPresenter && r.batchyCharacter && r.absentThenShown && r.noFlash && r.handedBack))
+            && (!params.has('listen') || r.listened);
           if (voicesWrite) {
             // Add a voice…, give it a performer, then back to one voice: what is
             // posted is one voice's entry at a time, and the view follows it

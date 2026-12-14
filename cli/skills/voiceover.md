@@ -338,7 +338,9 @@ copies the voices, but a recorded voice needs recording again in its language.
 Who is seen while a voice speaks is its `onScreen`: `"camera"` for the face
 filmed with its recording (`--face` when you record it), `{ "svg": "batchy.svg" }`
 for a character of its own, absent for nobody. Leave every voice without one
-and the deck's own character stays up, mouthing only the default voice.
+and the deck's own character stays up, mouthing only the default voice and
+listening on the others: custom art can draw that pose as a
+`<g data-mouth="listening">` group beside its mouth shapes.
 
 ## Review: read it as the viewer
 

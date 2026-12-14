@@ -1936,7 +1936,8 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
         .map((d) => ({ audio: d.audio, file: d.visemeFile, duration: durations[d.p.audio] })),
       { dir: narration?.dir, deck, log, skipBad: argv.includes('--no-remake-visemes') });
       const plan = drafts.map(({ p, audio, face, placement, visemeFile, rests, art }) => {
-        const poses = rests ? [{ ...p, placement, character: 'X', audioOffset: 0, force: characterForce }]
+        // the art's listening pose, which the page falls back from to the rest pose
+        const poses = rests ? [{ ...p, placement, character: 'listening', audioOffset: 0, force: characterForce }]
           : visemeFile && timelines.has(visemeFile)
             ? characterFrames({ ...p, placement }, timelines.get(visemeFile)).filter((pose) => pose.character)
               .map((pose) => ({ ...pose, force: art !== undefined || characterForce, ...(art !== undefined ? { art } : {}) }))

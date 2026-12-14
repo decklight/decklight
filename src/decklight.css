@@ -3944,7 +3944,8 @@
 .decklight-character[data-viseme="F"] [data-mouth="F"],
 .decklight-character[data-viseme="G"] [data-mouth="G"],
 .decklight-character[data-viseme="H"] [data-mouth="H"],
-.decklight-character[data-viseme="X"] [data-mouth="X"] { visibility: visible; }
+.decklight-character[data-viseme="X"] [data-mouth="X"],
+.decklight-character[data-viseme="listening"] [data-mouth="listening"] { visibility: visible; }
 .decklight-character [data-eyelid] {
   transform-box: fill-box;
   transform-origin: 50% 10%;

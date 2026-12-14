@@ -355,3 +355,11 @@ test('a joined track\'s slide with no builds is exported beat by beat, with its 
   assert.equal(split.slice(0, 2).reduce((n, p) => n + p.duration, 0), 3.85, 'the slide keeps its length');
   assert.equal(splitDialogueBeats(plan, { ...narration, recorder: 'mic' }, durations), plan, 'any other track: as before');
 });
+
+test('the bundled character listens: a listening pose beside its mouth shapes, shown by the same rule', async () => {
+  const { DEFAULT_CHARACTER_SVG, LISTENING } = await import('../src/core/character-art.js');
+  assert.equal(LISTENING, 'listening');
+  assert.match(DEFAULT_CHARACTER_SVG, /<g data-mouth="listening">/);
+  const css = readFileSync(new URL('../src/decklight.css', import.meta.url), 'utf8');
+  assert.match(css, /\[data-viseme="listening"\] \[data-mouth="listening"\]/);
+});
