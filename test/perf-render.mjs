@@ -39,23 +39,34 @@ const STEPS = 50;
 const OVERVIEW_CYCLES = 5;
 
 /**
- * The budgets, for N = 200: about twice the median a CI runner measured, and
- * at least a round number above it. A measure in milliseconds scales with
- * the deck where it should (the load, the overview), so a run with another N
- * is judged against the budget scaled linearly (`perSlide`); one that should
- * not grow with the deck (a step) is judged as is.
+ * The budgets, for N = 200. CI's Ubuntu and Windows runners measured about
+ * the same, and a 12-thread Windows laptop about twice as slow, so a time is
+ * budgeted at about twice the laptop's median (four times CI's), rounded up:
+ * it runs in every contributor's verify too, and must not fail there at
+ * random. A count is the same on every machine, so it gets twice the count.
+ * Medians at 200 slides, CI Ubuntu / CI Windows / laptop (#1162):
+ *
+ *   readyMs 377 / 297 / 528     overviewOpenMs 75 / 72 / 152
+ *   gotoLastMs 11 / 8 / 25      overviewNodes 3463 everywhere
+ *   nextMedianMs 0.2 everywhere overviewCloseMs 7 / 5 / 13
+ *   nextWorstMs 11 / 6 / 19     syncMs 74 / 54 / 149
+ *   heapLoadMB 3.1, heapRetainedMB 0.3 everywhere
+ *
+ * A measure that grows with the deck (`perSlide`) is judged, for another N,
+ * against its budget scaled linearly; one that should not (a step) as is.
+ * nextMedianMs is 2ms, not 0.4: below that is the timer's own grain.
  */
 const BUDGETS = {
-  readyMs:            { max: 4000, perSlide: true,  what: 'navigation to the ready event' },
-  gotoLastMs:         { max: 300,  perSlide: false, what: 'goto(N) from slide 1' },
-  nextMedianMs:       { max: 50,   perSlide: false, what: `median of ${STEPS} next()` },
-  nextWorstMs:        { max: 300,  perSlide: false, what: `worst of ${STEPS} next()` },
-  overviewOpenMs:     { max: 3000, perSlide: true,  what: 'O until the last cell is laid out' },
-  overviewNodes:      { max: 40000, perSlide: true, what: 'DOM nodes the overview adds' },
-  overviewCloseMs:    { max: 500,  perSlide: true,  what: 'O again until the grid is gone' },
-  syncMs:             { max: 1500, perSlide: true,  what: 'sync() after one slide\'s text changes' },
-  heapLoadMB:         { max: 150,  perSlide: true,  what: 'JS heap after load (after a GC)' },
-  heapRetainedMB:     { max: 20,   perSlide: false, what: `heap kept after ${OVERVIEW_CYCLES} overview open/close (after a GC)` },
+  readyMs:            { max: 1500, perSlide: true,  what: 'navigation to the ready event' },
+  gotoLastMs:         { max: 60,   perSlide: true,  what: 'goto(N) from slide 1' },
+  nextMedianMs:       { max: 2,    perSlide: false, what: `median of ${STEPS} next()` },
+  nextWorstMs:        { max: 50,   perSlide: false, what: `worst of ${STEPS} next()` },
+  overviewOpenMs:     { max: 350,  perSlide: true,  what: 'O until the last cell is laid out' },
+  overviewNodes:      { max: 7000, perSlide: true,  what: 'DOM nodes the overview adds' },
+  overviewCloseMs:    { max: 30,   perSlide: true,  what: 'O again until the grid is gone' },
+  syncMs:             { max: 350,  perSlide: true,  what: 'sync() after one slide\'s text changes' },
+  heapLoadMB:         { max: 8,    perSlide: true,  what: 'JS heap after load (after a GC)' },
+  heapRetainedMB:     { max: 1.5,  perSlide: false, what: `heap kept after ${OVERVIEW_CYCLES} overview open/close (after a GC)` },
 };
 /** Recorded, not judged: the baseline the overview's count is read against. */
 const INFO = { idleNodes: 'DOM nodes of the idle deck', heapAfterOverviewMB: `JS heap after ${OVERVIEW_CYCLES} overview cycles (after a GC)` };
