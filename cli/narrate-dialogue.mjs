@@ -13,14 +13,12 @@
  */
 
 import { readFileSync, existsSync } from 'node:fs';
-import { dirname, resolve, basename } from 'node:path';
+import { dirname, resolve, basename, join } from 'node:path';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { deckConfig } from './runtime-link.mjs';
 import { deckVoices, notesVoices } from '../shared/voice-marks.mjs';
 import { deckLang, sectionBodies } from '../tools/deck-html.mjs';
 import { slideNotes } from '../tools/narration-manifest.mjs';
-import { parseSlideRange } from '../tools/video.mjs';
 import { buildDialogueTrack, dialogueDrift, dialogueDir, readTrackFile, isDialogueTrack } from '../tools/dialogue-track.mjs';
 import { configuredTrackDirs } from './edit.mjs';
 
@@ -137,6 +135,9 @@ export async function narrateDialogue({ deckPath, argv = [], log = console.log, 
   }
   let range = null;
   if (opt(argv, '--slides')) {
+    // read here, not at the top: tools/video.mjs imports this module while its
+    // own top-level await runs, and a static import back would never settle
+    const { parseSlideRange } = await import('../tools/video.mjs');
     try { range = parseSlideRange(opt(argv, '--slides'), sectionBodies(html).length); } catch (e) { error(`decklight narrate: ${e.message}`); return 1; }
   }
   const { voicerFor, close } = await dialogueVoicers({ html, dir, argv, log });

@@ -24,7 +24,7 @@ import { basename, dirname, resolve } from 'node:path';
 import { agentAsk, agentUnavailable, detectAgents } from './agents.mjs';
 import { ask, ENHANCE_TIMEOUT_MS, ENHANCE_CONCURRENCY, parseSlides } from './enhance.mjs';
 import { parseRuns } from './rewrite.mjs';
-import { deckConfig, withConfigKeys } from './runtime-link.mjs';
+import { deckConfig, setDeckConfig, withConfigKeys } from './runtime-link.mjs';
 import { argReader, firstPositional, isMain } from '../tools/args.mjs';
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { sectionBodies } from '../tools/deck-html.mjs';
@@ -284,6 +284,36 @@ async function overflowing(deckPath, { render = null, wait = 8000 } = {}) {
   return once ? [...new Set(once.findings.filter((f) => f.rule === 'overflow' && f.slide).map((f) => f.slide))] : null;
 }
 
+/**
+ * A translation's voices (DIALOGUE, TRANSLATION_VOICE): the source's
+ * `narration.voices` come with its config, and a voice the source performs
+ * with a recording is a recording in the SOURCE's language, so in the
+ * translation it has no performer (its beats are read by the default voice,
+ * and the panel and `narrate --check` say so) until it is recorded or given
+ * one there. A voice the translation already gave a performer of its own
+ * keeps it across every regeneration. `previous` is the translation as it
+ * was, or null. A deck with no voices is returned as it is.
+ */
+export function translationVoices(written, previous) {
+  const src = deckConfig(written)?.narration?.voices;
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return written;
+  const mine = previous ? deckConfig(previous)?.narration?.voices ?? {} : {};
+  const set = {};
+  for (const [id, entry] of Object.entries(src)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const own = mine[id];
+    const performer = (e) => !!(e && (e.dir || e.engine));
+    const same = own && JSON.stringify(own) === JSON.stringify(entry);
+    if (own && performer(own) && !same) { set[`narration.voices.${id}`] = own; continue; }
+    if (entry.dir) {
+      const { dir: _dir, ...rest } = entry;
+      set[`narration.voices.${id}`] = rest;
+    }
+  }
+  if (!Object.keys(set).length) return written;
+  try { return setDeckConfig(written, set) ?? written; } catch { return written; }
+}
+
 export async function translateMain(args = [], {
   out = process.stdout, err = process.stderr, env = process.env, exec = ask, resolveAgent = agentAsk, render = null,
 } = {}) {
@@ -410,6 +440,8 @@ export async function translateMain(args = [], {
       out.write(`translate: --dry-run — ${basename(files.deck)} not written\n`);
     } else {
       const written = renderTranslation(html, matched, { lang, sourceName, alternates });
+      // the voices come with the config; a recorded one is the source's language's (DIALOGUE)
+      written.html = translationVoices(written.html, translation);
       // a slide moved in the source moves this language's takes with it, at
       // the run that moves the slide here (TRANSLATION_VOICE)
       if (translation) out.write(followTakes(files.deck, translation, written.html, label));
