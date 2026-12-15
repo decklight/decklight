@@ -11,7 +11,7 @@
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { CLICK_MARK, spoken, stripAudioTags, voicedPauses } from '../../shared/sentences.mjs';
 import { TONES, cutNote } from '../../shared/tone-cue.mjs';
-import { beatPerformers, beatPresence, deckVoices, performedBy, trackCues, voiceStyle } from '../../shared/voice-marks.mjs';
+import { beatPerformers, beatPresence, deckVoices, performedBy, trackCues, voiceLabel, voiceStyle, wantsLabels } from '../../shared/voice-marks.mjs';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
 import { createCharacter } from './character.js';
 import { TIMER, TOAST } from './durations.js';
@@ -448,6 +448,25 @@ export function createLiveVoice(nx) {
    * deck with no voices.
    */
   const turnsOf = (sl) => notesTurnsOf(instance._sections?.[sl - 1]?.querySelector('aside.notes'), voicesOfDeck());
+  /** Does this deck put each voice's name before its words (`narration.labels`, DIALOGUE)? */
+  const labelsOn = () => wantsLabels(config.narration);
+  /**
+   * A slide's beats as captions and the transcript show them: as written, or
+   * with speaker labels each beat's voice before it, and in a beat in turns
+   * each turn's (`Batchy: …`). `display` keeps the paragraph breaks captions
+   * show; turns are a paragraph each.
+   */
+  function labelledSegs(sl, display = false) {
+    const segs = display ? notesDisplaySegs(sl) : notesSegs(sl);
+    if (!labelsOn() || !performersOf(sl)) return segs;
+    const voices = voicesOfDeck();
+    const turns = turnsOf(sl);
+    return segs.map((seg, k) => {
+      if (!seg) return seg;
+      if (turns?.[k]) return turns[k].map((t) => `${voiceLabel(voices, t.id)}: ${t.text}`).join(display ? '\n\n' : ' ');
+      return `${voiceLabel(voices, beatVoice(sl, k)?.id)}: ${seg}`;
+    });
+  }
   /**
    * …and while a beat of a saved track plays: a joined track's, read off its
    * manifest (who said beat file KK is `voices[KK-1]`), as `decklight video`
@@ -637,8 +656,8 @@ export function createLiveVoice(nx) {
     const parts = [];
     beats.forEach((b, k) => {
       const list = turns?.[step + k];
-      if (list) list.forEach((t, j) => parts.push({ k, text: t.text, ask: voiceRequest(t.entry), said: t.said, turn: j + 1 }));
-      else parts.push({ k, text: b, ask: beatRequest(sl, step + k), said: beatVoice(sl, step + k)?.said ?? null, turn: null });
+      if (list) list.forEach((t, j) => parts.push({ k, text: t.text, ask: voiceRequest(t.entry), said: t.said, turn: j + 1, who: t.id }));
+      else parts.push({ k, text: b, ask: beatRequest(sl, step + k), said: beatVoice(sl, step + k)?.said ?? null, turn: null, who: beatVoice(sl, step + k)?.id ?? null });
     });
     const plan = stepPlan(parts.map((p) => (p.ask.audioTags ? voicedPauses(p.text) : p.text)));
     // …and back to one run per beat, the unit every reader of a plan counts in
@@ -649,6 +668,7 @@ export function createLiveVoice(nx) {
     plan.segOf = [];
     plan.saidOf = [];
     plan.turnOf = [];
+    plan.whoOf = [];
     for (const run of runs) {
       const p = parts[run.seg];
       const last = plan.segRuns[plan.segRuns.length - 1];
@@ -659,6 +679,7 @@ export function createLiveVoice(nx) {
         plan.segOf[run.from + j] = step + p.k;
         plan.saidOf[run.from + j] = p.said;
         plan.turnOf[run.from + j] = p.turn;
+        plan.whoOf[run.from + j] = p.who;
       }
     }
     return plan;
@@ -1026,7 +1047,9 @@ export function createLiveVoice(nx) {
         }
         if (stale() || !clip) { release(); if (stale()) return; continue; }
         const said = stripAudioTags(sentences[i]);
-        nx.setCaption(said); // captions follow the voice, not the notes — and a tag is not a word
+        // captions follow the voice, not the notes — and a tag is not a word;
+        // with speaker labels, the voice's name before its words (DIALOGUE)
+        nx.setCaption(labelsOn() ? `${voiceLabel(voicesOfDeck(), stepAudio(sl, step).whoOf?.[i])}: ${said}` : said);
         let blocked = false;
         if (clip.speech != null) {
           // The browser's own voice: no clip and no element, the sentence goes
@@ -1157,6 +1180,7 @@ export function createLiveVoice(nx) {
     voiceKey,
     warnSegOverflow,
     notesDisplaySegs,
+    labelledSegs,
     narrKey,
     useLiveVoice,
     sayToneCut,

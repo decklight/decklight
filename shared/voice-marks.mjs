@@ -188,6 +188,16 @@ export function beatPerformers(html, voices) {
   return notesVoices(html, { fallback: voices[0].id }).map(({ voice }) => performerOf(voices, voice));
 }
 
+/**
+ * The speaker label of voice `id` (DIALOGUE, `"labels": true`): its name in
+ * the deck's voices, else the id as written. What goes before its words,
+ * `Batchy: …`, in captions, subtitles and the transcript.
+ */
+export const voiceLabel = (voices, id) => (voices?.find((v) => v.id === id)?.name ?? id ?? '');
+
+/** Whether a deck's narration config asks for speaker labels: only `true`, and only with voices. */
+export const wantsLabels = (narration) => narration?.labels === true && !!deckVoices(narration);
+
 /** The voice of the deck that performs voice `id`: `{ id, said, entry }`, as `beatPerformers`. */
 export function performerOf(voices, id) {
   const own = voices.find((v) => v.id === id);

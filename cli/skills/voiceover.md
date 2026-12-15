@@ -310,6 +310,9 @@ captioned or counted as a beat.
 - **Turns.** A mark inside a beat starts a turn: each turn is said by its
   voice, a sentence pause apart, on the same build. Put a `[click]` where
   the slide should move as the speaker changes; otherwise turns are fine.
+- **Speaker labels.** `"labels": true` in `narration` puts each voice's
+  name before its words in captions, subtitles and the transcript
+  (`Batchy: …`). Off by default.
 - **Every voice the notes name is listed.** A voice the deck does not list,
   or that nobody performs, is read by the default voice, and `check` says so
   (`unknown-voice`).

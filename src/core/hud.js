@@ -148,7 +148,7 @@ export function createHud({
     return (instance._sections || []).map((s, i) => ({
       n: i + 1,
       title: s.querySelector('h1, h2, h3')?.textContent.trim() || `Slide ${i + 1}`,
-      segs: narration.notesSegs(i + 1).filter(Boolean),
+      segs: (narration.transcriptSegs ?? narration.notesSegs)(i + 1).filter(Boolean),
     }));
   }
   function transcriptString(md) {

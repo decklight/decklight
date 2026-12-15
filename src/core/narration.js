@@ -496,7 +496,7 @@ export function createNarration({
     fillLiveBuffer, liveCache, liveLeft, liveVoiceRequest, modeNow, narrSets, narrationHolds,
     notesSegs, notesText, onBrowser, playLive, positionKey, probeLive, sentenceKey,
     showRecordedBeat, stepSentences, stopLiveClip, toggleNarrPause, upcomingSentences,
-    warnSegOverflow, notesDisplaySegs, narrKey, useLiveVoice, sayToneCut, film, LIVE_URL, TTS,
+    warnSegOverflow, notesDisplaySegs, labelledSegs, narrKey, useLiveVoice, sayToneCut, film, LIVE_URL, TTS,
     bridgeVoice, placement, toneStyle, notesDraftOf, showFaceKey, ENGINES_URL, PING_URL,
     VOICES_INSTALL_URL, adoptBridge, changeNarrRate, forEngine, narrExpanded, toneCut,
     fetchLiveSentence, markerPause, sentencePause, stepAudio, liveStyle,
@@ -542,7 +542,8 @@ export function createNarration({
   const captions = createCaptions({
     root, instance, params, printMode, toast, debugLog,
     speaking: () => live.narrating && !!live.narrSet?.live,
-    notesDisplaySegs, buildSteps, dismissHint: () => dismissHint(),
+    // with speaker labels (DIALOGUE), a recorded beat's caption names its voices
+    notesDisplaySegs: (sl) => labelledSegs(sl, true), buildSteps, dismissHint: () => dismissHint(),
   });
   const { setCaption, updateCaption, toggleCaptions, changeCaptionSize, CAPTION_SIZES } = captions;
 
@@ -1131,6 +1132,8 @@ export function createNarration({
       try { previewClip({ voice: live.liveCfg.voice, style: liveStyle() }, btn); } finally { onScreenPart.previewText = was; }
     },
     notesSegs, notesDraftOf,
+    /** A slide's beats for the transcript: `notesSegs`, with speaker labels when the deck asks (DIALOGUE). */
+    transcriptSegs: (sl) => labelledSegs(sl),
     /** Everything the engine's chrome, palette and debug panel read back. */
     status: () => ({
       narrating: live.narrating,

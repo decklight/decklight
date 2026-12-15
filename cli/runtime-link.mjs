@@ -398,6 +398,8 @@ export const DECK_SETTINGS = {
   'narration.slidePause': { ok: pause, dflt: 1 },
   'narration.beatPause': { ok: pause, dflt: 0.5 },
   'narration.sentencePause': { ok: pause, dflt: 0.25 },
+  // speaker labels in captions, subtitles and the transcript (DIALOGUE)
+  'narration.labels': { ok: (v) => typeof v === 'boolean', dflt: false },
 };
 
 /**

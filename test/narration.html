@@ -668,6 +668,8 @@
       }
       // voices&camera: the presenter is seen by the camera
       if (params.has('camera')) cfg.narration.voices.presenter.onScreen = 'camera';
+      // voices&turns&labels: each voice's name before its words
+      if (params.has('labels')) cfg.narration.labels = true;
       const first = document.querySelector('.decklight > section');
       // voices&turns: beat two is three turns, the presenter, Batchy, the presenter
       first.querySelector('aside.notes').innerHTML = params.has('turns')
@@ -2524,6 +2526,15 @@
               if (v && art && getComputedStyle(art).visibility === 'visible') poses.add(v);
             }, 10);
           }
+          const captionsSeen = new Set();
+          let captionWatch = null;
+          if (params.has('turns')) {
+            press('c', document.body);                          // C
+            captionWatch = setInterval(() => {
+              const t = document.querySelector('.decklight-captions')?.textContent;
+              if (t) captionsSeen.add(t);
+            }, 10);
+          }
           deck.toggleNarration();                                // V
           await until(() => bodies.some((b) => /Batchy/.test(b.text ?? '')), 6000);
           if (params.has('turns')) {
@@ -2535,6 +2546,19 @@
             r.turnBodies = bodies.filter((b) => /Ask|Batchy|Back/.test(b.text ?? '')).map((b) => [b.text, b.engine, b.voice]);
             r.turnsSplit = !!ask && !!back && !/Batchy/.test(ask.text) && ask.voice === 'Alnilam' && back.voice === 'Alnilam'
               && bodies.filter((b) => /Batchy/.test(b.text ?? '')).every((b) => !/Ask|Back/.test(b.text) && b.voice === 'Puck');
+            // the captions: with labels, each sentence names its voice; without, never
+            await until(() => [...captionsSeen].some((c) => /Back to me/.test(c)), 8000);
+            clearInterval(captionWatch);
+            r.captionsSeen = [...captionsSeen];
+            const labelled = ['presenter: Hello from me.', 'presenter: Ask a thing', 'Batchy: Hi, I am Batchy.', 'presenter: Back to me.'];
+            r.captionsLabelled = params.has('labels')
+              ? labelled.every((c) => captionsSeen.has(c))
+              : [...captionsSeen].every((c) => !/^(presenter|Batchy): /.test(c)) && captionsSeen.has('Hi, I am Batchy.');
+            const transcript = deck.transcript.text();
+            r.transcriptLabelled = params.has('labels')
+              ? /presenter: Ask a thing Batchy: Hi, I am Batchy\. presenter: Back to me\./.test(transcript)
+              : !/Batchy: /.test(transcript) && /Ask a thing\s*Hi, I am Batchy\.\s*Back to me\./.test(transcript);
+            r.transcript = transcript.slice(0, 300);
             if (params.has('screen')) {
               // nobody for the presenter, Batchy's art, nobody again, in the order the turns are said
               const order = () => presences.map((p) => p?.kind).filter((k, i, a) => k !== a[i - 1]);
@@ -2584,7 +2608,7 @@
           r.rowsInOrder = !!panel && [...panel.querySelectorAll('.nw-choice span')].map((x) => x.textContent).join('|') === 'presenter (default)|Batchy';
           r.saysPerformers = /your voice \(voices\/me\)/.test(text) && /Puck · /.test(text);
           r.PASS = r.presenterByPicker && r.batchyByItsVoice && r.markNeverSaid && r.headerSaysTwo && r.rowsInOrder && r.saysPerformers
-            && (!params.has('turns') || (r.turnsSplit && (!params.has('screen') || r.presenceFollowsTurns)))
+            && (!params.has('turns') || (r.turnsSplit && r.captionsLabelled && r.transcriptLabelled && (!params.has('screen') || r.presenceFollowsTurns)))
             && (!(params.has('screen') || params.has('camera')) || (r.nobodyForPresenter && r.batchyCharacter && r.absentThenShown && r.noFlash && r.handedBack))
             && (!params.has('listen') || r.listened);
           if (voicesWrite) {
@@ -2616,15 +2640,21 @@
             r.gavePerformer = JSON.stringify(configWrites[1]) === JSON.stringify({ 'narration.voices.hugo': { engine: 'mock', voice: 'Alnilam', style: 'warm' } });
             const rows = [...document.querySelectorAll(W + ' .nw-voices .nw-choice')].map((c) => c.textContent);
             r.rowsFollow = rows.length === 3 && /^hugoAlnilam · /.test(rows[2]);
+            // Name the speaker in captions: On writes narration.labels, and the deck reads it at once
+            const labelsOn = document.querySelector(W + ' .nw-labels button[aria-pressed="false"]:last-child');
+            labelsOn?.click();
+            await until(() => configWrites.length === 3 && document.querySelector(W + ' .nw-labels button[aria-pressed="true"]:last-child'));
+            r.labelsSwitch = JSON.stringify(configWrites[2]) === JSON.stringify({ 'narration.labels': true })
+              && deck.transcript.text().includes('presenter: Hello from me.');
             button(/^One voice for the whole deck…$/).click();
             await until(() => button(/^Take off the 3 voices\?/));
             button(/^Take off the 3 voices\?/).click();
-            await until(() => configWrites.length === 3);
-            r.tookAllOff = JSON.stringify(configWrites[2]) === JSON.stringify({ 'narration.voices': null });
+            await until(() => configWrites.length === 4);
+            r.tookAllOff = JSON.stringify(configWrites[3]) === JSON.stringify({ 'narration.voices': null });
             await until(() => !document.querySelector(W + ' .nw-voices'));
             r.oneVoiceAgain = !document.querySelector(W + ' .nw-voices') && !/2 voices|3 voices/.test(document.querySelector(W + ' nav')?.textContent ?? '');
             r.writes = configWrites;
-            r.PASS = r.PASS && r.joinedSaysWhy && r.rebuilt && r.refusesABadId && r.addedOne && r.gavePerformer && r.rowsFollow && r.tookAllOff && r.oneVoiceAgain;
+            r.PASS = r.PASS && r.joinedSaysWhy && r.rebuilt && r.refusesABadId && r.addedOne && r.gavePerformer && r.rowsFollow && r.labelsSwitch && r.tookAllOff && r.oneVoiceAgain;
           }
           sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
           return;
