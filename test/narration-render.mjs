@@ -182,7 +182,7 @@ let slowest = 0;
 // assertion used to cost the whole suite — which is how a mode gets added
 // without ever being watched fail.
 const only = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const MODES = ['healthy', 'livecache', 'livetimeout', 'livetimeout&stop', 'pause', 'sentpause', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'voices', 'voices&write', 'voices&screen', 'voices&camera', 'reccount', 'pausedefaults', 'pausenav', 'flaky', 'dead', 'keys', 'modules', 'recorded', 'roster', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'voicelangs', 'endoftalk', 'filmrow',
+const MODES = ['healthy', 'livecache', 'livetimeout', 'livetimeout&stop', 'pause', 'sentpause', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'voices', 'voices&write', 'voices&screen', 'voices&camera', 'voices&listen', 'reccount', 'pausedefaults', 'pausenav', 'flaky', 'dead', 'keys', 'modules', 'recorded', 'roster', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'voicelangs', 'endoftalk', 'filmrow',
   'writeface', 'writeface&filmed', 'writeface&filmed&workspace', 'writeface&off', 'writeface&nosrv', 'writeface&empty', 'writeface&print', 'writeface&capture',
   'elevenlabsv3', 'engineback', 'enginegone', 'scroll', 'sayshelves', 'filter', 'segoverflow', 'switch', 'hint', 'hint&print', 'hint&capture', 'hint&midtalk', 'captions', 'captions&embedded', 'captions&dead', 'edited', 'manifest', 'expired',
   'segments', 'segfold', 'segmiss', 'segnav', 'beatpause', 'plainrec', 'plainpause', 'segpause', 'segpause&live', 'segmanifest', 'segsigned', 'bundledaudio', 'off',
@@ -337,6 +337,7 @@ for (const mode of (only.length ? MODES.filter((m) => only.includes(m) || only.i
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${mode.padEnd(8)} the presenter's beat by the picker's voice=${r.presenterByPicker}`
       + ` · batchy's by its own engine, voice and style=${r.batchyByItsVoice} · the mark never said=${r.markNeverSaid}`
       + ` · Who speaks says 2 voices=${r.headerSaysTwo} · rows in config order=${r.rowsInOrder} · performers named=${r.saysPerformers}`
+      + (r.listenPoses !== undefined ? ` · the deck's character listens while Batchy speaks=${r.listened} (${r.listenPoses.join(',')})` : '')
       + (r.presences !== undefined ? ` · the presenter's presence=${r.nobodyForPresenter} · Batchy's own character=${r.batchyCharacter} · switched=${r.absentThenShown} · no flash=${r.noFlash} · handed back=${r.handedBack}` : '')
       + (r.rebuilt !== undefined ? ` · the joined track says why=${r.joinedSaysWhy} · rebuilt=${r.rebuilt}` : '')
       + (r.addedOne !== undefined ? ` · a bad id refused=${r.refusesABadId} · added=${r.addedOne} · given a performer=${r.gavePerformer} · rows follow=${r.rowsFollow} · all taken off=${r.tookAllOff} · one voice again=${r.oneVoiceAgain}` : '')
