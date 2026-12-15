@@ -149,8 +149,10 @@ const DECK = `<!doctype html>
   // ?dialogue: a deck in two voices (SPEC DIALOGUE), where slide 1's second
   // beat is Batchy's, an AI voice: recording records the presenter's part
   if (params.has('dialogue')) {
-    document.querySelector('.decklight > section aside.notes').innerHTML
-      = '<p>Beat one. [click]</p><p data-voice="batchy">Beat two. [click]</p><p data-voice="presenter">Beat three.</p>';
+    document.querySelector('.decklight > section aside.notes').innerHTML = params.has('turns')
+      // &turns: beat two is a turn each, the presenter's, Batchy's, the presenter's
+      ? '<p>Beat one. [click]</p><p>Ask this.</p><p data-voice="batchy">The answer.</p><p data-voice="presenter">Close it. [click]</p><p>Beat three.</p>'
+      : '<p>Beat one. [click]</p><p data-voice="batchy">Beat two. [click]</p><p data-voice="presenter">Beat three.</p>';
   }
   const deck = Decklight.init(params.has('dialogue')
     ? { narration: { voices: { presenter: { dir: 'voices/presenter' }, batchy: { name: 'Batchy', engine: 'say', voice: 'Samantha' } } } }
@@ -1001,6 +1003,23 @@ if (!FFMPEG || !FFPROBE) {
   check('part ends on theirs', ending.finished === true && statSync(one).mtimeMs > before
     && JSON.stringify(ending.beats) === JSON.stringify(['Beat one.']) && ending.partners?.length === 1,
   `read ${JSON.stringify(ending.beats)} · heard ${ending.partners?.length ?? 0} · beat 1 rewritten=${statSync(one).mtimeMs > before} · "${ending.fromLine}"`);
+
+  // a beat in turns: your turns are each a take of their own, Batchy's plays
+  // between them, and the manifest keeps each turn's words
+  rmSync(pDir, { recursive: true, force: true });
+  const turns = await run('tone', '', 'keys', '&dialogue&turns&countdown=0');
+  const tFiles = wavs(pDir);
+  const tManifest = existsSync(path.join(pDir, 'manifest.json')) ? JSON.parse(readFileSync(path.join(pDir, 'manifest.json'), 'utf8')) : {};
+  const tTurns = JSON.stringify(tManifest.slides?.[0]?.turns ?? null);
+  check('your turns', turns.finished === true
+    && JSON.stringify(turns.beats) === JSON.stringify(['Beat one.', 'Ask this.', 'Close it.', 'Beat three.', 'Slide two, all in one breath.'])
+    && turns.partners?.length === 1 && /The answer\./.test(turns.partners[0].text) && turns.partners[0].at === '1.1'
+    && tFiles.includes('slide-01-02-t1.wav') && tFiles.includes('slide-01-02-t3.wav') && !tFiles.includes('slide-01-02.wav')
+    && !tFiles.includes('slide-01-02-t2.wav') && tFiles.includes('slide-01-03.wav')
+    && JSON.stringify(tManifest.slides?.[0]?.segments?.map((x) => x.file)) === JSON.stringify(['slide-01-01.wav', 'slide-01-03.wav'])
+    // the words come from the deck's file, which this page's injected notes are not in (edit.test covers them)
+    && JSON.stringify(tManifest.slides?.[0]?.turns?.map((x) => x.file)) === JSON.stringify(['slide-01-02-t1.wav', 'slide-01-02-t3.wav']),
+  `read ${JSON.stringify(turns.beats)} · heard ${JSON.stringify(turns.partners)} · wrote ${tFiles.join(' ')} · turns ${tTurns}`);
 }
 
 if (bad) fail(`${bad} check${bad === 1 ? '' : 's'} failed`);

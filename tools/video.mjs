@@ -585,7 +585,7 @@ export function planTimeline(manifest, durations, holds, range = null, { steps =
  */
 export function splitDialogueBeats(plan, narration, durations, gap = 0.35) {
   if (narration?.recorder !== 'dialogue') return plan;
-  return plan.flatMap((p) => {
+  const beats = plan.flatMap((p) => {
     const entry = narration.slides?.[p.slide - 1];
     const segs = entry?.segments ?? [];
     if (!p.audio || p.audio !== entry?.file || segs.length < 2) return [p];
@@ -596,6 +596,25 @@ export function splitDialogueBeats(plan, narration, durations, gap = 0.35) {
       return { ...p, audio: sg.file, duration: round(times[k] + pad), pad };
     });
   });
+  // …and a beat in turns into its turns, so each turn shows its own speaker:
+  // the pause between two turns is the one the beat's file was joined with
+  return beats.flatMap((p) => {
+    const turns = beatRecord(narration, p)?.turns ?? [];
+    if (turns.length < 2 || !turns.every((t) => t.file && Number.isFinite(durations?.[t.file]))) return [p];
+    return turns.map((t, j) => {
+      const pad = j === turns.length - 1 ? p.pad ?? 0 : Math.max(0, round(turns[j + 1].at - t.at - t.dur));
+      return { ...p, audio: t.file, duration: round(durations[t.file] + pad), pad };
+    });
+  });
+}
+
+/** The joined track's record of the beat a plan entry plays, by its file: `voices[k]` of its slide, or null. */
+function beatRecord(narration, p) {
+  const entry = narration?.slides?.[p.slide - 1];
+  if (!entry || !p.audio) return null;
+  const segs = entry.segments ?? [];
+  const k = segs.length ? segs.findIndex((sg) => sg.file === p.audio) : p.audio === entry.file ? 0 : -1;
+  return k >= 0 ? entry.voices?.[k] ?? null : null;
 }
 
 /**
@@ -1100,7 +1119,9 @@ export function trackEngines(narration, range = null) {
   const out = new Set();
   (narration.slides ?? []).forEach((entry, i) => {
     if (range && (i + 1 < range.from || i + 1 > range.to)) return;
-    for (const v of entry?.voices ?? []) if (v?.source?.engine) out.add(v.source.engine);
+    for (const v of entry?.voices ?? []) {
+      for (const s of v?.source?.turns ?? [v?.source]) if (s?.engine) out.add(s.engine);
+    }
   });
   return [...out];
 }
@@ -1533,8 +1554,12 @@ export async function dialoguePresence(html, narration) {
   if (!voices) return () => null;
   return (p) => {
     if (!p.audio) return null;
+    const entry = narration.slides?.[p.slide - 1];
+    // a turn's own file: the voice that says that turn
+    const turn = (entry?.voices ?? []).flatMap((v) => v?.turns ?? []).find((t) => t.file === basename(p.audio));
+    if (turn) return beatPresence(voices, turn.said ?? null);
     const m = /^slide-\d+-(\d+)\./.exec(basename(p.audio));
-    const said = narration.slides?.[p.slide - 1]?.voices?.[m ? Number(m[1]) - 1 : 0]?.said ?? null;
+    const said = entry?.voices?.[m ? Number(m[1]) - 1 : 0]?.said ?? null;
     return beatPresence(voices, said);
   };
 }
@@ -1831,7 +1856,9 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
       // The slide's own audio AND its ⟨CLICK⟩ segments. Measured here rather
       // than trusted from the manifest, for the reason the per-slide durations
       // already are: what a file says it is worth is not what ffprobe says.
-      const files = [entry?.file, ...(entry?.segments ?? []).map((sg) => sg.file)].filter(Boolean);
+      // …and a dialogue's turns, each a file beside its beat (DIALOGUE)
+      const turnFiles = (entry?.voices ?? []).flatMap((v) => (v?.turns ?? []).map((t) => t.file));
+      const files = [entry?.file, ...(entry?.segments ?? []).map((sg) => sg.file), ...turnFiles].filter(Boolean);
       for (const file of files) {
         if (durations[file] != null) continue;
         const path = join(narration.dir, file);

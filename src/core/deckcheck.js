@@ -32,7 +32,6 @@
  *   config-json       the configuration block is not JSON (an error: the deck booted on defaults)
  *   config-key        a configuration key Decklight does not read; config-value, a value it does not take
  *                     (narration.voices included: a voice nobody performs, a voice id that is not one)
- *   beat-voices       a beat said by two voices: put a [click] between them (SPEC DIALOGUE)
  *   unknown-voice     a voice the notes name that narration.voices does not list, or a data-voice that is not an id
  *
  * INVISIBLE IN PRINT is the one the live page cannot measure on itself: an

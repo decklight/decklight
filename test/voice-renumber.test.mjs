@@ -394,3 +394,17 @@ test('POST /deck/edit/slide refuses, and changes nothing, when a recording canno
   assert.equal(readDeck(), html);
   assert.equal(take(me, 3), 'take 3');
 });
+
+test('a turn of a dialogue (slide-NN-KK-tT) moves with its slide, file and manifest entry (DIALOGUE)', (t) => {
+  const dir = tmp('voice-renumber', t);
+  const html = deckOf(WORDS);
+  const me = recordAll(dir, html);
+  writeFileSync(path.join(me, 'slide-04-01-t2.wav'), 'turn 2 of slide 4');
+  const m0 = manifestOf(me);
+  m0.slides[3].turns = [{ file: 'slide-04-01-t2.wav', words: 'Slide 4 says this.' }];
+  writeFileSync(path.join(me, 'manifest.json'), JSON.stringify(m0, null, 2) + '\n');
+  run(dir, { op: 'new', slide: 3 });
+  assert.equal(readFileSync(path.join(me, 'slide-05-01-t2.wav'), 'utf8'), 'turn 2 of slide 4');
+  assert.equal(existsSync(path.join(me, 'slide-04-01-t2.wav')), false);
+  assert.deepEqual(manifestOf(me).slides[4].turns, [{ file: 'slide-05-01-t2.wav', words: 'Slide 4 says this.' }]);
+});

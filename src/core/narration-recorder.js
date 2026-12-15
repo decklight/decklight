@@ -11,6 +11,7 @@ import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { escapeHtml } from '../../shared/escape.mjs';
 import { CLICK_MARK, writtenMarks } from '../../shared/sentences.mjs';
 import { beatPerformers, deckVoices } from '../../shared/voice-marks.mjs';
+import { notesTurnsOf } from './narration-notes.js';
 import { TOAST } from './durations.js';
 import { slideBody, slideTitle } from './finder.js';
 import { createCamera } from './narration-camera.js';
@@ -118,12 +119,19 @@ export function createRecorder(nx) {
     const part = partOf(dir);
     if (!part) return plan;
     const who = performersOfSlide(sl, part.voices);
-    const marked = plan.map((b) => {
-      const p = who[b.seg];
-      return p && p.said !== part.id ? { ...b, partner: p.entry.name ?? p.said, partnerEntry: p.entry } : b;
-    });
+    const turns = notesTurnsOf(instance._sections?.[sl - 1]?.querySelector('aside.notes'), part.voices);
+    const partner = (b, p) => (p && p.said !== part.id ? { ...b, partner: p.entry.name ?? p.said, partnerEntry: p.entry } : b);
+    // a beat in turns is read turn by turn (DIALOGUE): yours are each a take
+    // of their own (`turn`), the others' play between them
+    const marked = plan.flatMap((b) => (turns[b.seg]
+      ? turns[b.seg].map((t, j) => partner({ ...b, turn: j + 1, text: t.text }, t))
+      : [partner(b, who[b.seg])]));
     return marked.some((b) => !b.partner) ? marked : [];
   }
+  /** The file a turn of slide `sl` is saved as: `slide-NN-KK-tT.wav` (DIALOGUE). */
+  const turnName = (sl, b) => `slide-${String(sl).padStart(2, '0')}-${String(b.file ?? 1).padStart(2, '0')}-t${b.turn}.wav`;
+  /** A line of a plan that is a whole beat of yours: what a slide's beat files and face are made of. */
+  const ownBeat = (b) => !b.partner && !b.turn;
   /** The plan card's word on it: whose part this take records. */
   function partLine(target) {
     const part = partOf(target?.dir);
@@ -162,7 +170,8 @@ export function createRecorder(nx) {
         const nn = String(sl).padStart(2, '0');
         let played = false;
         if (entry?.dir) {
-          const file = beat.file == null ? `slide-${nn}.wav` : `slide-${nn}-${String(beat.file).padStart(2, '0')}.wav`;
+          const file = beat.turn ? `slide-${nn}-${String(beat.file ?? 1).padStart(2, '0')}-t${beat.turn}.wav`
+            : beat.file == null ? `slide-${nn}.wav` : `slide-${nn}-${String(beat.file).padStart(2, '0')}.wav`;
           played = await playClip(new URL(`${entry.dir}/${file}`, location.href).href, run);
         }
         if (!played && run === micRun && micEnd === done) {
@@ -170,6 +179,7 @@ export function createRecorder(nx) {
             const plan = stepAudio(sl, beat.step);
             for (let i = 0; i < plan.sentences.length; i++) {
               if ((plan.segOf?.[i] ?? beat.seg) !== beat.seg) continue;
+              if (beat.turn && plan.turnOf?.[i] !== beat.turn) continue;
               const clip = await fetchLiveSentence(sl, beat.step, i, plan.sentences[i]);
               if (run !== micRun || micEnd !== done) return;
               if (!clip?.blob) continue;
@@ -1015,7 +1025,7 @@ export function createRecorder(nx) {
     // your part of a dialogue: each beat another voice says carries its name,
     // and a slide with none of yours is not walked
     const plans = list.map((sl) => partPlan(sl, target.dir));
-    const mineIn = (plan) => plan.filter((b) => !b.partner);
+    const mineIn = (plan) => plan.filter(ownBeat);
     // where the take starts, and (the row's end, or --beats) stops; a slide
     // entered past its first beat, or ended before its last, is recorded in
     // part around what is kept
@@ -1027,7 +1037,7 @@ export function createRecorder(nx) {
     let keep = null;
     if (partialAt >= 0) {
       if (!dir) { micRefuse(`recording part of a slide reads its other beats back from the folder, which needs the server: ${noServerReason()}`); return; }
-      keep = await loadBeats(list[partialAt], plans[partialAt], dir.name, (b) => !b.partner);
+      keep = await loadBeats(list[partialAt], plans[partialAt], dir.name, ownBeat);
       if (run !== micRun) return;
       if (typeof keep === 'string') { micRefuse(keep); return; }
     }
@@ -1076,14 +1086,14 @@ export function createRecorder(nx) {
     // the server records the beats as they read now, which is what tells a
     // moved ⟨CLICK⟩ from changed words later, and hashes the notes the way
     // `decklight video` checks them. Best-effort: the audio is what matters.
-    const saveMicManifest = async (sl, segments, face = false) => {
+    const saveMicManifest = async (sl, segments, face = false, turns = []) => {
       if (!dir) return;
       try {
         const response = await deckFetch(`${dir.base}${EDIT_ROUTES.postNarrationRecord.path}?slide=${sl}&kind=manifest&dir=${encodeURIComponent(dir.name)}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ mine: true, range: [sl, sl],
-            slides: { [sl]: { segments, ...(face ? { face: true } : {}) } } }),
+            slides: { [sl]: { segments, ...(face ? { face: true } : {}), ...(turns.length ? { turns } : {}) } } }),
         });
         if (response.ok) {
           manifests.delete(dir.name + '/manifest.json');
@@ -1099,7 +1109,7 @@ export function createRecorder(nx) {
     // long as the WAV), then the slide's own joined from every beat's. True
     // when the slide has a face from its first word to its last.
     const saveFace = async (sl, plan, clips) => {
-      if (!filming) return false;
+      if (!filming || !mineIn(plan).length) return false;
       const post = async (q, body) => {
         try {
           const r = await deckFetch(`${dir.base}${EDIT_ROUTES.postNarrationRecord.path}?slide=${sl}&${q}&dir=${encodeURIComponent(dir.name)}`, { method: 'POST', ...(body ? { body } : {}) });
@@ -1113,6 +1123,7 @@ export function createRecorder(nx) {
         return !!blob && !!(await post('kind=face', blob)).ok;
       }
       for (const [k, clip] of clips) {
+        if (!ownBeat(plan[k])) continue;   // a turn's film is no beat's face
         const blob = await clip;
         if (blob) await post(`kind=face&seg=${plan[k].file}`, blob);
       }
@@ -1123,7 +1134,7 @@ export function createRecorder(nx) {
     // a slide's beats for the done card, each with its file and its length,
     // so one can be heard and redone alone; none for a slide of one beat
     const beatsOf = (plan, pcm, rate) => (plan.length > 1
-      ? plan.map((b, k) => (b.partner ? null : { file: b.file, text: b.text, secs: pcm.get(k) ? secsOf(pcm.get(k), rate) : 0 })).filter(Boolean)
+      ? plan.map((b, k) => (ownBeat(b) ? { file: b.file, text: b.text, secs: pcm.get(k) ? secsOf(pcm.get(k), rate) : 0 } : null)).filter(Boolean)
       : []);
     let s = from.s;
     slides: while (s < list.length) {
@@ -1151,6 +1162,7 @@ export function createRecorder(nx) {
       const first = partial ? from.i : 0;
       const last = s === from.s && lastI != null ? Math.min(lastI, plan.length - 1) : plan.length - 1;
       const redone = new Set();   // the partial slide's beats written this run
+      const turnsSaved = new Set();   // …and its turns (DIALOGUE), by file name
       const pending = new Map();  // …and those taken but not yet written: a take runs on
       const pendingFace = new Map();   // …and their film
       let countAgain = false;     // per slide, a take resumed after an edit is counted in
@@ -1225,7 +1237,7 @@ export function createRecorder(nx) {
           // there is no beat before in this take: that is ←, the slide before.
           if (i > first) {
             for (const k of [i - 1, i]) { delete cuts[k]; pending.delete(k); pendingFace.delete(k); }
-            if (takes.at(-1)?.file === plan[i - 1].file) takes.pop();
+            if (takes.at(-1)?.k === i - 1) takes.pop();
             countAgain = true;
             i -= 2;
             continue;
@@ -1263,6 +1275,13 @@ export function createRecorder(nx) {
           }
           if (run !== micRun) return;
           for (const [k, pcm] of pending) {
+            if (plan[k].turn) {
+              // a turn is a file of its own, never part of the slide's
+              await saveRecording(sl, 'wav', stitchWav(pcm, rate), dir, plan[k].file ?? 1, plan[k].turn);
+              if (run !== micRun) return;
+              turnsSaved.add(turnName(sl, plan[k]));
+              continue;
+            }
             keep.pcm.set(k, pcm);
             await saveRecording(sl, 'wav', stitchWav(pcm, rate), dir, plan[k].file);
             if (run !== micRun) return;
@@ -1276,11 +1295,11 @@ export function createRecorder(nx) {
           pendingFace.clear();
           if (run !== micRun) return;
           saved.set(sl, { files: redone.size + 1, segmented: true, toDisk: whole, secs: secsOf(wholePcm, rate), note: noteShort, again: saved.has(sl), beats: beatsOf(plan, keep.pcm, rate), face });
-          await saveMicManifest(sl, mineIn(plan).map((b) => b.file), face);
+          await saveMicManifest(sl, mineIn(plan).map((b) => b.file), face, [...turnsSaved]);
           if (run !== micRun) return;
           continue;
         }
-        takes.push({ k: i, file: beat.file, pcm: micTake, face: micTakeFace });
+        takes.push({ k: i, file: beat.file, turn: beat.turn ?? null, pcm: micTake, face: micTakeFace });
       }
       if (back) {
         let p = s - 1;
@@ -1303,15 +1322,18 @@ export function createRecorder(nx) {
       // whole-slide file drag exactly where the segmented one does not.
       // …and no trailing slide pause either: advanceFrom holds it at play
       // time, and a take that carried it as well held every slide twice.
-      const chunks = takes.flatMap((t) => t.pcm);
+      // a turn of a dialogue is a file of its own (DIALOGUE), never part of
+      // the slide's: the joined track puts the voices' turns together
+      const beatTakes = takes.filter((t) => !t.turn);
+      const chunks = beatTakes.flatMap((t) => t.pcm);
       if (!await reviewWorkspaceTake(sl, chunks, rate, takes.map((t) => ({ text: plan[t.k]?.text ?? '', pcm: t.pcm })))) {
         if (run !== micRun) return;
         continue;
       }
       if (run !== micRun) return;
       renderMicCard('saving', { sl, files: takes.length + 1 });
-      if (await saveRecording(sl, 'wav', stitchWav(chunks, rate), dir)) done.toDisk = true;
-      done.files++;
+      if (chunks.length && await saveRecording(sl, 'wav', stitchWav(chunks, rate), dir)) done.toDisk = true;
+      if (chunks.length) done.files++;
       done.secs = secsOf(chunks, rate);
       done.note = noteShort;
       done.again = saved.has(sl);
@@ -1321,7 +1343,15 @@ export function createRecorder(nx) {
       // builds. Never carrying the slide's trailing pause: `advanceFrom`
       // honours `data-narration-pause` itself, and a beat baked into the audio
       // as well would be held twice.
+      const turnFiles = [];
       for (const t of takes) {
+        if (t.turn) {
+          if (await saveRecording(sl, 'wav', stitchWav(t.pcm, rate), dir, t.file ?? 1, t.turn)) done.toDisk = true;
+          if (run !== micRun) return;
+          turnFiles.push(turnName(sl, t));
+          done.files++;
+          continue;
+        }
         if (t.file == null) continue;
         await saveRecording(sl, 'wav', stitchWav(t.pcm, rate), dir, t.file);
         if (run !== micRun) return;
@@ -1331,7 +1361,7 @@ export function createRecorder(nx) {
       done.face = await saveFace(sl, plan, new Map(takes.map((t) => [t.k, t.face])));
       if (run !== micRun) return;
       saved.set(sl, done);
-      await saveMicManifest(sl, takes.map((t) => t.file).filter((f) => f != null), done.face);
+      await saveMicManifest(sl, beatTakes.map((t) => t.file).filter((f) => f != null), done.face, turnFiles);
       if (run !== micRun) return;
       if (endsHere) break;
       s++;

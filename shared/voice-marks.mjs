@@ -80,7 +80,41 @@ const brackets = (s) => String(s ?? '')
   .replace(/&(?:#10217|#x27e9|rang);/gi, '⟩');
 
 /**
- * Who says each beat of a slide's notes markup: one entry per ⟨CLICK⟩ segment,
+ * The turns of each beat (SPEC DIALOGUE): one list per ⟨CLICK⟩ segment, empties
+ * kept, of `{ voice, text }` in order, where a mark inside a beat starts a
+ * turn. `text` is the notes text with voice sentinels in it, as `voiceTags`
+ * leaves markup or `notesPlain(…, { voices: true })` flattens it, with the
+ * sentinel taken out and nothing else changed: each reader cleans it as it
+ * cleans a beat. A turn has words; a wordless chunk (a `[pause]`) goes with
+ * the turn around it. A mark holds until the next one, as in `notesVoices`.
+ */
+export function segmentTurns(text, { fallback = null } = {}) {
+  let current = fallback;
+  return String(text ?? '').split(CLICK_MARK).map((part) => {
+    const turns = [];
+    let lead = '';
+    const add = (chunk) => {
+      const last = turns[turns.length - 1];
+      if (!hasWords(chunk.replace(/<[^>]+>/g, ' '))) {
+        if (last) last.text += chunk; else lead += chunk;
+        return;
+      }
+      if (last && last.voice === current) last.text += chunk;
+      else { turns.push({ voice: current, text: lead + chunk }); lead = ''; }
+    };
+    let at = 0;
+    for (const m of part.matchAll(SENTINEL)) {
+      add(part.slice(at, m.index));
+      current = m[1];
+      at = m.index + m[0].length;
+    }
+    add(part.slice(at));
+    return turns;
+  });
+}
+
+/**
+ * Who says each ⟨CLICK⟩ segment of a slide's notes markup: one entry per ⟨CLICK⟩ segment,
  * empties kept, so entry k is build step k (the runtime's rule, `notesSegsOf`).
  *
  * A mark holds until the next one, across beats, to the end of the slide; a
@@ -151,13 +185,35 @@ export const performedBy = (entry) => (entry?.dir ? 'recorded' : entry?.engine &
  */
 export function beatPerformers(html, voices) {
   if (!voices?.length) return null;
-  const byId = new Map(voices.map((v) => [v.id, v]));
-  const fallback = voices[0];
-  return notesVoices(html, { fallback: fallback.id }).map(({ voice }) => {
-    const own = byId.get(voice);
-    const entry = own && performedBy(own) ? own : fallback;
-    return { id: voice, said: entry.id, entry };
-  });
+  return notesVoices(html, { fallback: voices[0].id }).map(({ voice }) => performerOf(voices, voice));
+}
+
+/** The voice of the deck that performs voice `id`: `{ id, said, entry }`, as `beatPerformers`. */
+export function performerOf(voices, id) {
+  const own = voices.find((v) => v.id === id);
+  const entry = own && performedBy(own) ? own : voices[0];
+  return { id, said: entry.id, entry };
+}
+
+/**
+ * When the speaker changes in a file of a joined track (DIALOGUE): `[{ at,
+ * said }]`, seconds into the file, for beat file `segment` (1-based) of a
+ * slide's manifest `entry`, or for the whole slide's file with no segment.
+ * A beat in turns changes at each turn; a whole slide at each beat, as far as
+ * the beats' lengths (`dur`) are written, and `gap` apart.
+ */
+export function trackCues(entry, segment = null, gap = 0.35) {
+  const beats = entry?.voices ?? [];
+  const out = [];
+  let t = 0;
+  for (const b of segment ? [beats[segment - 1]] : beats) {
+    if (!b) break;
+    if (b.turns?.length) for (const x of b.turns) out.push({ at: Math.round((t + x.at) * 1000) / 1000, said: x.said ?? null });
+    else out.push({ at: Math.round(t * 1000) / 1000, said: b.said ?? null });
+    if (!(b.dur > 0)) break;
+    t += b.dur + gap;
+  }
+  return out;
 }
 
 /**
@@ -222,8 +278,8 @@ export function voicesConfigProblems(narration) {
  * claims. The CLI's `decklight check` and the open deck's Check deck… both
  * report these.
  *
- * A beat is said by one voice: a second voice inside a beat is reported, and
- * the beat's first voice says all of it. A voice the deck does not list has
+ * A voice inside a beat starts a turn (SPEC DIALOGUE), which is not a
+ * problem: each turn is said by its voice. A voice the deck does not list has
  * nobody to perform it, so the default voice says its beats.
  */
 export function voiceMarkProblems(notesHtml, voices) {
@@ -242,11 +298,5 @@ export function voiceMarkProblems(notesHtml, voices) {
     const why = listed ? "which the deck's narration.voices does not list" : 'and the deck has no narration.voices, so nobody performs it';
     out.push({ rule: 'unknown-voice', text: `the notes name the voice "${id}", ${why}: ${name(fallback)} says its beats` });
   }
-  beats.forEach((b, k) => {
-    const said = [...new Set(b.voices)];
-    if (said.length > 1) {
-      out.push({ rule: 'beat-voices', text: `beat ${k + 1} is said by ${said.length === 2 ? 'two' : said.length} voices (${said.map(name).join(', ')}): put a [click] between them; until then ${name(b.voice)} says all of it` });
-    }
-  });
   return out;
 }

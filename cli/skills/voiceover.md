@@ -307,9 +307,9 @@ the slide. Each slide starts on the default voice; `@presenter:` switches
 back. In the file the mark is `<p data-voice="batchy">`. It is never spoken,
 captioned or counted as a beat.
 
-- **One beat, one voice.** Put a `[click]` where the speaker changes. A beat
-  in which a second voice speaks is said entirely by its first voice, and
-  `decklight check` reports it (`beat-voices`).
+- **Turns.** A mark inside a beat starts a turn: each turn is said by its
+  voice, a sentence pause apart, on the same build. Put a `[click]` where
+  the slide should move as the speaker changes; otherwise turns are fine.
 - **Every voice the notes name is listed.** A voice the deck does not list,
   or that nobody performs, is read by the default voice, and `check` says so
   (`unknown-voice`).
@@ -477,7 +477,7 @@ voice decides the accent.
 ## Before you call it done
 
 - Every slide has notes, and `npx decklight@latest check deck.html` shows no
-  `clicks-vs-builds`, and in a dialogue no `beat-voices` or `unknown-voice`.
+  `clicks-vs-builds`, and in a dialogue no `unknown-voice`.
 - No sentence contains a period, a symbol or a digit that should be a word.
 - Read with every bracketed tag removed, it still sounds like a person.
 - Read without the slides, it follows. Read against the slides, it never

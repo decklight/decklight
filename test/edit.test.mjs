@@ -2054,6 +2054,29 @@ test('POST /deck/edit/narration/record?kind=face without ffmpeg says so, and wri
   assert.equal(existsSync(path.join(dir, 'voices', 'me', 'slide-01.mp4')), false);
 });
 
+test('a turn of a dialogue: its take is slide-NN-KK-tT.wav, its words the notes\' as they read now, and a turn not taken again stands (DIALOGUE)', async (t) => {
+  const dir = tmp(t);
+  const cfg = { narration: { voices: { presenter: { dir: 'voices/me' }, batchy: { engine: 'say', voice: 'Samantha' } } } };
+  writeFileSync(path.join(dir, 'deck.html'), `<!doctype html><html><body><script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>
+<div class="decklight"><section><h2>One</h2><aside class="notes"><p>Ask this.</p><p data-voice="batchy">The answer.</p><p data-voice="presenter">Close it.</p></aside></section></div></body></html>`);
+  const { base } = await startEdit(t, dir);
+  const me = path.join(dir, 'voices', 'me');
+  const record = (q, body) => fetch(`${base}/deck/edit/narration/record?slide=1&${q}&dir=voices%2Fme`, { method: 'POST', body });
+  assert.equal((await record('kind=wav&seg=1&turn=1', 'RIFF1')).status, 200);
+  assert.equal((await record('kind=wav&seg=1&turn=3', 'RIFF3')).status, 200);
+  assert.equal(readFileSync(path.join(me, 'slide-01-01-t3.wav'), 'utf8'), 'RIFF3');
+  assert.equal((await record('kind=wav&turn=2', 'x')).status, 400, 'a turn is of a beat');
+  assert.equal((await record('kind=visemes&seg=1&turn=2', '{}')).status, 400, 'a turn is audio');
+  assert.equal((await record('kind=wav&seg=1&turn=0', 'x')).status, 400);
+  const manifest = (slides) => record('kind=manifest', JSON.stringify({ mine: true, range: [1, 1], slides })).then((r) => r.json());
+  assert.equal((await manifest({ 1: { segments: [], turns: ['slide-01-01-t1.wav', 'slide-01-01-t3.wav', '../x.wav'] } })).ok, true);
+  const read = () => JSON.parse(readFileSync(path.join(me, 'manifest.json'), 'utf8')).slides[0].turns;
+  assert.deepEqual(read(), [{ file: 'slide-01-01-t1.wav', words: 'Ask this.' }, { file: 'slide-01-01-t3.wav', words: 'Close it.' }]);
+  // the first turn taken again alone: the third stands
+  assert.equal((await manifest({ 1: { segments: [], turns: ['slide-01-01-t1.wav'] } })).ok, true);
+  assert.deepEqual(read(), [{ file: 'slide-01-01-t1.wav', words: 'Ask this.' }, { file: 'slide-01-01-t3.wav', words: 'Close it.' }]);
+});
+
 test('a slide filmed, then recorded again without the camera, loses its face, and only the face it was filmed with', async (t) => {
   const dir = tmp(t);
   writeFileSync(path.join(dir, 'deck.html'), DECK);

@@ -40,7 +40,7 @@ export function performerLine(v, track = null) {
 
 /** What one beat out of step says, and the line that fixes it. */
 export function driftLines(d, { deck, voices }) {
-  const where = `slide ${d.slide}${d.beat ? `, beat ${d.beat}` : ''}`;
+  const where = `slide ${d.slide}${d.beat ? `, beat ${d.beat}` : ''}${d.turn ? `, turn ${d.turn} (${d.said})` : ''}`;
   const by = voices.find((v) => v.id === (d.said ?? d.voice));
   const slides = `--slides ${d.slide}`;
   const rebuild = `decklight narrate ${deck} --only ${d.said ?? d.voice} ${slides}`;
@@ -84,11 +84,6 @@ export function checkDialogue({ deckPath, html, argv = [], log = console.log }) 
       for (const id of b.voices) if (id && !listed.has(id)) strays.set(id, [...(strays.get(id) ?? []), i + 1]);
     }
   });
-  const mixed = [];
-  const seen = new Set();
-  for (const d of dialogueDrift({ manifest: null, html, voices, deckDir, readTrackAt: readTrackFile })) {
-    if (d.mixed && !seen.has(`${d.slide}:${d.beat}`)) { seen.add(`${d.slide}:${d.beat}`); mixed.push(d); }
-  }
   const toRecord = drift.filter((d) => d.why === 'take' || (d.why === 'missing' && !d.source)).length;
   const toVoice = drift.length - toRecord;
   const counts = [toVoice && `${toVoice} beat${toVoice === 1 ? '' : 's'} to re-voice`, toRecord && `${toRecord} beat${toRecord === 1 ? '' : 's'} to record`].filter(Boolean);
@@ -108,10 +103,7 @@ export function checkDialogue({ deckPath, html, argv = [], log = console.log }) 
     const list = [...new Set(slides)];
     log(`  ${id}: written in the notes of slide${list.length === 1 ? '' : 's'} ${list.join(', ')}, performed by nobody (${voices[0].id} reads it)`);
   }
-  for (const d of mixed) {
-    log(`  slide ${d.slide}, beat ${d.beat} is said by two voices (${d.mixed.join(', ')}): put a [click] between them; ${d.mixed[0]} says all of it`);
-  }
-  const fails = drift.length || strays.size || mixed.length;
+  const fails = drift.length || strays.size;
   if (!configuredTrackDirs(html).some((d) => resolve(deckDir, d) === dir)) {
     log(`  the deck does not play it yet: add "${rel}" to narration.files`);
   }

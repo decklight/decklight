@@ -36,7 +36,7 @@ import { createTracks } from './narration-tracks.js';
 import { createLiveVoice } from './narration-live.js';
 
 export { floatToPcm16, stitchWav, wavPcm, silencePcm } from './narration-wav.js';
-export { notesSegsOf, slideClickMatch, notesPlain, notesDisplaySegsOf, captionText, notesDraft, notesWithBeat } from './narration-notes.js';
+export { notesSegsOf, slideClickMatch, notesPlain, notesDisplaySegsOf, captionText, notesDraft, notesWithBeat, notesTurnsOf } from './narration-notes.js';
 
 /**
  * Should the "this deck has a voice-over" pill show on this load?
