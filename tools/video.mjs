@@ -577,6 +577,28 @@ export function planTimeline(manifest, durations, holds, range = null, { steps =
 }
 
 /**
+ * A joined track's slide that plays as one file (no builds to step) is played
+ * beat by beat instead, over the same frame: who is on screen is the voice of
+ * each beat (DIALOGUE), as the deck plays a joined track's beat files in turn.
+ * Each beat keeps the gap the slide file had after it (`gap`), and the last
+ * the slide's own tail, so the timing is the slide file's.
+ */
+export function splitDialogueBeats(plan, narration, durations, gap = 0.35) {
+  if (narration?.recorder !== 'dialogue') return plan;
+  return plan.flatMap((p) => {
+    const entry = narration.slides?.[p.slide - 1];
+    const segs = entry?.segments ?? [];
+    if (!p.audio || p.audio !== entry?.file || segs.length < 2) return [p];
+    const times = segs.map((sg) => durations?.[sg.file]);
+    if (!times.every((t) => Number.isFinite(t))) return [p];
+    return segs.map((sg, k) => {
+      const pad = k === segs.length - 1 ? p.pad ?? 0 : (narration.gap ?? gap);
+      return { ...p, audio: sg.file, duration: round(times[k] + pad), pad };
+    });
+  });
+}
+
+/**
  * How each container is encoded, at each quality.
  *
  * `standard` for mp4 is what this command always wrote (x264's own defaults,
@@ -1485,13 +1507,36 @@ export async function captureMotion(page, { url, slide, from = null, to, offset 
     const prior = poseIndex;
     while (poses[poseIndex + 1]?.audioOffset <= time) poseIndex++;
     const pose = poseIndex !== prior ? poses[poseIndex] : null;
-    await page.evaluate(`${pose ? characterPose(pose) + '; ' : ''}window.__dlSeek(${time}, ${offset})`);
+    await page.evaluate(`(async () => { ${pose ? `await ${characterPose(pose)};` : ''} return window.__dlSeek(${time}, ${offset}); })()`);
     await frameAt(i, await page.screenshot());
   }
 }
 
-function characterPose({ character, placement, force = false }) {
-  return `document.querySelector('.decklight').__decklight.character.capture(${JSON.stringify(character)}, ${JSON.stringify(placement)}, ${force})`;
+function characterPose({ character, placement, force = false, art }) {
+  const c = "document.querySelector('.decklight').__decklight.character";
+  // a dialogue's beat said by a voice with a character of its own (DIALOGUE)
+  // awaited: the frame is taken once that voice's art is in, never the art before it
+  const presence = art !== undefined ? `await ${c}.presence(${JSON.stringify({ kind: 'character', art })}); ` : '';
+  return `(async () => { ${presence}return ${c}.capture(${JSON.stringify(character)}, ${JSON.stringify(placement)}, ${force}); })()`;
+}
+
+/**
+ * Who is on screen on each beat of a deck in several voices (DIALOGUE), read
+ * off its joined track: `(p) => presence` (shared/voice-marks.mjs
+ * `beatPresence`), or null for every beat of any other deck or track.
+ */
+export async function dialoguePresence(html, narration) {
+  if (narration?.recorder !== 'dialogue') return () => null;
+  const { deckConfig } = await import('../cli/runtime-link.mjs');
+  const { deckVoices, beatPresence } = await import('../shared/voice-marks.mjs');
+  const voices = deckVoices(deckConfig(html)?.narration);
+  if (!voices) return () => null;
+  return (p) => {
+    if (!p.audio) return null;
+    const m = /^slide-\d+-(\d+)\./.exec(basename(p.audio));
+    const said = narration.slides?.[p.slide - 1]?.voices?.[m ? Number(m[1]) - 1 : 0]?.said ?? null;
+    return beatPresence(voices, said);
+  };
 }
 async function renderExact({ plan, kinds, chrome, url, settings, work, exec, signal, log, parallel, cache, markup, refresh }) {
   const { w, h, fps, format, quality } = settings;
@@ -1854,22 +1899,34 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
       if (!steps) console.warn('  builds: the deck did not report its build steps — one still per slide');
       else if (!kinds) console.warn('  motion: the deck did not report which slides move — every frame a still');
 
-      const basePlan = planTimeline(narration?.slides ?? null, durations, holds, range,
-        { steps, buildHold, pauses, marks: pauseMarks(html, steps), onWarn: (w) => console.warn(`  ${w}`) });
+      const basePlan = splitDialogueBeats(planTimeline(narration?.slides ?? null, durations, holds, range,
+        { steps, buildHold, pauses, marks: pauseMarks(html, steps), onWarn: (w) => console.warn(`  ${w}`) }), narration, durations);
       const faces = characterConfig.faces ?? extractFaces(html);
       const faceOn = !argv.includes('--no-face');
       const faceContext = { narration, faces, defaultCorner: characterConfig.position, resolved: characterConfig.placements };
       // the drawn character: the export card names it (a fresh browser cannot
       // see the panel's choice), else the deck's own config decides
       const { on: characterOn, force: characterForce } = characterPlan(opt('--character'), characterConfig.mode, !faceOn);
+      // a deck in several voices (DIALOGUE): who is on screen on each beat is
+      // the voice that says it, read off the joined track's manifest
+      const presenceOf = await dialoguePresence(html, narration);
       const drafts = basePlan.map((p) => {
-        const face = faceOn && !characterForce ? faceFor(p, faceContext) : null;
+        const presence = presenceOf(p);
+        const own = presence && presence.kind !== 'deck';
+        let face = faceOn && !characterForce ? faceFor(p, faceContext) : null;
+        if (own && presence.kind !== 'camera') face = null;
         if (face?.kind === 'full' && characterConfig.keep?.[p.slide - 1]) face.keep = true;
         const placement = exportFaceLayout(p, faces, 1, characterConfig.placements);
         const audio = p.audio ? join(narration.dir, p.audio) : null;
-        const visemeFile = characterOn && audio && !face && placement.kind !== 'hide'
+        // a voice's character is drawn on its beats whatever the deck's own
+        // character is; a beat whose voice is the camera or nobody has none
+        const drawn = own ? presence.kind === 'character' : characterOn;
+        // the deck's own character, while another voice speaks, rests
+        const listening = !own && !!presence?.listening;
+        const visemeFile = drawn && !listening && audio && !face && placement.kind !== 'hide'
           ? audio.replace(/\.[^.]+$/, '.visemes.json') : null;
-        return { p, audio, face, placement, visemeFile };
+        const rests = drawn && listening && !face && placement.kind !== 'hide';
+        return { p, audio, face, placement, visemeFile, rests, art: own && presence.kind === 'character' ? presence.art : undefined };
       });
       // Every sidecar is checked against the audio it will play beside before
       // a frame is drawn (#1244): one another recording left behind would have
@@ -1878,11 +1935,12 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
       const timelines = await visemesFor(drafts.filter((d) => d.visemeFile)
         .map((d) => ({ audio: d.audio, file: d.visemeFile, duration: durations[d.p.audio] })),
       { dir: narration?.dir, deck, log, skipBad: argv.includes('--no-remake-visemes') });
-      const plan = drafts.map(({ p, audio, face, placement, visemeFile }) => {
-        const poses = visemeFile && timelines.has(visemeFile)
-          ? characterFrames({ ...p, placement }, timelines.get(visemeFile)).filter((pose) => pose.character)
-            .map((pose) => ({ ...pose, force: characterForce }))
-          : [];
+      const plan = drafts.map(({ p, audio, face, placement, visemeFile, rests, art }) => {
+        const poses = rests ? [{ ...p, placement, character: 'X', audioOffset: 0, force: characterForce }]
+          : visemeFile && timelines.has(visemeFile)
+            ? characterFrames({ ...p, placement }, timelines.get(visemeFile)).filter((pose) => pose.character)
+              .map((pose) => ({ ...pose, force: art !== undefined || characterForce, ...(art !== undefined ? { art } : {}) }))
+            : [];
         return { ...p, audio, face, poses, visemeFile };
       });
       if (!plan.length) throw new Error('the selected range has no visible slides');

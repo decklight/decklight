@@ -284,3 +284,74 @@ test('a video of a dialogue names every engine that speaks in it, and exports fr
   await assert.rejects(dialogueTrackFor(join(root, 'talk.html'), html, { log: () => {} }), /no audio for slide 2 beat 1 \(batchy\)/);
   rmSync(root, { recursive: true, force: true });
 });
+
+test('whoever speaks is on screen: the voice\'s presence, else the deck\'s character, which listens to the others', async () => {
+  const { beatPresence } = await import('../shared/voice-marks.mjs');
+  const { dialoguePresence } = await import('../tools/video.mjs');
+  const own = deckVoices({ voices: { presenter: { dir: 'voices/me', onScreen: 'camera' }, batchy: { engine: 'gemini', voice: 'Puck', onScreen: { svg: 'batchy.svg' } }, hugo: { engine: 'say', voice: 'Fred' } } });
+  assert.deepEqual(beatPresence(own, 'presenter'), { kind: 'camera' });
+  assert.deepEqual(beatPresence(own, 'batchy'), { kind: 'character', art: 'batchy.svg' });
+  assert.deepEqual(beatPresence(own, 'hugo'), { kind: 'nobody' }, 'a voice with no presence, in a deck where voices have one');
+  assert.deepEqual(beatPresence(VOICES, 'presenter'), { kind: 'deck', listening: false }, 'no presence per voice: the deck as it is');
+  assert.deepEqual(beatPresence(VOICES, 'batchy'), { kind: 'deck', listening: true }, 'and its character rests while another voice speaks');
+  assert.equal(beatPresence(null, 'batchy'), null);
+
+  const cfg = { narration: { voices: { presenter: { dir: 'voices/me', onScreen: 'camera' }, batchy: { engine: 'gemini', voice: 'Puck', onScreen: { svg: 'batchy.svg' } } } } };
+  const html = `<script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>`;
+  const track = { recorder: 'dialogue', slides: [{ voices: [{ said: 'presenter' }, { said: 'batchy' }] }, { voices: [{ said: 'batchy' }] }] };
+  const of = await dialoguePresence(html, track);
+  assert.deepEqual(of({ slide: 1, audio: 'slide-01-01.wav' }), { kind: 'camera' });
+  assert.deepEqual(of({ slide: 1, audio: 'slide-01-02.wav' }), { kind: 'character', art: 'batchy.svg' });
+  assert.deepEqual(of({ slide: 2, audio: 'slide-02.wav' }), { kind: 'character', art: 'batchy.svg' });
+  assert.equal((await dialoguePresence(html, { engine: 'piper', slides: [] }))({ slide: 1, audio: 'slide-01.wav' }), null, 'any other track: as before');
+});
+
+test('the joined track carries the face filmed with a recorded beat, and its screen settings', async () => {
+  const root = setup({ presenterBeats: { 1: [1, 2] } });
+  writeFileSync(join(root, 'voices/me/slide-01-01.mp4'), 'film');
+  const m = JSON.parse(readFileSync(join(root, 'voices/me/manifest.json'), 'utf8'));
+  writeFileSync(join(root, 'voices/me/manifest.json'), JSON.stringify({ ...m, faceKey: 'green', faceZoom: 1.2 }));
+  const dir = join(root, 'voices/dialogue');
+  const { manifest } = await buildDialogueTrack({
+    html: deck(SLIDES), deckPath: join(root, 'talk.html'), voices: VOICES, dir, voicerFor: fakeVoicer([]), log: () => {},
+  });
+  assert.equal(readFileSync(join(dir, 'slide-01-01.mp4'), 'utf8'), 'film');
+  assert.ok(manifest.slides[0].face && manifest.slides[0].voices[0].face && !manifest.slides[0].voices[1].face);
+  assert.ok(!existsSync(join(dir, 'slide-01.mp4')), 'no slide clip: the other voice has no face to join');
+  assert.equal(manifest.faceKey, 'green');
+  assert.equal(manifest.faceZoom, 1.2);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('who is on screen is read by file number: a wordless segment between two voices shifts nothing', async () => {
+  const { dialoguePresence } = await import('../tools/video.mjs');
+  const { segmentFileIndex } = await import('../src/core/narration.js');
+  const root = setup();
+  const dir = join(root, 'voices/dialogue');
+  const voices = deckVoices({ voices: { presenter: { dir: 'voices/me', onScreen: 'camera' }, batchy: { name: 'Batchy', engine: 'gemini', voice: 'Puck', onScreen: { svg: 'batchy.svg' } } } });
+  const { manifest } = await buildDialogueTrack({
+    html: deck(SLIDES), deckPath: join(root, 'talk.html'), voices, dir, voicerFor: fakeVoicer([]), log: () => {},
+  });
+  // the runtime's file numbers for slide 1's three segments: the middle one has none
+  assert.deepEqual(segmentFileIndex(['Welcome to the talk.', '⟨PAUSE⟩', 'I keep your messages.']), [1, null, 2]);
+  const cfg = { narration: { voices: { presenter: { dir: 'voices/me', onScreen: 'camera' }, batchy: { engine: 'gemini', voice: 'Puck', onScreen: { svg: 'batchy.svg' } } } } };
+  const of = await dialoguePresence(`<script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>`, manifest);
+  assert.deepEqual(of({ slide: 1, audio: 'slide-01-01.wav' }), { kind: 'camera' });
+  assert.deepEqual(of({ slide: 1, audio: 'slide-01-02.wav' }), { kind: 'character', art: 'batchy.svg' });
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('a joined track\'s slide with no builds is exported beat by beat, with its gaps, so who is on screen follows each beat', async () => {
+  const { splitDialogueBeats } = await import('../tools/video.mjs');
+  const narration = { recorder: 'dialogue', gap: 0.35, slides: [{ file: 'slide-01.wav', segments: [{ file: 'slide-01-01.wav' }, { file: 'slide-01-02.wav' }] }, { file: 'slide-02.wav' }] };
+  const durations = { 'slide-01.wav': 3.35, 'slide-01-01.wav': 1, 'slide-01-02.wav': 2, 'slide-02.wav': 1 };
+  const plan = [{ slide: 1, step: 99, audio: 'slide-01.wav', duration: 3.85, pad: 0.5 }, { slide: 2, step: 99, audio: 'slide-02.wav', duration: 1.5, pad: 0.5 }];
+  const split = splitDialogueBeats(plan, narration, durations);
+  assert.deepEqual(split, [
+    { slide: 1, step: 99, audio: 'slide-01-01.wav', duration: 1.35, pad: 0.35 },
+    { slide: 1, step: 99, audio: 'slide-01-02.wav', duration: 2.5, pad: 0.5 },
+    plan[1],
+  ]);
+  assert.equal(split.slice(0, 2).reduce((n, p) => n + p.duration, 0), 3.85, 'the slide keeps its length');
+  assert.equal(splitDialogueBeats(plan, { ...narration, recorder: 'mic' }, durations), plan, 'any other track: as before');
+});

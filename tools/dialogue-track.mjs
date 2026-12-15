@@ -257,8 +257,14 @@ export async function buildDialogueTrack({
   mkdirSync(dir, { recursive: true });
 
   const entries = beats.map((_, i) => prior?.slides?.[i] ?? null);
+  // the filmed face's settings come with its clips: from the track of the
+  // voice whose presence is the camera, else the first recorded voice that has them
+  const faceFrom = [...voices.filter((v) => v.dir && v.onScreen === 'camera'), ...voices.filter((v) => v.dir)]
+    .map((v) => readTrackAt(resolve(deckDir, v.dir))).find((m) => m && (m.faceKey || m.faceZoom != null || m.faceCrop || m.faceSpill != null));
+  const faceSettings = faceFrom ? Object.fromEntries(['faceKey', 'faceZoom', 'faceCrop', 'faceSpill']
+    .filter((k) => faceFrom[k] != null).map((k) => [k, faceFrom[k]])) : {};
   const manifestOf = () => ({
-    recorder: DIALOGUE_RECORDER, gap: DIALOGUE_GAP,
+    recorder: DIALOGUE_RECORDER, gap: DIALOGUE_GAP, ...faceSettings,
     // who performed each voice when it was built: what --check and the panel name
     voices: Object.fromEntries(voices.map((v) => [v.id, { name: v.name, ...(v.dir ? { dir: v.dir } : {}),
       ...(v.engine ? { engine: v.engine, voice: v.voice ?? v.voiceId } : {}) }])),
@@ -315,6 +321,7 @@ export async function buildDialogueTrack({
         continue;
       }
       let wav;
+      let filmed = false;
       if (source.dir) {
         const abs = resolve(deckDir, source.dir);
         const audio = readFileSync(join(abs, source.file));
@@ -327,6 +334,13 @@ export async function buildDialogueTrack({
         const to = join(dir, file.replace(/\.wav$/, '.visemes.json'));
         if (ext === 'wav' && existsSync(sidecar)) copyFileSync(sidecar, to);
         else rmSync(to, { force: true });
+        // …and the face filmed with it (FACE_LAYOUT): the beat's own clip,
+        // which a voice whose presence is the camera shows on this beat
+        const clip = join(abs, source.file.replace(/\.\w+$/, '.mp4'));
+        const clipTo = join(dir, file.replace(/\.wav$/, '.mp4'));
+        filmed = existsSync(clip);
+        if (filmed) copyFileSync(clip, clipTo);
+        else rmSync(clipTo, { force: true });
       } else {
         const voicer = await voicerFor(source);
         const out = await voicer.voiceText(beat.text, holds[i], `slide ${n} beat ${k}`);
@@ -334,10 +348,11 @@ export async function buildDialogueTrack({
           : haveFfmpeg ? toWav(out.wav, out.ext, { run, dir })
             : (() => { throw new Error(`${source.engine} speaks ${out.ext}; the joined track is WAV, which needs ffmpeg (brew install ffmpeg)`); })();
         rmSync(join(dir, file.replace(/\.wav$/, '.visemes.json')), { force: true });
+        rmSync(join(dir, file.replace(/\.wav$/, '.mp4')), { force: true });
       }
       writeFileSync(join(dir, file), wav);
       writeFileSync(join(dir, file.replace(/\.wav$/, '.txt')), writtenMarks(beat.text));
-      records.push({ voice: beat.voice, said, source, key });
+      records.push({ voice: beat.voice, said, source, key, ...(filmed ? { face: true } : {}) });
       wavs.push(wav);
       built++;
       log(`  slide ${nn(n)} beat ${k}: ${said}${said !== beat.voice ? ` (for ${beat.voice})` : ''} → ${file}`);
@@ -358,6 +373,10 @@ export async function buildDialogueTrack({
       } else rmSync(join(dir, slideFile), { force: true });
     }
     if (!wavs.every(Boolean)) entry.incomplete = true;
+    // a slide with a filmed beat is a filmed slide, which the deck and the
+    // video look for its beat clips on; no slide clip is made, since the
+    // other voices' beats have no face to join
+    if (records.some((r) => r.face)) entry.face = true;
     // beats a slide no longer has: a beat file past the end is not this slide
     for (const f of filesOf(was ?? {})) if (!filesOf(entry).includes(f)) rmSync(join(dir, f), { force: true });
     entries[i] = entry;
@@ -372,7 +391,8 @@ export async function buildDialogueTrack({
 }
 
 /** The audio files a joined track's entry names. */
-const filesOf = (entry) => [entry?.file, ...(entry?.segments ?? []).map((s) => s.file)].filter(Boolean);
+const filesOf = (entry) => [entry?.file, ...(entry?.segments ?? []).map((s) => s.file)].filter(Boolean)
+  .flatMap((f) => [f, f.replace(/\.wav$/, '.mp4')]);
 
 /** A track's manifest, or null. */
 export function readTrackFile(dir) {

@@ -335,6 +335,11 @@ own folder (`decklight narrate talk.html --mic --dir voices/me`), never into
 rebuilding it first, and stops on a beat nobody has recorded. A translation
 copies the voices, but a recorded voice needs recording again in its language.
 
+Who is seen while a voice speaks is its `onScreen`: `"camera"` for the face
+filmed with its recording (`--face` when you record it), `{ "svg": "batchy.svg" }`
+for a character of its own, absent for nobody. Leave every voice without one
+and the deck's own character stays up, mouthing only the default voice.
+
 ## Review: read it as the viewer
 
 Three passes. First read the script straight through with the slides, at

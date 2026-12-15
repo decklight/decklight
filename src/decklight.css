@@ -3932,6 +3932,9 @@
   transform: scale(var(--face-zoom, 1));
   transform-origin: 50% 40%;
 }
+/* a dialogue's beat said by a voice no one is on screen for (DIALOGUE) */
+.decklight-character.voice-absent,
+.decklight-character.voice-loading { visibility: hidden; }
 .decklight-character [data-mouth] { visibility: hidden; }
 .decklight-character[data-viseme="A"] [data-mouth="A"],
 .decklight-character[data-viseme="B"] [data-mouth="B"],
