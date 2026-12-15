@@ -217,5 +217,8 @@ export function speakerState(instance, url, runtime = {}) {
     // no-trust wiring sets it from /deck/ping (NO_TRUST#REMOTE); the edit
     // server serves no /deck/remote/* at all, so a deck in write mode never offers one.
     qr: runtime.remoteQr ?? null,
+    // a line you say yourself, while the narration waits for it (DIALOGUE):
+    // `{ words, next }`, next being who speaks after you; else null
+    yourLine: runtime.yourLine ?? null,
   };
 }

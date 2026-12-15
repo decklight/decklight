@@ -127,6 +127,7 @@ export function createStudio(nx) {
     config, editBase, instance, narrSets, isMine, knownOf, voiceName, engineName, toast,
     rerender: () => renderNarr('studio'),
     openAiVoices: () => renderNarr('voices'),
+    yourVoice: nx.yourVoice, setYourVoice: nx.setYourVoice,
     live: () => (nx.liveFound && nx.liveEngine && nx.liveEngine !== 'browser'
       // a built-in tone is saved by its label, which each engine says its own way; a custom one as typed
       ? { engine: nx.liveEngine, voice: nx.liveCfg.voice, voiceId: nx.liveCfg.voiceId,

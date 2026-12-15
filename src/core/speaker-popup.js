@@ -214,6 +214,16 @@ function speakerPopupMain(cfg, stepFontSize, speakerKeyAction) {
     const now = $('#notes .seg.now');
     if (now) now.scrollIntoView({ block: mode === 'rehearse' ? 'center' : 'nearest', behavior: 'smooth' });
     }
+    // a line you say yourself (DIALOGUE): while the narration waits for it,
+    // on top of the notes, with who speaks once you press →
+    const notesPane = $('#notes');
+    notesPane.querySelector('.yours')?.remove();
+    if (st.yourLine) {
+      const box = el('div', 'yours');
+      box.append('YOUR LINE · → WHEN DONE', el('b', '', st.yourLine.words), st.yourLine.next ? 'then ' + st.yourLine.next : '');
+      notesPane.prepend(box);
+      notesPane.scrollTop = 0;
+    }
     // Only set src once: reassigning it every render would refetch the QR on
     // every build step, and a flickering code is one nobody can scan.
     const qr = $('#qr');
@@ -317,6 +327,9 @@ export function speakerPopupDocument({ ar, fontPx, FONT_SIZES, stepFontSize, spe
   aside .seg.said { opacity:.8; }
   .cue { display:inline-block; background:#553; color:#ffc; font-size:max(11px, .65em); border-radius:4px; padding:0 6px; margin:0 4px; }
   .cue.tag { background:#354; color:#dfe; font-style:italic; }
+  /* your line, while the narration waits for it (DIALOGUE) */
+  .yours { border:2px solid #4a90c2; border-radius:8px; padding:8px 12px; margin-bottom:12px; color:#9ecbff; font-size:12px; }
+  .yours b { display:block; font-size:var(--notes-px, 16px); color:#fff; margin:.2em 0; }
   /* the script view (SPEC PRESENTING_CHROME, the transcript): the whole deck's
      notes in the notes pane, the slide on screen lit and kept in view */
   #script.on { background:#173a5c; color:#cfe6ff; }

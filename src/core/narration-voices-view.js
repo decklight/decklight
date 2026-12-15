@@ -306,6 +306,20 @@ export function createVoicesView(ctx) {
           if (await save({ 'narration.labels': on ? true : null }, on ? 'captions name the speaker: Batchy: …' : 'captions say the words alone')) ctx.rerender();
         }));
     group.append(labels);
+    // lines you say yourself, for this presentation only: never written into the deck
+    if (ctx.setYourVoice) {
+      const mine = document.createElement('div');
+      mine.className = 'nw-yours';
+      const said = ctx.yourVoice?.() ?? null;
+      mine.append(Object.assign(document.createElement('span'), { textContent: 'Lines I say myself' }),
+        workspaceSegments('Lines I say myself', [[null, 'None'], ...list.map((v) => [v.id, v.name])], said, (id) => {
+          ctx.setYourVoice(id);
+          toast(id ? 'the voice waits for → at your lines' : 'the voice says every line', TOAST.short);
+          ctx.rerender();
+        }),
+        Object.assign(document.createElement('small'), { textContent: 'For this presentation only: the deck and its tracks are unchanged.' }));
+      group.append(mine);
+    }
     renderJoined(body);
     const one = workspaceButton(leaving ? `Take off the ${list.length} voices? The @voice: marks stay in the notes` : 'One voice for the whole deck…', async () => {
       if (!leaving) { leaving = true; ctx.rerender(); return; }

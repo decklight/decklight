@@ -831,6 +831,8 @@ export function init(userConfig = {}) {
     },
     next() {
       if (!this.state.totalSlides) return;
+      // narration waiting for a line you say yourself takes → first (runtime.stepHook)
+      if (runtime.stepHook?.(+1)) return;
       const rec = this._records[this.state.slide - 1];
       if (rec && this.state.step < rec.groups.length) {
         this.goto(this.state.slide, this.state.step + 1, { direction: 'fwd' });
@@ -842,6 +844,7 @@ export function init(userConfig = {}) {
     },
     prev() {
       if (!this.state.totalSlides) return;
+      if (runtime.stepHook?.(-1)) return;
       if (this.state.step > 0) {
         this.goto(this.state.slide, this.state.step - 1, { direction: 'back' });
         return;

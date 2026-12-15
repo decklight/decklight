@@ -474,7 +474,7 @@ export function createNarration({
   let recTally = null;
   // ── the live voice and the lookahead buffer (narration-live.js) ─────────────
   const live = createLiveVoice({
-    config, debugLog, instance, logOnly, overlays, persistNarr, root, toast, updateDebugState,
+    config, debugLog, instance, logOnly, overlays, persistNarr, root, runtime, toast, updateDebugState,
     get charProbed() { return charProbed; }, set charProbed(v) { charProbed = v; },
     get knownOf() { return knownOf; },
     get loadManifest() { return loadManifest; },
@@ -765,7 +765,7 @@ export function createNarration({
     openWriting, persistNarr, placement, placementEdits, priorScripts, rangePicker,
     refreshWritePreview, rememberTracks, renderNarr: (...a) => renderNarr(...a), revoiceWhy, root, saveFace, saveLiveRow,
     scriptEdits, showFaceKey, slideFileUrl, stopNarration, syncCamera, toast, useVoice, voiceLine,
-    voiceName,
+    voiceName, yourVoice: live.yourVoice, setYourVoice: live.setYourVoice,
     get MIC_PREFS() { return MIC_PREFS; },
     get camAvailable() { return camAvailable; },
     get camProbe() { return camProbe; },
