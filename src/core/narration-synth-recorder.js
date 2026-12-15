@@ -10,6 +10,7 @@
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { escapeHtml } from '../../shared/escape.mjs';
 import { stripAudioTags } from '../../shared/sentences.mjs';
+import { deckVoices } from '../../shared/voice-marks.mjs';
 import { concatTimelines } from './character.js';
 import { TOAST } from './durations.js';
 import { html, raw } from './html.js';
@@ -389,6 +390,10 @@ export function createSynthRecorder(nx) {
     // Never the deck's configured folder: that is usually an engine's track,
     // and a take of yours written into it replaced the engine's files.
     if (mine) {
+      // …or, in a deck in several voices, the folder of its first recorded
+      // voice: that is the part you record (SPEC DIALOGUE)
+      const own = deckVoices(config?.narration)?.find((v) => v.dir && plainFolder(v.dir));
+      if (own) return at(own.dir, tracks.some((t) => t.dir === own.dir) ? 'refresh' : 'new');
       const me = proposeTrack(who, []).dir;
       return at(me, tracks.some((t) => t.dir === me) ? 'refresh' : 'new');
     }

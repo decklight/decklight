@@ -146,7 +146,15 @@ const DECK = `<!doctype html>
 <script>
   // ?cfg: a deck that names a narration folder of its own, as one voiced by an
   // engine does. Your voice must not land in it.
-  const deck = Decklight.init(params.has('cfg') ? { narration: { files: params.get('cfg') || 'voiceover', ext: 'wav', segments: true } } : {});
+  // ?dialogue: a deck in two voices (SPEC DIALOGUE), where slide 1's second
+  // beat is Batchy's, an AI voice: recording records the presenter's part
+  if (params.has('dialogue')) {
+    document.querySelector('.decklight > section aside.notes').innerHTML
+      = '<p>Beat one. [click]</p><p data-voice="batchy">Beat two. [click]</p><p data-voice="presenter">Beat three.</p>';
+  }
+  const deck = Decklight.init(params.has('dialogue')
+    ? { narration: { voices: { presenter: { dir: 'voices/presenter' }, batchy: { name: 'Batchy', engine: 'say', voice: 'Samantha' } } } }
+    : params.has('cfg') ? { narration: { files: params.get('cfg') || 'voiceover', ext: 'wav', segments: true } } : {});
   const RESULTS = params.get('results');
   const r = { mode, beats: [], steps: [] };
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -273,6 +281,8 @@ const DECK = `<!doctype html>
       r.beatsListed = card()?.querySelectorAll('.rec-beats .rec-beat').length ?? 0;
       r.howSum = card()?.querySelector('.rec-how-sum')?.textContent ?? null;
       r.folder = (await until(() => card()?.querySelector('.rec-dir'), 5000))?.value ?? null;
+      r.partLine = card()?.querySelector('.rec-part')?.textContent ?? null;
+      r.estimate = card()?.querySelector('.rec-estimate')?.textContent ?? null;
       r.clash = !!card()?.querySelector('.rec-warn');
       r.warnText = [...(card()?.querySelectorAll('.rec-warn') ?? [])].map((w) => w.textContent).join(' | ');
       r.canStart = !!card()?.querySelector('.narr-row');
@@ -314,6 +324,14 @@ const DECK = `<!doctype html>
         for (let i = 0; i < 16; i++) {
           const text = await until(() => reading());
           if (text === null) break;
+          // another voice's line (?dialogue): heard, greyed, and not recorded
+          if (phase() === 'partner') {
+            (r.partners ??= []).push({ text, greyed: !!document.querySelector('.decklight-mic .rec-read.rec-partner'), at: deck.state.slide + '.' + deck.state.step });
+            const el = status();
+            await until(() => status() !== el || done(), 8000);
+            i--;
+            continue;
+          }
           r.beats.push(text);
           // the build the beat is filmed at — the claim that → both ends a file
           // AND reveals the next build has to be visible from outside
@@ -954,6 +972,35 @@ if (!FFMPEG || !FFPROBE) {
   check('face refused', refused.finished === true && JSON.stringify(wavs(rDir)) === JSON.stringify(files)
     && !readdirSync(rDir).some((f) => f.endsWith('.mp4')) && /refused/.test(refused.camSays ?? '') && /not filmed/.test(refused.doneWarn ?? ''),
   `the voice: ${wavs(rDir).length} files · the card: "${refused.camSays}" · done: "${refused.doneWarn}"`);
+}
+
+// ── your part of a dialogue (SPEC DIALOGUE) ─────────────────────────────────
+// slide 1's second beat is Batchy's: the deck steps to it, its line is held
+// greyed (no bridge here, so the words), and only the presenter's beats are
+// written, into the presenter's own folder
+{
+  const part = await run('tone', '', 'keys', '&dialogue&countdown=0');
+  const pDir = path.join(tmp, 'voices', 'presenter');
+  const pFiles = wavs(pDir);
+  const pManifest = existsSync(path.join(pDir, 'manifest.json')) ? JSON.parse(readFileSync(path.join(pDir, 'manifest.json'), 'utf8')) : {};
+  const segs = pManifest.slides?.[0]?.segments?.map((x) => x.file) ?? [];
+  check('your part card', /2 slides · 3 beats/.test(part.estimate ?? ''), `the plan counts your beats only: "${part.estimate}"`);
+  check('your part', part.folder === 'voices/presenter' && /presenter's part/.test(part.partLine ?? '') && part.finished === true
+    && JSON.stringify(part.beats) === JSON.stringify(['Beat one.', 'Beat three.', 'Slide two, all in one breath.'])
+    && part.partners?.length === 1 && /Beat two\./.test(part.partners[0].text) && part.partners[0].greyed && part.partners[0].at === '1.1'
+    && !pFiles.includes('slide-01-02.wav') && pFiles.includes('slide-01-01.wav') && pFiles.includes('slide-01-03.wav')
+    && JSON.stringify(segs) === JSON.stringify(['slide-01-01.wav', 'slide-01-03.wav']),
+  `folder ${part.folder} · "${part.partLine}" · read ${JSON.stringify(part.beats)} · heard ${JSON.stringify(part.partners)}`
+    + ` · wrote ${pFiles.join(' ')} · manifest segments ${segs.join(' ')}`);
+
+  // beats 1–2 of slide 1, which end on Batchy's line: your beat 1 is still
+  // written, never held for a beat of yours that does not come
+  const one = path.join(pDir, 'slide-01-01.wav');
+  const before = statSync(one).mtimeMs;
+  const ending = await run('tone', '', 'keys', '&dialogue&countdown=0&to=1');
+  check('part ends on theirs', ending.finished === true && statSync(one).mtimeMs > before
+    && JSON.stringify(ending.beats) === JSON.stringify(['Beat one.']) && ending.partners?.length === 1,
+  `read ${JSON.stringify(ending.beats)} · heard ${ending.partners?.length ?? 0} · beat 1 rewritten=${statSync(one).mtimeMs > before} · "${ending.fromLine}"`);
 }
 
 if (bad) fail(`${bad} check${bad === 1 ? '' : 's'} failed`);

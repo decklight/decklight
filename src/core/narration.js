@@ -887,6 +887,7 @@ export function createNarration({
     params, pendingUseTrack, persistNarr, printMode, rangePicker, recTop, rememberTracks, root,
     runtime, saveFootage, saveRecording, slidesWithNotes, startRecording, switchWorkspace,
     syncCamera, targetFor, toast, toggleNarration, useTrackRow, wireFolderRow, wireUseTrack,
+    fetchLiveSentence, stepAudio,
     get narrEl() { return narrEl; },
     get narrSet() { return live.narrSet; }, set narrSet(v) { live.narrSet = v; },
     get narrating() { return live.narrating; },

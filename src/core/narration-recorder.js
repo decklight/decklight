@@ -10,6 +10,7 @@ import { clickCounts } from '../../shared/click-match.mjs';
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { escapeHtml } from '../../shared/escape.mjs';
 import { CLICK_MARK, writtenMarks } from '../../shared/sentences.mjs';
+import { beatPerformers, deckVoices } from '../../shared/voice-marks.mjs';
 import { TOAST } from './durations.js';
 import { slideBody, slideTitle } from './finder.js';
 import { createCamera } from './narration-camera.js';
@@ -77,6 +78,8 @@ import { UNDO_CHORD } from './undo-chord.js';
  * @property {*} useTrackRow
  * @property {*} wireFolderRow
  * @property {*} wireUseTrack
+ * @property {*} fetchLiveSentence
+ * @property {*} stepAudio
  * @property {*} workspaceTab (read live: a getter)
  * @property {*} writing (read live: a getter)
  */
@@ -90,7 +93,101 @@ export function createRecorder(nx) {
     params, pendingUseTrack, persistNarr, printMode, rangePicker, recTop, rememberTracks, root,
     runtime, saveFootage, saveRecording, slidesWithNotes, startRecording, switchWorkspace,
     syncCamera, targetFor, toast, toggleNarration, useTrackRow, wireFolderRow, wireUseTrack,
+    fetchLiveSentence, stepAudio,
   } = nx;
+
+  // ── your part of a dialogue (SPEC DIALOGUE) ────────────────────────────────
+  // Recording into the folder of one recorded voice of a deck in several
+  // voices records that voice's beats only. At another voice's beat the deck
+  // steps, its line plays (its take, else the live voice) and shows greyed,
+  // and the take goes on at yours.
+  /** The voice of the deck whose folder `dir` is, as `{ id, name }`, or null. */
+  function partOf(dir) {
+    const voices = deckVoices(config?.narration);
+    const v = dir && voices?.find((x) => x.dir && dirKey(x.dir) === dirKey(dir));
+    return v ? { id: v.id, name: v.name ?? v.id, voices } : null;
+  }
+  /**
+   * The beats of slide `sl` a take into folder `dir` walks: every beat, or in
+   * your part of a dialogue every beat with the other voices' marked
+   * (`partner`: the name said on the card), and none for a slide where you say
+   * nothing.
+   */
+  function partPlan(sl, dir) {
+    const plan = recordPlan(notesSegs(sl), buildSteps(sl), notesDisplaySegs(sl));
+    const part = partOf(dir);
+    if (!part) return plan;
+    const who = performersOfSlide(sl, part.voices);
+    const marked = plan.map((b) => {
+      const p = who[b.seg];
+      return p && p.said !== part.id ? { ...b, partner: p.entry.name ?? p.said, partnerEntry: p.entry } : b;
+    });
+    return marked.some((b) => !b.partner) ? marked : [];
+  }
+  /** The plan card's word on it: whose part this take records. */
+  function partLine(target) {
+    const part = partOf(target?.dir);
+    return part ? `<div class="rec-line rec-part">You record <strong>${escapeHtml(part.name)}</strong>'s part: the other voices' lines play in between, greyed, and are not recorded.</div>` : '';
+  }
+  /** Who says each ⟨CLICK⟩ segment of slide `sl`, per beatPerformers. */
+  const performersOfSlide = (sl, voices) => beatPerformers(instance._sections?.[sl - 1]?.querySelector('aside.notes')?.innerHTML ?? '', voices) ?? [];
+  let partnerAudio = null;
+  /** Stop the partner's line that is playing, if any. */
+  function stopPartner() {
+    if (partnerAudio) { partnerAudio.onended = partnerAudio.onerror = null; partnerAudio.pause(); partnerAudio = null; }
+  }
+  /** Play one clip to its end: true when it played, false when it could not. */
+  function playClip(src, run) {
+    return new Promise((done) => {
+      stopPartner();
+      const a = partnerAudio = new Audio(src);
+      a.onended = () => done(true);
+      a.onerror = () => done(false);
+      a.play().catch(() => done(false));
+      const check = setInterval(() => { if (run !== micRun || partnerAudio !== a) { clearInterval(check); done(true); } }, 100);
+      a.addEventListener('ended', () => clearInterval(check), { once: true });
+    });
+  }
+  /**
+   * Say another voice's beat: its take in its own folder, else the live voice,
+   * else the words held on the card for as long as they take to read. Resolves
+   * when it is over, or on the key that moved on (micEnd).
+   */
+  function sayPartner(sl, beat, entry, run) {
+    micPhase = 'partner';
+    paintMicStatus();
+    return new Promise((done) => {
+      micEnd = done;
+      (async () => {
+        const nn = String(sl).padStart(2, '0');
+        let played = false;
+        if (entry?.dir) {
+          const file = beat.file == null ? `slide-${nn}.wav` : `slide-${nn}-${String(beat.file).padStart(2, '0')}.wav`;
+          played = await playClip(new URL(`${entry.dir}/${file}`, location.href).href, run);
+        }
+        if (!played && run === micRun && micEnd === done) {
+          try {
+            const plan = stepAudio(sl, beat.step);
+            for (let i = 0; i < plan.sentences.length; i++) {
+              if ((plan.segOf?.[i] ?? beat.seg) !== beat.seg) continue;
+              const clip = await fetchLiveSentence(sl, beat.step, i, plan.sentences[i]);
+              if (run !== micRun || micEnd !== done) return;
+              if (!clip?.blob) continue;
+              const url = URL.createObjectURL(clip.blob);
+              played = (await playClip(url, run)) || played;
+              URL.revokeObjectURL(url);
+              if (run !== micRun || micEnd !== done) return;
+            }
+          } catch { /* the words, held, below */ }
+        }
+        if (!played && run === micRun && micEnd === done) {
+          const words = beat.text.split(/\s+/).filter(Boolean).length;
+          await new Promise((ok) => setTimeout(ok, Math.max(1500, words * 380)));
+        }
+        if (micEnd === done) { micEnd = null; micPhase = null; done('next'); }
+      })();
+    });
+  }
   //
   // the synthesized recorder records the deck in a synthesized voice. This records it in yours, and
   // the difference that matters is not the timbre — it is that a human take has
@@ -299,6 +396,15 @@ export function createRecorder(nx) {
   /** Ends the take, or the countdown before it: 'next' | 'retake' | 'beat-again' | 'beat-back' | 'back' | 'stop'. */
   function endBeat(how) {
     if (!micEnd) return;
+    if (micPhase === 'partner') {
+      // another voice's line: nothing was captured, and the key moves past it
+      stopPartner();
+      micPhase = null;
+      const done = micEnd;
+      micEnd = null;
+      done(how);
+      return;
+    }
     clearInterval(micCount);
     micCount = null;
     micTake = micChunks ?? [];
@@ -328,7 +434,9 @@ export function createRecorder(nx) {
     el.dataset.phase = micPhase ?? '';
     const card = micEl.querySelector('.narr-card');
     if (card) card.dataset.phase = micPhase ?? '';
-    el.innerHTML = micPhase === 'countdown'
+    el.innerHTML = micPhase === 'partner'
+      ? '<span class="rec-partner-dot" aria-hidden="true">▶</span><span>listening</span>'
+      : micPhase === 'countdown'
       ? `<span class="rec-count" aria-live="assertive">${n}</span><span>reading starts…</span>`
       : `<span class="rec-dot" aria-hidden="true"></span><span>REC</span><span class="rec-clock">${clockText(Date.now() - micTakeT0)}</span>`;
   }
@@ -498,11 +606,12 @@ export function createRecorder(nx) {
    * after each new take. A string when they cannot be: the reason, said on
    * the card.
    */
-  async function loadBeats(sl, plan, name) {
+  async function loadBeats(sl, plan, name, wanted = () => true) {
     const nn = String(sl).padStart(2, '0');
     const pcm = new Map();
     let rate = 0;
     for (let i = 0; i < plan.length; i++) {
+      if (!wanted(plan[i])) continue;
       const f = `${name}/slide-${nn}-${String(plan[i].file).padStart(2, '0')}.wav`;
       let w = null;
       try {
@@ -524,6 +633,7 @@ export function createRecorder(nx) {
   }
   // ── the plan card (narration-plan-card.js) ─────────────────────────────────
   const planCard = createPlanCard({
+    planOf: (sl) => partPlan(sl, micTarget?.dir),
     COUNT_INS, MIC_PREFS, MIC_RATES, buildSteps, chapters, closeMicRecorder, editBase, editNotes,
     editReady, instance, micEndFor, micPrefs, noServerReason, notesDisplaySegs, notesSegs,
     notesText, openMicRecorder, printMode, rangePicker, recBeats, renderMicCard, slidesWithNotes,
@@ -604,6 +714,7 @@ export function createRecorder(nx) {
     ? `Nothing to record${range ? ` in ${rangeLabel(range)}` : ''} — no slide there has notes to read.`
     : micEstimate() + (range ? ` <strong>(${escapeHtml(rangeLabel(range))} only — everything else is left alone)</strong>` : '')}</div>
         ${offStepBlock()}
+        ${partLine(data.target)}
         ${slideRows()}
         ${beats > 0 && !bad ? fromRow() : ''}
         <div class="rec-line rec-slides-hint">Click a slide to start there: the slides before it keep their recording. Slides without notes are skipped.</div>
@@ -620,8 +731,11 @@ export function createRecorder(nx) {
     : undecided ? `decide the ${undecided === 1 ? 'slide' : `${undecided} slides`} out of step above to start · Esc closes` : 'Esc to close'}</span></div>`;
       wireFolderRow(card, (t) => {
         // the folder typed is the folder listed: its slides, its drift
+        const wasPart = partOf(micTarget?.dir)?.id ?? null;
         micTarget = { ...t, clash: planCard.micTracks.find((x) => x.dir === t.dir) ?? null, why: 'asked' };
         micFaceCrop = micFaceSpill = micFaceKey = micFaceZoom = undefined;
+        // another voice's folder is another part: list it, and say whose
+        if ((partOf(t.dir)?.id ?? null) !== wasPart) { micRelist(); repaintIntro(); return; }
         if (card.querySelector('.rec-cam-row')) repaintCamRow();
         const rows = card.querySelector('.rec-slides');
         if (rows) { rows.outerHTML = slideRows(); wireSlides(card); }
@@ -654,7 +768,8 @@ export function createRecorder(nx) {
       const sec = instance._sections?.[sl - 1];
       const title = sec ? slideTitle(sec, sl - 1, slideBody(sec)) : '';
       const divider = (text, cls = '') => `<div class="rec-cut${cls}"><span></span><span>${text}</span><span></span></div>`;
-      const pastHtml = past.map((b, k) => `<div class="rec-past"><span class="rec-tick" aria-hidden="true">✓</span> <span>${escapeHtml(b.text)}</span></div>`
+      const said = (b) => (b.partner ? `<span class="rec-who">${escapeHtml(b.partner)}:</span> ` : '');
+      const pastHtml = past.map((b, k) => `<div class="rec-past${b.partner ? ' rec-partner' : ''}"><span class="rec-tick" aria-hidden="true">${b.partner ? '' : '✓'}</span> <span>${said(b)}${escapeHtml(b.text)}</span></div>`
         + divider(`[click]${bySlide && cuts[first + k] != null ? ` · you pressed → at ${clockText(cuts[first + k])}` : ''}`)).join('');
       const nextCut = ahead.length
         ? divider(bySlide ? '[click] · press <kbd>→</kbd> here, keep talking' : '[click] · <kbd>→</kbd> ends this beat, the next is counted in', ' rec-cut-next')
@@ -669,6 +784,12 @@ export function createRecorder(nx) {
         '<span><kbd>Esc</kbd> finish · slides already done are kept</span>',
         runtime.remoteQr ? '<span class="rec-keys-dim">phone: next · retake</span>' : '',
       ].filter(Boolean).join('');
+      const keysPartner = [
+        `<span class="rec-keys-dim">${escapeHtml(beat.partner ?? '')} speaks · you are not recorded</span>`,
+        '<span><kbd>→</kbd> skip the line</span>',
+        `<span><kbd>←</kbd> ${nth > 1 ? 'previous slide' : 'start over'}</span>`,
+        '<span><kbd>Esc</kbd> finish · slides already done are kept</span>',
+      ].join('');
       const keysCount = [
         '<span class="rec-keys-dim">breathe in · the key you pressed is not in the take</span>',
         `<span><kbd>←</kbd> ${nth > 1 ? 'previous slide' : 'start over'}</span>`,
@@ -683,11 +804,12 @@ export function createRecorder(nx) {
         </div>
         <div class="rec-progress" role="img" aria-label="slide ${nth} of ${slides} in this take">${segs}</div>
         <div class="rec-title">${sl}${title ? ` · ${escapeHtml(title)}` : ''}</div>
-        <div class="rec-script">${pastHtml}<div class="rec-read">${escapeHtml(beat.text)}</div>${nextCut}${
-  ahead.length ? `<div class="rec-ahead">${ahead.map((b) => `<p>${escapeHtml(b.text)}</p>`).join('')}</div>` : ''}</div>
+        <div class="rec-script">${pastHtml}<div class="rec-read${beat.partner ? ' rec-partner' : ''}">${said(beat)}${escapeHtml(beat.text)}</div>${nextCut}${
+  ahead.length ? `<div class="rec-ahead">${ahead.map((b) => `<p${b.partner ? ' class="rec-partner"' : ''}>${said(b)}${escapeHtml(b.text)}</p>`).join('')}</div>` : ''}</div>
         ${note ? `<div class="rec-line rec-note">${note}</div>` : ''}
         <div class="rec-keys rec-keys-rec">${keysRec}</div>
-        <div class="rec-keys rec-keys-count">${keysCount}</div>`;
+        <div class="rec-keys rec-keys-count">${keysCount}</div>
+        <div class="rec-keys rec-keys-partner">${keysPartner}</div>`;
       if (micWorkspace) {
         const acts = document.createElement('div');
         acts.className = 'nw-review rec-acts';
@@ -890,7 +1012,10 @@ export function createRecorder(nx) {
     const footageSettings = { key: micFaceKey, zoom: micFaceZoom, crop: micFaceCrop, spill: micFaceSpill };
     let saveSettings = Object.values(footageSettings).some((v) => v !== undefined);
     let stopped = false;
-    const plans = list.map((sl) => recordPlan(notesSegs(sl), buildSteps(sl), notesDisplaySegs(sl)));
+    // your part of a dialogue: each beat another voice says carries its name,
+    // and a slide with none of yours is not walked
+    const plans = list.map((sl) => partPlan(sl, target.dir));
+    const mineIn = (plan) => plan.filter((b) => !b.partner);
     // where the take starts, and (the row's end, or --beats) stops; a slide
     // entered past its first beat, or ended before its last, is recorded in
     // part around what is kept
@@ -902,7 +1027,7 @@ export function createRecorder(nx) {
     let keep = null;
     if (partialAt >= 0) {
       if (!dir) { micRefuse(`recording part of a slide reads its other beats back from the folder, which needs the server: ${noServerReason()}`); return; }
-      keep = await loadBeats(list[partialAt], plans[partialAt], dir.name);
+      keep = await loadBeats(list[partialAt], plans[partialAt], dir.name, (b) => !b.partner);
       if (run !== micRun) return;
       if (typeof keep === 'string') { micRefuse(keep); return; }
     }
@@ -983,7 +1108,7 @@ export function createRecorder(nx) {
           return j;
         } catch (e) { faceWhy = `your face was not saved: ${String(e?.message ?? e)}`; return {}; }
       };
-      if (plan.length === 1 && plan[0].file == null) {
+      if (mineIn(plan).length === 1 && plan.length === 1 && plan[0].file == null) {
         const blob = await clips.get(0);
         return !!blob && !!(await post('kind=face', blob)).ok;
       }
@@ -991,14 +1116,14 @@ export function createRecorder(nx) {
         const blob = await clip;
         if (blob) await post(`kind=face&seg=${plan[k].file}`, blob);
       }
-      const j = await post(`kind=face-join&segs=${plan.map((b) => b.file).join(',')}`);
+      const j = await post(`kind=face-join&segs=${mineIn(plan).map((b) => b.file).join(',')}`);
       if (j.missing?.length) faceWhy = `slide ${sl} has no face: beat${j.missing.length === 1 ? '' : 's'} ${j.missing.join(', ')} ${j.missing.length === 1 ? 'was' : 'were'} recorded without the camera`;
       return !!j.ok;
     };
     // a slide's beats for the done card, each with its file and its length,
     // so one can be heard and redone alone; none for a slide of one beat
     const beatsOf = (plan, pcm, rate) => (plan.length > 1
-      ? plan.map((b, k) => ({ file: b.file, text: b.text, secs: pcm.get(k) ? secsOf(pcm.get(k), rate) : 0 }))
+      ? plan.map((b, k) => (b.partner ? null : { file: b.file, text: b.text, secs: pcm.get(k) ? secsOf(pcm.get(k), rate) : 0 })).filter(Boolean)
       : []);
     let s = from.s;
     slides: while (s < list.length) {
@@ -1032,6 +1157,24 @@ export function createRecorder(nx) {
       for (let i = first; i <= last; i++) {
         const beat = plan[i];
         instance.goto(sl, beat.step);
+        if (beat.partner) {
+          // another voice's line: the deck steps, it plays, and the take
+          // goes on at your next beat, counted in again
+          renderMicCard('capture', {
+            sl, nth: s + 1, slides: list.length, beat, i, of: plan.length, note: null, first, offStep: null,
+            bySlide, ahead: plan.slice(i + 1, last + 1), past: plan.slice(first, i), cuts, canEdit: false,
+          });
+          const how = await sayPartner(sl, beat, beat.partnerEntry, run);
+          if (run !== micRun) return;
+          if (how === 'stop') { stopped = true; break slides; }
+          if (how === 'back') {
+            if (!bySlide && i > first) { takes.length = 0; i = first - 1; continue; }
+            back = true;
+            break;
+          }
+          countAgain = true;
+          continue;
+        }
         renderMicCard('capture', {
           sl, nth: s + 1, slides: list.length, beat, i, of: plan.length, note, first, offStep: off ? clickCounts(off) : null,
           bySlide, ahead: plan.slice(i + 1, last + 1), past: plan.slice(first, i), cuts, canEdit: !!dir,
@@ -1042,7 +1185,7 @@ export function createRecorder(nx) {
         countAgain = false;
         if (run !== micRun) return;
         if (how === 'go') {
-          micRolling = bySlide && i < last;
+          micRolling = bySlide && i < last && !plan[i + 1]?.partner;
           how = await captureBeat();
           if (how === 'next') cuts[i] = Date.now() - micTakeT0;
         }
@@ -1108,7 +1251,11 @@ export function createRecorder(nx) {
           // capture it is part of.
           pending.set(i, micTake);
           pendingFace.set(i, micTakeFace);
-          if ((bySlide || micWorkspace) && i < last) continue;
+          // …until your last beat in the range: one after it that another
+          // voice says is never reached by a take, and must not hold this one
+          let lastOwn = last;
+          while (lastOwn > i && plan[lastOwn].partner) lastOwn--;
+          if ((bySlide || micWorkspace) && i < lastOwn) continue;
           const rate = micCtx?.sampleRate ?? keep.rate;
           if (!await reviewWorkspaceTake(sl, [...pending.values()].flat(), rate, [...pending].map(([k, pcm]) => ({ text: plan[k].text, pcm })))) {
             if (run !== micRun) return;
@@ -1122,18 +1269,18 @@ export function createRecorder(nx) {
             redone.add(k);
           }
           pending.clear();
-          const wholePcm = plan.flatMap((_, k) => keep.pcm.get(k));
+          const wholePcm = plan.flatMap((_, k) => keep.pcm.get(k) ?? []);
           const whole = await saveRecording(sl, 'wav', stitchWav(wholePcm, rate), dir);
           if (run !== micRun) return;
           const face = await saveFace(sl, plan, new Map(pendingFace));
           pendingFace.clear();
           if (run !== micRun) return;
           saved.set(sl, { files: redone.size + 1, segmented: true, toDisk: whole, secs: secsOf(wholePcm, rate), note: noteShort, again: saved.has(sl), beats: beatsOf(plan, keep.pcm, rate), face });
-          await saveMicManifest(sl, plan.map((b) => b.file), face);
+          await saveMicManifest(sl, mineIn(plan).map((b) => b.file), face);
           if (run !== micRun) return;
           continue;
         }
-        takes.push({ file: beat.file, pcm: micTake, face: micTakeFace });
+        takes.push({ k: i, file: beat.file, pcm: micTake, face: micTakeFace });
       }
       if (back) {
         let p = s - 1;
@@ -1157,7 +1304,7 @@ export function createRecorder(nx) {
       // …and no trailing slide pause either: advanceFrom holds it at play
       // time, and a take that carried it as well held every slide twice.
       const chunks = takes.flatMap((t) => t.pcm);
-      if (!await reviewWorkspaceTake(sl, chunks, rate, takes.map((t, k) => ({ text: plan[k]?.text ?? '', pcm: t.pcm })))) {
+      if (!await reviewWorkspaceTake(sl, chunks, rate, takes.map((t) => ({ text: plan[t.k]?.text ?? '', pcm: t.pcm })))) {
         if (run !== micRun) return;
         continue;
       }
@@ -1168,7 +1315,7 @@ export function createRecorder(nx) {
       done.secs = secsOf(chunks, rate);
       done.note = noteShort;
       done.again = saved.has(sl);
-      done.beats = beatsOf(plan, new Map(takes.map((t, k) => [k, t.pcm])), rate);
+      done.beats = beatsOf(plan, new Map(takes.map((t) => [t.k, t.pcm])), rate);
       if (run !== micRun) return;
       // …and one file per beat, which is what lets the recording step the
       // builds. Never carrying the slide's trailing pause: `advanceFrom`
@@ -1181,7 +1328,7 @@ export function createRecorder(nx) {
         done.files++;
         done.segmented = true;
       }
-      done.face = await saveFace(sl, plan, new Map(takes.map((t, k) => [k, t.face])));
+      done.face = await saveFace(sl, plan, new Map(takes.map((t) => [t.k, t.face])));
       if (run !== micRun) return;
       saved.set(sl, done);
       await saveMicManifest(sl, takes.map((t) => t.file).filter((f) => f != null), done.face);
@@ -1347,6 +1494,8 @@ export function createRecorder(nx) {
         micTarget = editBase() == null ? null
           : dir ? { dir, label: label ?? 'My voice', why: 'asked', clash: tracks.find((x) => dirKey(x.dir) === dir) ?? null }
             : targetFor({ mine: true }, tracks);
+        // a voice's folder in a dialogue walks that voice's part: the plans follow the folder
+        if (partOf(micTarget?.dir)) micRelist();
         repaintIntro();
         return camReady;
       })
@@ -1368,6 +1517,7 @@ export function createRecorder(nx) {
     micWorkspace = null;
     finishReview?.(false);
     micRun++;                  // invalidate any loop in flight
+    stopPartner();
     endBeat('stop');           // …and unblock it, so its finally runs
     micEdit?.(null);           // …or the edit box it is waiting on
     closeMic();
@@ -1407,6 +1557,13 @@ export function createRecorder(nx) {
         return false;
       }
       if (e.target?.closest?.('.face-crop-controls') && e.key !== 'Escape') return false;
+      if (micView === 'capture' && micPhase === 'partner') {
+        // another voice's line plays: → skips it, ← goes back, Esc finishes
+        if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ' || e.key === 'PageDown') endBeat('next');
+        else if (e.key === 'ArrowLeft' || e.key === 'PageUp') endBeat('back');
+        else if (e.key === 'Escape') closeMicRecorder();
+        return true;
+      }
       if (micView === 'capture') {
         // → / Enter / ⎵ all end the beat. Space is the universal advance key
         // in a presentation, and binding it to "discard that take" is a trap
