@@ -64,13 +64,13 @@ engineMode({
       r.missingNamesTheFile = /no-such-image\.png/.test(found.find((f) => f.slide === 10)?.message ?? '');
       r.levels = found.find((f) => f.rule === 'missing-media')?.level === 'error' && found.find((f) => f.rule === 'dense')?.level === 'warn';
       // voice marks (SPEC DIALOGUE), read off the notes as they are now: a voice
-      // the deck does not list, and a beat that two voices say
+      // the deck does not list is reported, a beat that two voices say is turns
       const voiced = Object.assign(document.createElement('aside'), { className: 'notes', innerHTML: '<p>Question?</p><p data-voice="batchy">Answer.</p>' });
       secs[0].append(voiced);
       const marks = deck.check().filter((f) => f.slide === 1);
       voiced.remove();
-      r.voiceMarksChecked = marks.map((f) => f.rule).join(',') === 'unknown-voice,beat-voices'
-        && /put a \[click\] between them/.test(marks[1]?.message ?? '') && deck.check().every((f) => f.slide !== 1);
+      r.voiceMarksChecked = marks.map((f) => f.rule).join(',') === 'unknown-voice'
+        && deck.check().every((f) => f.slide !== 1);
 
       // the behind toast is a POINTER (PRESENTING_EDITING): one line, and
       // a button that opens the panel on the row for it
