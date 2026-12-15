@@ -54,6 +54,12 @@ test('the QR is offered only when a remote is actually running', () => {
   assert.equal(speakerState(fakeDeck({ __remoteQr: url }), 'deck.html').qr, null);
 });
 
+test('speakerState: a line you say yourself while the narration waits for it, else null (DIALOGUE)', () => {
+  assert.equal(speakerState(fakeDeck(), 'deck.html').yourLine, null);
+  const line = { words: 'And who reads them?', next: 'Batchy' };
+  assert.deepEqual(speakerState(fakeDeck(), 'deck.html', { yourLine: line }).yourLine, line);
+});
+
 test('state carries the position the popup renders from', () => {
   const st = speakerState(fakeDeck(), 'deck.html');
   assert.equal(st.slide, 1);

@@ -658,7 +658,10 @@
       // its own (art in the page), the presenter is seen by nobody
       // voices&listen: no voice sets a presence, and the deck has a character,
       // which mouths the presenter and listens while Batchy speaks
-      if (params.has('listen')) cfg.narration.character = { mode: 'viseme' };
+      if (params.has('listen') || params.has('yours')) cfg.narration.character = { mode: 'viseme' };
+      // voices&yours: you say the presenter's lines yourself, chosen for this tab before the deck loads
+      if (params.has('yours')) sessionStorage.setItem('decklight-yours:' + location.pathname, 'presenter');
+      else sessionStorage.removeItem('decklight-yours:' + location.pathname);
       // its art by URL, as SPEC's example gives it: fetched, so it arrives late
       // (a data: URL, since this page is a file and may not fetch its neighbours)
       if (params.has('screen') || params.has('camera')) {
@@ -672,7 +675,7 @@
       if (params.has('labels')) cfg.narration.labels = true;
       const first = document.querySelector('.decklight > section');
       // voices&turns: beat two is three turns, the presenter, Batchy, the presenter
-      first.querySelector('aside.notes').innerHTML = params.has('turns')
+      first.querySelector('aside.notes').innerHTML = params.has('turns') || params.has('yours')
         ? '<p>Hello from me. [click]</p><p>Ask a thing</p><p data-voice="batchy">Hi, I am Batchy.</p><p data-voice="presenter">Back to me.</p>'
         : '<p>Hello from me. [click]</p><p data-voice="batchy">Hi, I am Batchy.</p>';
       first.insertAdjacentHTML('beforeend', '<p data-build>Second</p>');
@@ -2489,6 +2492,63 @@
           r.captions = [...shown];
           r.neverCaptioned = r.captions.length > 0 && r.captions.every((t) => !t.includes('⟨'));
           r.PASS = r.heldTheMark && r.saidBoth && r.neverSpoken && r.neverCaptioned;
+          sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
+          return;
+        }
+
+        if (mode === 'voices' && params.has('yours')) {
+          // A voice you say yourself (SPEC DIALOGUE): the presenter's lines are
+          // never asked of the bridge; at each the narration shows it, the
+          // character listens, the speaker view has it, and it waits for →.
+          // Beat 2 is your line, Batchy's, your line: → goes on within it, ←
+          // at your second line says Batchy's again.
+          const character = document.querySelector('.decklight').__decklight.character;
+          const caps = [];
+          press('c', document.body);
+          const capWatch = setInterval(() => {
+            const t = document.querySelector('.decklight-captions')?.textContent;
+            if (t && caps[caps.length - 1] !== t) caps.push(t);
+          }, 10);
+          const yourLine = () => window.__decklightBridge?.getState?.().yourLine ?? null;
+          const mine = /Hello from me|Ask a thing|Back to me/;
+          const rest = () => new Promise((ok) => setTimeout(ok, 700));
+          deck.toggleNarration();                                    // V
+          await until(() => caps.includes('Hello from me.'), 6000);
+          await rest();
+          r.heldAtFirst = deck.state.step === 0 && yourLine()?.words === 'Hello from me.';
+          r.listensWhileYouSpeak = character.listening === true;
+          r.nextIsYouAgain = yourLine()?.next === 'presenter';
+          press('ArrowRight', document.body);                         // → ends the step: the next build
+          await until(() => caps.includes('Ask a thing'), 6000);
+          await rest();
+          r.heldInBeat = deck.state.step === 1 && yourLine()?.words === 'Ask a thing' && yourLine()?.next === 'Batchy';
+          r.batchyNotYet = !bodies.some((b) => /Batchy/.test(b.text ?? '')) || !caps.includes('Hi, I am Batchy.');
+          press('ArrowRight', document.body);                         // → within the beat: Batchy speaks
+          await until(() => caps.includes('Back to me.'), 8000);
+          await rest();
+          r.wentOnInBeat = deck.state.step === 1 && caps.includes('Hi, I am Batchy.') && yourLine()?.words === 'Back to me.';
+          press('ArrowLeft', document.body);                          // ← Batchy's line again
+          await until(() => caps.lastIndexOf('Hi, I am Batchy.') > caps.indexOf('Back to me.'), 6000);
+          await until(() => caps.lastIndexOf('Back to me.') > caps.lastIndexOf('Hi, I am Batchy.'), 6000);
+          r.saidAgain = deck.state.step === 1 && caps.lastIndexOf('Hi, I am Batchy.') > caps.indexOf('Back to me.');
+          clearInterval(capWatch);
+          r.caps = caps;
+          r.neverAsked = bodies.every((b) => !mine.test(b.text ?? ''));
+          r.batchyByItsVoice = bodies.filter((b) => /Batchy/.test(b.text ?? '')).every((b) => b.voice === 'Puck');
+          deck.toggleNarration();                                    // V off: the hold lets go
+          await rest();
+          r.letGo = yourLine() === null && deck.narration.status().narrating === false;
+          // the choice is in Voices in this deck, and None hands every line back
+          deck.narration.openPicker('workspace-voice');
+          const W = '.decklight-narr-workspace';
+          await until(() => document.querySelector(W + ' .nw-yours'));
+          const pressed = () => [...document.querySelectorAll(W + ' .nw-yours button')].find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent;
+          r.choiceShown = pressed() === 'presenter';
+          [...document.querySelectorAll(W + ' .nw-yours button')].find((b) => b.textContent === 'None')?.click();
+          await until(() => pressed() === 'None');
+          r.noneClears = pressed() === 'None' && sessionStorage.getItem('decklight-yours:' + location.pathname) === null;
+          r.PASS = r.heldAtFirst && r.listensWhileYouSpeak && r.nextIsYouAgain && r.heldInBeat && r.batchyNotYet
+            && r.wentOnInBeat && r.saidAgain && r.neverAsked && r.batchyByItsVoice && r.letGo && r.choiceShown && r.noneClears;
           sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
           return;
         }

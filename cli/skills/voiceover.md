@@ -313,6 +313,10 @@ captioned or counted as a beat.
 - **Speaker labels.** `"labels": true` in `narration` puts each voice's
   name before its words in captions, subtitles and the transcript
   (`Batchy: …`). Off by default.
+- **A voice the presenter says live** is not a config: whoever presents picks
+  **Lines I say myself** under the voices, and the live voice waits at those
+  lines for →. Write that voice's lines as they would be said, the same as
+  any other voice, so the deck still plays in full for everyone else.
 - **Every voice the notes name is listed.** A voice the deck does not list,
   or that nobody performs, is read by the default voice, and `check` says so
   (`unknown-voice`).

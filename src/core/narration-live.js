@@ -451,6 +451,74 @@ export function createLiveVoice(nx) {
   /** Does this deck put each voice's name before its words (`narration.labels`, DIALOGUE)? */
   const labelsOn = () => wantsLabels(config.narration);
   /**
+   * The voice whose lines you say yourself while presenting (DIALOGUE): chosen
+   * for this presentation under Voices in this deck, never written into the
+   * deck, and kept for this tab only, so a reload mid-talk keeps it and the
+   * deck anyone else opens is narrated in full. The live voice says nothing of
+   * it: at its lines it shows them, and waits for →.
+   */
+  const yoursKey = 'decklight-yours:' + location.pathname;
+  let yours = (() => { try { return sessionStorage.getItem(yoursKey) || null; } catch { return null; } })();
+  /** Your voice, while the deck still has it; else null. */
+  const yourVoice = () => (yours && voicesOfDeck()?.some((v) => v.id === yours) ? yours : null);
+  function setYourVoice(id) {
+    yours = id || null;
+    try { if (yours) sessionStorage.setItem(yoursKey, yours); else sessionStorage.removeItem(yoursKey); } catch { /* private mode */ }
+    // the step on screen is planned again: from your line, or from the voice now saying it
+    if (narrating && narrSet?.live) playLive();
+  }
+  /** Is sentence `i` of a step's plan (stepAudio) one of your lines? */
+  const isYours = (plan, i) => { const me = yourVoice(); return !!me && plan.whoOf?.[i] === me; };
+  /** Who is on screen while you say your line: the deck's character listens, your camera is not filmed. */
+  function yourPresence() {
+    const p = beatPresence(voicesOfDeck(), yourVoice());
+    if (!p) return null;
+    if (p.kind === 'deck') return { kind: 'deck', listening: true };
+    return p.kind === 'camera' ? { kind: 'nobody' } : p;
+  }
+  /** Who speaks after sentence `j - 1` of step `step`: later in the step, else at the next step or slide. */
+  function voiceAfter(sl, step, plan, j) {
+    if (j < plan.sentences.length) return plan.whoOf?.[j] ?? null;
+    for (let s = sl, st = step + 1; s <= instance.state.totalSlides; s++, st = 0) {
+      for (; st <= buildSteps(s); st++) {
+        const next = stepAudio(s, st);
+        if (next.sentences.length) return next.whoOf?.[0] ?? voicesOfDeck()?.[0]?.id ?? null;
+      }
+    }
+    return null;
+  }
+  /**
+   * Hold the narration at your line until you are done with it: → goes on
+   * (within the beat when other lines follow yours, else to the next build as
+   * always), ← says the other voice's line before yours again when it is in
+   * this step (else goes back as always). Resolves 'on', 'done', the sentence
+   * to say again, or 'gone' when the deck moved or the narration stopped.
+   */
+  function waitForYou(stale, { mid, back }) {
+    return new Promise((done) => {
+      const finish = (answer) => {
+        clearInterval(poll);
+        if (nx.runtime?.stepHook === hook) nx.runtime.stepHook = null;
+        done(answer);
+      };
+      const hook = (dir) => {
+        if (dir > 0) { finish(mid ? 'on' : 'done'); return mid; }
+        if (back != null) { finish(back); return true; }
+        finish('gone');
+        return false;
+      };
+      const poll = setInterval(() => { if (stale()) finish('gone'); }, TIMER.pausePoll);
+      if (nx.runtime) nx.runtime.stepHook = hook;
+    });
+  }
+  /** What the speaker view shows of your line (speaker.js), and tells it. */
+  function showYourLine(line) {
+    if (nx.runtime) {
+      nx.runtime.yourLine = line;
+      nx.runtime.notifySpeaker?.();
+    }
+  }
+  /**
    * A slide's beats as captions and the transcript show them: as written, or
    * with speaker labels each beat's voice before it, and in a beat in turns
    * each turn's (`Batchy: …`). `display` keeps the paragraph breaks captions
@@ -808,8 +876,10 @@ export function createLiveVoice(nx) {
         // folded sentences to synthesize one at a time as they are reached.
         // The sentences ride along: the key needs their text, and this is
         // the one segmentation of the step for the whole window.
-        const sentences = stepSentences(sl, step);
-        for (let i = 0; i < sentences.length && out.length < count; i++) out.push([sl, step, i, sentences[i]]);
+        const plan = stepAudio(sl, step);
+        const sentences = plan.sentences;
+        // your own lines are said by you: nothing to synthesize (DIALOGUE)
+        for (let i = 0; i < sentences.length && out.length < count; i++) if (!isYours(plan, i)) out.push([sl, step, i, sentences[i]]);
       }
       sl += 1;
       step = 0;
@@ -992,7 +1062,8 @@ export function createLiveVoice(nx) {
       return;
     }
     warnSegOverflow(sl);
-    const { sentences, before, after, bare } = stepAudio(sl, step);
+    const plan = stepAudio(sl, step);
+    const { sentences, before, after, bare } = plan;
     const stale = () => gen !== segGen || !narrating || !narrSet?.live || instance.state.slide !== sl || instance.state.step !== step;
     if (!sentences.length) {
       // a build beat with no words — reveal the next step after a pause, or
@@ -1021,6 +1092,34 @@ export function createLiveVoice(nx) {
           await new Promise((r) => setTimeout(r, TIMER.pausePoll));
         }
         if (stale()) return;
+        // Your line (DIALOGUE): shown, never said by the voice, and held until →.
+        // The run of your sentences from here is one line; the caption is its
+        // words, the character listens, the speaker view shows it and who is next.
+        if (isYours(plan, i)) {
+          // after the build that started this chain has landed: it clears the caption
+          await new Promise((r) => setTimeout(r, 0));
+          if (stale()) return;
+          let j = i;
+          while (j < sentences.length && isYours(plan, j)) j++;
+          const words = sentences.slice(i, j).map(stripAudioTags).join(' ');
+          const voices = voicesOfDeck();
+          nx.setCaption(labelsOn() ? `${voiceLabel(voices, yourVoice())}: ${words}` : words);
+          character.presence(yourPresence());
+          const next = voiceAfter(sl, step, plan, j);
+          const line = { words, next: next ? voiceLabel(voices, next) : null };
+          showYourLine(line);
+          // ← says again the other voice's lines just before yours, when they are in this step
+          let back = null;
+          if (i > 0) { back = i - 1; while (back > 0 && !isYours(plan, back - 1) && plan.whoOf?.[back - 1] === plan.whoOf?.[i - 1]) back--; }
+          let answer;
+          // taken down only if it is still this line: → may already have shown the next one
+          try { answer = await waitForYou(stale, { mid: j < sentences.length, back }); } finally { if (nx.runtime?.yourLine === line) showYourLine(null); }
+          if (answer === 'gone' || answer === 'done') return;
+          if (typeof answer === 'number') { i = answer - 1; continue; }
+          spoke++;
+          i = j - 1;
+          continue;
+        }
         // ⟨PAUSE⟩ at the head of the beat: the build has landed, let it sit
         if (before[i] && !(await holdFor(before[i] * markerPause(sl), stale))) return;
         const key = sentenceKey(sl, step, i, sentences[i]);
@@ -1207,6 +1306,8 @@ export function createLiveVoice(nx) {
     liveStyle,
     voicesOfDeck,
     beatVoice,
+    yourVoice,
+    setYourVoice,
     get bufferGen() { return bufferGen; },
     set bufferGen(v) { bufferGen = v; },
     get chainActive() { return chainActive; },
