@@ -337,6 +337,7 @@ for (const mode of (only.length ? MODES.filter((m) => only.includes(m) || only.i
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${mode.padEnd(8)} the presenter's beat by the picker's voice=${r.presenterByPicker}`
       + ` · batchy's by its own engine, voice and style=${r.batchyByItsVoice} · the mark never said=${r.markNeverSaid}`
       + ` · Who speaks says 2 voices=${r.headerSaysTwo} · rows in config order=${r.rowsInOrder} · performers named=${r.saysPerformers}`
+      + (r.rebuilt !== undefined ? ` · the joined track says why=${r.joinedSaysWhy} · rebuilt=${r.rebuilt}` : '')
       + (r.addedOne !== undefined ? ` · a bad id refused=${r.refusesABadId} · added=${r.addedOne} · given a performer=${r.gavePerformer} · rows follow=${r.rowsFollow} · all taken off=${r.tookAllOff} · one voice again=${r.oneVoiceAgain}` : '')
       + (r.exception ? ` · ${r.exception.split('\n')[0]}` : ''));
     continue;

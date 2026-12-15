@@ -8,7 +8,9 @@
 // voice for the whole deck. Change… and Choose… list the performers the panel
 // already knows (your recordings, the AI voices saved with the deck, the AI
 // voice in the picker) for that voice alone, and saving one writes that
-// voice's entry in the deck's configuration, through the edit server.
+// voice's entry in the deck's configuration, through the edit server. Under
+// the voices, the joined track (voices/dialogue): what of it is out of date,
+// and Rebuild, which the edit server does in the background.
 
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { deckVoices, isVoiceId, notesVoices, performedBy } from '../../shared/voice-marks.mjs';
@@ -44,6 +46,22 @@ export function onScreenSaid(entry) {
   return 'nobody on screen';
 }
 
+/** Why one beat of the joined track is out of date, as its line says it. */
+export function beatOutSaid(d) {
+  const where = d.beat ? `slide ${d.slide}, beat ${d.beat}` : `slide ${d.slide}`;
+  switch (d.why) {
+    case 'missing': return `${where}: ${d.said ? 'not built yet' : 'not recorded'}`;
+    case 'take': return `${where}: the notes changed since it was recorded`;
+    case 'text': return `${where}: the notes changed`;
+    case 'voice': return `${where}: the voice changed (${d.was} → ${d.now})`;
+    case 'source': return `${where}: performed by someone else since`;
+    default: return `${where}: out of date`;
+  }
+}
+
+/** What Rebuild can mend: everything but a take nobody has recorded yet. */
+const rebuildable = (d) => !(d.why === 'take' || (d.why === 'missing' && !d.said));
+
 /**
  * The view, for the studio's Who speaks. `ctx` is the panel's: `config`,
  * `editBase`, `instance`, `narrSets`, `isMine`, `knownOf`, `voiceName`,
@@ -55,6 +73,9 @@ export function createVoicesView(ctx) {
   let choosing = null;   // the voice whose performer is being chosen
   let adding = false;    // the id field of Add a voice… is open
   let leaving = false;   // One voice for the whole deck… asks once more
+  let joined = null;     // the edit server's answer about the joined track, once asked
+  let asking = false;    // a question about it is on its way
+  let polling = null;    // the timer that follows a build
 
   const voices = () => deckVoices(config.narration) ?? [];
   const readOnly = () => (editBase() == null ? 'Open the deck in write mode to change its voices.' : '');
@@ -173,6 +194,76 @@ export function createVoicesView(ctx) {
     setTimeout(() => field.focus(), 0);
   }
 
+  /** Ask the edit server about the joined track; follow a build until it ends. */
+  async function askJoined() {
+    if (asking || editBase() == null) return;
+    asking = true;
+    try {
+      const r = await deckFetch(editBase() + EDIT_ROUTES.getNarrationTracks.path);
+      const j = await r.json();
+      joined = j?.dialogue ?? { none: true };
+    } catch { joined = { none: true }; }
+    asking = false;
+    clearTimeout(polling);
+    if (joined?.job?.running) polling = setTimeout(askJoined, 1000);
+    ctx.rerender();
+  }
+
+  /** Rebuild: the beats out of step, in the background. */
+  async function rebuild() {
+    try {
+      const r = await deckFetch(editBase() + EDIT_ROUTES.postNarrationDialogue.path, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+      });
+      const reply = await r.json().catch(() => ({}));
+      if (!r.ok || reply.ok === false) throw new Error(reply.error ?? 'Could not rebuild the joined track.');
+      joined = { ...(joined ?? {}), job: reply.job };
+    } catch (e) { toast(e.message, TOAST.normal); }
+    ctx.rerender();
+    clearTimeout(polling);
+    polling = setTimeout(askJoined, 600);
+  }
+
+  /** The joined track: where it is, what is out of date, and Rebuild. */
+  function renderJoined(body) {
+    const group = workspaceGroup(body, 'The joined track');
+    const line = document.createElement('p');
+    line.className = 'nw-joined';
+    group.append(line);
+    if (editBase() == null) { line.textContent = 'Open the deck in write mode to build it: decklight narrate does it too.'; return; }
+    if (!joined) { line.textContent = 'Looking…'; askJoined(); return; }
+    if (joined.none) { line.textContent = 'The edit server did not say.'; return; }
+    const job = joined.job;
+    const out = joined.out ?? [];
+    const fixable = out.filter(rebuildable);
+    if (job?.running) line.textContent = `${joined.dir}/: building…${job.built ? ` ${job.built} beat${job.built === 1 ? '' : 's'} so far` : ''}`;
+    else if (job?.error) line.textContent = `${joined.dir}/: not built. ${job.error}`;
+    else if (!joined.built) line.textContent = `${joined.dir}/: not built yet. Every beat in its own voice, joined into one track the deck plays and exports.`;
+    else if (!out.length) line.textContent = `${joined.dir}/: in step with the notes${joined.listed ? '' : ', but the deck does not play it yet'}.`;
+    else line.textContent = `${joined.dir}/: ${out.length} beat${out.length === 1 ? '' : 's'} out of date.`;
+    if (out.length && !job?.running) {
+      const list = document.createElement('ul');
+      list.className = 'nw-joined-out';
+      for (const d of out.slice(0, 4)) {
+        const li = document.createElement('li');
+        li.textContent = beatOutSaid(d);
+        list.append(li);
+      }
+      if (out.length > 4) list.append(Object.assign(document.createElement('li'), { textContent: `and ${out.length - 4} more` }));
+      group.append(list);
+    }
+    const unfixed = out.length - fixable.length;
+    const label = joined.built ? 'Rebuild' : 'Build';
+    const go = workspaceButton(job?.running ? 'Building…' : label, rebuild,
+      job?.running ? 'It is being built.' : readOnly() || (joined.built && !fixable.length && joined.listed ? 'Nothing Rebuild can mend is out of date.' : ''));
+    group.append(go);
+    if (unfixed) {
+      const why = document.createElement('small');
+      why.textContent = `${unfixed} beat${unfixed === 1 ? ' needs' : 's need'} a recording first: Record, then Rebuild.`;
+      group.append(why);
+    }
+  }
+
   /** The view itself, into the studio's body. */
   function render(body) {
     if (choosing) return renderChoosing(body, choosing);
@@ -202,6 +293,7 @@ export function createVoicesView(ctx) {
       }));
     }
     renderAdd(group);
+    renderJoined(body);
     const one = workspaceButton(leaving ? `Take off the ${list.length} voices? The @voice: marks stay in the notes` : 'One voice for the whole deck…', async () => {
       if (!leaving) { leaving = true; ctx.rerender(); return; }
       leaving = false;
@@ -220,6 +312,8 @@ export function createVoicesView(ctx) {
     active: () => voices().length > 0,
     /** What Who speaks answers in the panel's header. */
     said: () => `${voices().length} voice${voices().length === 1 ? '' : 's'}`,
-    reset() { choosing = null; adding = false; leaving = false; },
+    reset() { choosing = null; adding = false; leaving = false; joined = null; clearTimeout(polling); },
+    /** Forget what the server said of the joined track, so the next render asks again (a take was kept). */
+    refresh() { joined = null; },
   };
 }

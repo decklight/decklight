@@ -11,7 +11,7 @@
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { CLICK_MARK, spoken, stripAudioTags, voicedPauses } from '../../shared/sentences.mjs';
 import { TONES, cutNote } from '../../shared/tone-cue.mjs';
-import { beatPerformers, deckVoices, performedBy } from '../../shared/voice-marks.mjs';
+import { beatPerformers, deckVoices, performedBy, voiceStyle } from '../../shared/voice-marks.mjs';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
 import { createCharacter } from './character.js';
 import { TIMER, TOAST } from './durations.js';
@@ -454,11 +454,10 @@ export function createLiveVoice(nx) {
     if (!own && !engineCaps.has(entry.engine)) probeVoiceEngines();   // a voice the panel just gave an engine
     const caps = own ? { audioTags: liveAudioTags } : engineCaps.get(entry.engine);
     if (caps === false) return liveVoiceRequest();
-    const tone = TONES.find(([label]) => label === entry.style);
     return {
       engine: entry.engine, model: entry.model ?? (own ? liveModel : null), voice: entry.voice ?? entry.voiceId,
       ...(entry.voiceId ? { voiceId: entry.voiceId } : {}),
-      style: tone ? (entry.engine === 'elevenlabs' ? tone[2] : tone[1]) : (entry.style ?? ''),
+      style: voiceStyle(entry),
       audioTags: caps?.audioTags ?? false,
     };
   }

@@ -3272,6 +3272,7 @@ const WRITE_LABELS = {
   '/deck/edit/narration': 'narration track saved',
   '/deck/edit/narration/record': 'narration recorded',
   '/deck/edit/narration/delete': 'narration voice deleted',
+  '/deck/edit/narration/dialogue': 'joined track built',
   '/deck/edit/element/remove': 'element removed',
   '/deck/edit/element/content': 'element content saved',
   '/deck/edit/element/effect': 'build effect set',
