@@ -7,6 +7,7 @@ import { oneline } from './git.mjs';
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { priorSlideTexts, slideTexts, staleSlides, trackDrift } from '../tools/narration-manifest.mjs';
 import { deckFamily, ownsTrack, readManifest, tracksRoot } from '../tools/deck-family.mjs';
+import { oddTakes } from '../tools/take-check.mjs';
 import { applyPlans, planFolder, planMoves, realignMoves, trackScripts, voiceFolders } from '../tools/voice-renumber.mjs';
 import { visemesWhyNot } from '../tools/lipsync-config.mjs';
 import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
@@ -364,6 +365,7 @@ export function createRecordings(srv) {
       if (wav.length && mineToList(rel)) {
         let engine = null; let voice = null; let voiceId = null; let model = null; let style = null; let manifest = false; let stale = 0; let mine = false;
         let drift = [];
+        let odd = [];
         let realign = null;
         let faces = [];
         let faceKey, faceZoom, faceCrop, faceSpill;
@@ -391,6 +393,9 @@ export function createRecordings(srv) {
             // the panel offers to place it only where there is one
             faces = m.slides.map((e, i) => (e?.face === true ? i + 1 : null)).filter(Boolean);
             if (faces.length) mine = true;
+            // …and an engine's clips whose length does not fit their words
+            // (#1005): a repeated or dropped phrase, worth a listen
+            if (!mine) odd = oddTakes(resolve(root2, rel), engine);
           }
         } catch { /* a folder recorded by hand has no manifest, and needs none */ }
         seen.push({
@@ -412,6 +417,7 @@ export function createRecordings(srv) {
           manifest,
           mine,
           drift,
+          odd,
           faces,
           ...(faceKey ? { faceKey } : {}), ...(faceZoom ? { faceZoom } : {}), faceCrop, faceSpill,
           // the clips with no viseme sidecar beside them: what the drawn

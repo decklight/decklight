@@ -722,7 +722,7 @@ export function createNarration({
   });
   const {
     knownOf, readFaceTrack, syncCamera, dirKey, filmedOf, narrKnown, rememberTracks, useVoice,
-    voiceName, armRevoice, driftOf, driftWhy, engineName, fixAct, isMine, onScreen, openVoiceCard,
+    voiceName, armRevoice, driftOf, oddOf, driftWhy, engineName, fixAct, isMine, onScreen, openVoiceCard,
     revoiceWhy, voiceLine, LIBRARY_URL, ON_SCREEN, PREVIEW_DEFAULT, addLibraryVoice, applyCharacter,
     cardFacts, cardTags, chooseTrackVoice, confirmRevoice, deckLang, lipsFact, lipsRow, lipsStale,
     missingTrackVoice, nowSaid, onScreenRows, openLibrary, previewClip, previewSlide,
@@ -799,7 +799,7 @@ export function createNarration({
     answered, applyCharacter, applyLive, armDeleteVoice, armRevoice, autoChoice, beatNow, captions,
     cardFacts, cardTags, changeCaptionSize, changeNarrRate, chapters, character, chooseTrackVoice,
     commitNarrRow, confirmDeleteVoice, confirmRevoice, cornerSaid, cropControls, debugLog,
-    deckCorner, deckLang, dirKey, donePanel, driftOf, driftWhy, editBase, editReady, engineName,
+    deckCorner, deckLang, dirKey, donePanel, driftOf, oddOf, driftWhy, editBase, editReady, engineName,
     exportVideo, facePlacing, filmRow, filmedOf, fixAct, flushScript, footageEdits, forEngine,
     instance, isMine, knownOf, lipsFact, lipsRow, lipsStale, manifestFlavor, missingTrackVoice,
     narrBack, narrExpanded, narrKnown, narrSets, notesText, nowSaid, onBrowser, onScreen,
