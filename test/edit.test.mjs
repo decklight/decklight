@@ -4431,3 +4431,36 @@ test('agent output preserves a UTF-8 character split between writes', async (t) 
   const state = await agentSettled(base);
   assert.equal(state.agentAsks.at(-1).tail, result);
 });
+
+// ── a take not the length of its words is listed for a listen (#1005) ──────
+test('the track list names an engine track\'s clips whose length does not fit their script', async (t) => {
+  const dir = tmp(t);
+  writeFileSync(path.join(dir, 'deck.html'), DECK);
+  const { base } = await startEdit(t, dir, { env: { PATH: dir } });
+  const v = path.join(dir, 'voices', 'gilles');
+  mkdirSync(v, { recursive: true });
+  // 16-bit mono at 24 kHz: `seconds` of silence, with a header that says so
+  const wavOf = (seconds) => {
+    const n = 2 * Math.round(seconds * 24000);
+    const h = Buffer.alloc(44);
+    h.write('RIFF', 0); h.writeUInt32LE(36 + n, 4); h.write('WAVE', 8);
+    h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+    h.writeUInt32LE(24000, 24); h.writeUInt32LE(48000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+    h.write('data', 36); h.writeUInt32LE(n, 40);
+    return Buffer.concat([h, Buffer.alloc(n)]);
+  };
+  const put = (stem, text, seconds) => {
+    writeFileSync(path.join(v, `${stem}.wav`), wavOf(seconds));
+    writeFileSync(path.join(v, `${stem}.txt`), text);
+  };
+  put('slide-01', 'You ask, it answers.', 2.1);
+  put('slide-02-01', 'You ask, it answers.', 3.28);
+  writeFileSync(path.join(v, 'manifest.json'), JSON.stringify({
+    engine: 'elevenlabs', model: 'eleven_v4_turbo', voice: 'Gilles', style: 'warmly',
+    slides: [{ file: 'slide-01.wav', hash: 'x' }, { file: 'slide-02.wav', hash: 'y', segments: [{ file: 'slide-02-01.wav' }] }],
+  }));
+  const tracks = (await (await fetch(base + '/deck/edit/narration/tracks')).json()).tracks;
+  const odd = tracks.find((x) => x.dir === 'voices/gilles')?.odd;
+  assert.equal(odd?.length, 1, 'slide 1 runs its length; slide 2\'s first beat does not');
+  assert.deepEqual({ ...odd[0], seconds: Number(odd[0].seconds.toFixed(2)) }, { slide: 2, beat: 1, seconds: 3.28, expected: 20 / 14 });
+});

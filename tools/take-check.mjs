@@ -14,7 +14,7 @@
 // say a sentence the same way every time, so a retry would buy the same take.
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripAudioTags } from '../shared/sentences.mjs';
 import { wavSeconds } from './face-clip.mjs';
@@ -107,12 +107,56 @@ export function takeLine(text, take) {
     + (take.fits ? ' and is kept' : ', also outside — kept the nearer, worth a listen');
 }
 
-/** A file's seconds: a WAV from its header, anything else by ffprobe; null when neither can say. */
-function fileSeconds(path) {
+/**
+ * An M4A's seconds, from its movie header (`moov` › `mvhd`), so a track in the
+ * default format is measured without a process per clip; null for anything else.
+ */
+export function m4aSeconds(buf) {
+  /** The body of the first `type` box between two offsets: `[start, end]`, or null. */
+  const box = (type, from, to) => {
+    for (let at = from; at + 8 <= to;) {
+      const size = buf.readUInt32BE(at) || to - at;   // 0: the box runs to the end
+      if (buf.toString('latin1', at + 4, at + 8) === type) return [at + 8, Math.min(at + size, to)];
+      if (size < 8) return null;   // a 64-bit size is a file no clip is
+      at += size;
+    }
+    return null;
+  };
+  if (buf.length < 12 || buf.toString('latin1', 4, 8) !== 'ftyp') return null;
+  const moov = box('moov', 0, buf.length);
+  const mvhd = moov && box('mvhd', ...moov);
+  if (!mvhd) return null;
+  const [at, end] = mvhd;
+  const long = buf[at] === 1;   // version 1 carries its dates and length in 64 bits
+  if (at + (long ? 32 : 20) > end) return null;
+  const scale = buf.readUInt32BE(at + (long ? 20 : 12));
+  const length = long ? Number(buf.readBigUInt64BE(at + 24)) : buf.readUInt32BE(at + 16);
+  return scale && length ? length / scale : null;
+}
+
+// a file's seconds by path, kept while its date and size are the same: the
+// panel asks for the track list often, and a track is hundreds of clips
+const measured = new Map();
+
+/**
+ * A file's seconds: a WAV or an M4A from its header, anything else by ffprobe
+ * unless `probe` is false; null when nothing can say.
+ */
+function fileSeconds(path, { probe = true } = {}) {
+  let stamp;
+  try { const st = statSync(path); stamp = `${st.mtimeMs}:${st.size}`; } catch { return null; }
+  const had = measured.get(path);
+  if (had?.stamp === stamp) return had.seconds;
+  const seconds = headerSeconds(path) ?? (probe ? probedSeconds(path) : null);
+  if (seconds != null) measured.set(path, { stamp, seconds });
+  return seconds;
+}
+function headerSeconds(path) {
   let buf;
   try { buf = readFileSync(path); } catch { return null; }
-  const wav = wavSeconds(buf);
-  if (wav != null) return wav;
+  return wavSeconds(buf) ?? m4aSeconds(buf);
+}
+function probedSeconds(path) {
   const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration',
     '-of', 'default=noprint_wrappers=1:nokey=1', path], { encoding: 'utf8', timeout: PROBE_MS });
   const n = Number(String(r.stdout ?? '').trim());
@@ -124,9 +168,10 @@ function fileSeconds(path) {
  * `slide-NN[-KK].{wav,m4a,mp3}` with its `.txt` beside it, judged at the
  * engine's pace. `[{ file, seconds, expected }]`, in file order; empty for an
  * engine that is not checked. A clip with no script, or one nothing can
- * measure (no ffprobe for an m4a), is not judged rather than guessed at.
+ * measure (no ffprobe for an mp3), is not judged rather than guessed at.
+ * `probe: false` never starts ffprobe, for a server that must answer at once.
  */
-export function auditTrack(dir, engineName) {
+export function auditTrack(dir, engineName, { probe = true } = {}) {
   if (!PACE[engineName]) return [];
   let names;
   try { names = readdirSync(dir).sort(); } catch { return []; }
@@ -139,8 +184,20 @@ export function auditTrack(dir, engineName) {
     if (m[1].split('-').length === 2 && names.some((n) => n.startsWith(`${m[1]}-`))) continue;
     let text;
     try { text = readFileSync(join(dir, `${m[1]}.txt`), 'utf8'); } catch { continue; }
-    const j = judgeTake(engineName, text, fileSeconds(join(dir, file)));
+    const j = judgeTake(engineName, text, fileSeconds(join(dir, file), { probe }));
     if (j && !j.ok) out.push({ file, seconds: j.seconds, expected: j.expected });
   }
   return out;
+}
+
+/**
+ * {@link auditTrack} as the Narration panel lists it: `{ slide, beat, seconds,
+ * expected }`, `beat` 0 for a whole-slide file (beats count from 1, as their
+ * files do).
+ */
+export function oddTakes(dir, engineName) {
+  return auditTrack(dir, engineName, { probe: false }).map(({ file, seconds, expected }) => {
+    const [, slide, beat] = /^slide-(\d+)(?:-(\d+))?\./.exec(file);
+    return { slide: Number(slide), beat: Number(beat ?? 0), seconds, expected };
+  });
 }

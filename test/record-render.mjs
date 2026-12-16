@@ -36,6 +36,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromeBin, chromeArgs } from '../tools/chrome.mjs';
+import { manifestHash, slideTexts } from '../tools/narration-manifest.mjs';
 import { sessionFetch } from './helpers.mjs';
 import { listenLoadablePort } from '../cli/port-conflict.mjs';
 
@@ -230,9 +231,21 @@ const DECK = `<!doctype html>
         r.vFix = warn?.closest('.nw-choice').querySelector('button:not([role=radio]):not(.nw-listen)')?.textContent ?? null;
         r.vRows = [...document.querySelectorAll('.decklight-narr .narr-row')].map((n) => n.textContent).join(' | ');
         r.vBanner = !!document.querySelector('.decklight-narr .narr-warn');
-        [...document.querySelectorAll('.nw-body button')].find((b) => b.textContent === 'Manage…')?.click();
+        // the card of the voice that says something, else the first one's
+        [...(warn?.closest('.nw-choice') ?? document).querySelectorAll('button')].find((b) => b.textContent === 'Manage…')?.click();
         await wait(50);
         r.vCard = document.querySelector('.decklight-narr .narr-card')?.textContent ?? null;
+        // a clip worth a listen plays from the slide it is on (#1005)
+        const listen = [...document.querySelectorAll('.decklight-narr .narr-row')].find((n) => /^Listen to slide/.test(n.textContent));
+        if (listen) {
+          const play = HTMLMediaElement.prototype.play;
+          let src = null;
+          HTMLMediaElement.prototype.play = function () { src ??= this.currentSrc || this.src; return play.call(this); };
+          listen.click();
+          await until(() => src, 4000);
+          HTMLMediaElement.prototype.play = play;
+          r.vHeard = 'slide ' + deck.state.slide + ', ' + String(src).split('/').pop().split('?')[0];
+        }
         throw 'introonly';
       }
       // ?record opened it — no keystroke, which is the command's whole promise
@@ -894,6 +907,37 @@ check('drift', /slide 1 out of date/.test(moved.vWarn ?? '') && moved.vFix === '
   && /read those beats again/.test(moved.vCard ?? '') && !/decklight narrate/.test(moved.vCard ?? '')
   && steady.vWarn === null,
 `V says: "${moved.vWarn}" [${moved.vFix}] · card "${moved.vCard}" · put back, says nothing=${steady.vWarn === null}`);
+
+// ── #1005: an engine's take that is not the length of its words ─────────────
+// in step with the notes, but slide 2's take runs three times its words: V
+// flags the row, and the card offers that clip to hear, from where it starts
+{
+  const eleven = path.join(tmp, 'voices', 'eleven');
+  mkdirSync(eleven, { recursive: true });
+  const header = { engine: 'elevenlabs', model: 'eleven_v4_turbo', voice: 'Gilles', style: 'warmly', format: 'wav' };
+  const texts = slideTexts(DECK);
+  const wavOf = (seconds) => {
+    const n = 2 * Math.round(seconds * 24000);
+    const h = Buffer.alloc(44);
+    h.write('RIFF', 0); h.writeUInt32LE(36 + n, 4); h.write('WAVE', 8);
+    h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+    h.writeUInt32LE(24000, 24); h.writeUInt32LE(48000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);
+    h.write('data', 36); h.writeUInt32LE(n, 40);
+    return Buffer.concat([h, Buffer.alloc(n)]);
+  };
+  writeFileSync(path.join(eleven, 'slide-01.wav'), wavOf(2.4));
+  writeFileSync(path.join(eleven, 'slide-01.txt'), texts[0]);
+  writeFileSync(path.join(eleven, 'slide-02.wav'), wavOf(7));
+  writeFileSync(path.join(eleven, 'slide-02.txt'), texts[1]);
+  writeFileSync(path.join(eleven, 'manifest.json'), JSON.stringify({
+    ...header, slides: [{ file: 'slide-01.wav', hash: manifestHash(header, texts[0]) }, { file: 'slide-02.wav', hash: manifestHash(header, texts[1]) }],
+  }));
+  const heard = await run('tone', '', 'keys', '&cfg=voices/eleven&vpanel');
+  check('listen', /2 slides, up to date · slide 2 worth a listen/.test(heard.vWarn ?? '') && /Listen to slide 2/.test(heard.vCard ?? '')
+    && /7\.0 s where its words run about 2\.\d s · a phrase may be repeated/.test(heard.vCard ?? '')
+    && !/Listen to slide 1/.test(heard.vCard ?? '') && heard.vHeard === 'slide 2, slide-02.wav',
+  `V says: "${heard.vWarn}" · plays ${heard.vHeard} · card "${heard.vCard}"`);
+}
 
 const originalTake = readFileSync(path.join(outDir, 'slide-02.wav'));
 const review = await run('tone', '', 'keys', '&cfg=takes&reviewtake&countdown=0');

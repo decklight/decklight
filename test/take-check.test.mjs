@@ -10,7 +10,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { judgeTake, expectedSeconds, checkedSynth, takeLine, auditTrack, PACE } from '../tools/take-check.mjs';
+import { judgeTake, expectedSeconds, checkedSynth, takeLine, auditTrack, oddTakes, m4aSeconds, PACE } from '../tools/take-check.mjs';
 import { wavFromPcm } from '../tools/gemini-tts.mjs';
 
 const RATE = 24000;
@@ -112,5 +112,44 @@ test('a recorded track is audited clip by clip, a beat-cut slide by its beats', 
     assert.deepEqual(odd.map((t) => t.file), ['slide-02.wav', 'slide-03-02.wav']);
     assert.ok(Math.abs(odd[0].seconds - 3.28) < 0.01);
     assert.deepEqual(auditTrack(dir, 'piper'), [], 'not an engine that samples');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+/** An M4A's boxes, as ffmpeg leaves them: the movie header after the audio. */
+const m4aOf = (seconds, { version = 0 } = {}) => {
+  const box = (type, ...parts) => {
+    const body = Buffer.concat(parts);
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(8 + body.length, 0); head.write(type, 4, 'latin1');
+    return Buffer.concat([head, body]);
+  };
+  const mvhd = Buffer.alloc(version ? 112 : 100);
+  mvhd[0] = version;
+  mvhd.writeUInt32BE(1000, version ? 20 : 12);
+  if (version) mvhd.writeBigUInt64BE(BigInt(Math.round(seconds * 1000)), 24);
+  else mvhd.writeUInt32BE(Math.round(seconds * 1000), 16);
+  return Buffer.concat([box('ftyp', Buffer.from('M4A \0\0\0\0')), box('mdat', Buffer.from('mvhd is only sound here')), box('moov', box('mvhd', mvhd))]);
+};
+
+test('an M4A is measured from its header, in either version, and other bytes are not', () => {
+  assert.equal(m4aSeconds(m4aOf(3.28)), 3.28);
+  assert.equal(m4aSeconds(m4aOf(3.28, { version: 1 })), 3.28);
+  assert.equal(m4aSeconds(m4aOf(3.28).subarray(0, 60)), null, 'cut short');
+  assert.equal(m4aSeconds(Buffer.from('audio')), null);
+  assert.equal(m4aSeconds(Buffer.alloc(0)), null);
+});
+
+test('the panel\'s list names the slide and beat, and a clip replaced is measured again', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'odd-'));
+  try {
+    writeFileSync(join(dir, 'slide-01.m4a'), m4aOf(2.1));
+    writeFileSync(join(dir, 'slide-01.txt'), 'You ask, it answers.');
+    writeFileSync(join(dir, 'slide-02-03.m4a'), m4aOf(3.28));
+    writeFileSync(join(dir, 'slide-02-03.txt'), 'You ask, it answers.');
+    writeFileSync(join(dir, 'slide-03.mp3'), 'no length in a header');
+    writeFileSync(join(dir, 'slide-03.txt'), 'You ask, it answers.');
+    assert.deepEqual(oddTakes(dir, 'elevenlabs'), [{ slide: 2, beat: 3, seconds: 3.28, expected: 20 / 14 }]);
+    writeFileSync(join(dir, 'slide-02-03.m4a'), Buffer.concat([m4aOf(2.1), Buffer.alloc(8)]));
+    assert.deepEqual(oddTakes(dir, 'elevenlabs'), []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

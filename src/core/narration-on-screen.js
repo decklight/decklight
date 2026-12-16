@@ -380,6 +380,11 @@ export function createOnScreen(nx) {
   const isMine = (t) => (knownOf(t) ? knownOf(t).mine === true : /^voices(?:-[a-z0-9-]+)?\/me$/.test(dirKey(t?.dir)));
   /** A track's slides out of step with the notes, in slide order. */
   const driftOf = (t) => knownOf(t)?.drift ?? [];
+  /** An AI voice's clips that are not the length of their words (#1005), on slides still in step. */
+  const oddOf = (t) => {
+    const old = new Set(driftOf(t).map((d) => d.slide));
+    return (knownOf(t)?.odd ?? []).filter((o) => !old.has(o.slide));
+  };
   const missingTrackVoice = (k) => !!(k?.engine && !k.voice && !k.voiceId);
   /**
    * The fix is named for what it costs (#919): your own voice is
@@ -449,11 +454,13 @@ export function createOnScreen(nx) {
         : `${drift.length}${n ? ` of ${n}` : ''} slides out of date`);
     } else if (n != null) parts.push(`${n} slide${n === 1 ? '' : 's'}, up to date`);
     else if (isMine(t)) parts.push('saved with the deck');
+    const odd = oddOf(t);
+    if (odd.length) parts.push(`${odd.length === 1 ? `slide ${odd[0].slide}` : `${odd.length} clips`} worth a listen`);
     // the 2D character's lip-sync, out of step with this audio (#1244)
     const lips = lipsStale(t);
     if (lips) parts.push(`lip-sync out of date in ${lips} file${lips === 1 ? '' : 's'}`);
     else if (lipsOf(t)?.job?.running) parts.push('making lip-sync…');
-    return { text: parts.join(' · '), warn: missingTrackVoice(k) || drift.length > 0 || lips > 0 };
+    return { text: parts.join(' · '), warn: missingTrackVoice(k) || drift.length > 0 || odd.length > 0 || lips > 0 };
   }
   /**
    * The fix, on the row itself: Re-record for your own voice, Regenerate for
@@ -717,6 +724,7 @@ export function createOnScreen(nx) {
     voiceName,
     armRevoice,
     driftOf,
+    oddOf,
     driftWhy,
     engineName,
     fixAct,

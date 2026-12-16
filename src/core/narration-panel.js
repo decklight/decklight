@@ -54,6 +54,7 @@ import { UNDO_CHORD } from './undo-chord.js';
  * @property {*} dirKey
  * @property {*} donePanel
  * @property {*} driftOf
+ * @property {*} oddOf
  * @property {*} driftWhy
  * @property {*} editBase
  * @property {*} editReady
@@ -192,7 +193,7 @@ export function createPanel(nx) {
     answered, applyCharacter, applyLive, armDeleteVoice, armRevoice, autoChoice, beatNow, captions,
     cardFacts, cardTags, changeCaptionSize, changeNarrRate, chapters, character, chooseTrackVoice,
     commitNarrRow, confirmDeleteVoice, confirmRevoice, cornerSaid, cropControls, debugLog,
-    deckCorner, deckLang, dirKey, donePanel, driftOf, driftWhy, editBase, editReady, engineName,
+    deckCorner, deckLang, dirKey, donePanel, driftOf, oddOf, driftWhy, editBase, editReady, engineName,
     exportVideo, facePlacing, filmRow, filmedOf, fixAct, flushScript, footageEdits, forEngine,
     instance, isMine, knownOf, lipsFact, lipsRow, lipsStale, manifestFlavor, missingTrackVoice,
     narrBack, narrExpanded, narrKnown, narrSets, notesText, nowSaid, onBrowser, onScreen,
@@ -611,6 +612,18 @@ export function createPanel(nx) {
             : `~${voiceChars(slides).toLocaleString()} characters · the same voice and style`,
           blocked: why,
           commit: () => (why ? toast(why, TOAST.read) : armRevoice(t, slides)),
+        });
+      }
+      // Each clip that is not the length its words run, played from where it
+      // starts: hearing it is the whole check (#1005)
+      for (const o of oddOf(t).slice(0, 8)) {
+        nx.narrRows.push({
+          text: `Listen to slide ${o.slide}${o.beat ? `, beat ${o.beat}` : ''}`,
+          flavor: `${o.seconds.toFixed(1)} s where its words run about ${o.expected.toFixed(1)} s · a phrase may be ${o.seconds > o.expected ? 'repeated' : 'missing'}`,
+          commit: () => {
+            instance.goto(o.slide, Math.max(0, o.beat - 1));
+            useVoice(t, { play: true });
+          },
         });
       }
       if (missingTrackVoice(k)) {
