@@ -2,20 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Voices in this deck (SPEC DIALOGUE): the Narration panel's Who speaks, for a
-// deck whose notes are a dialogue. One row per voice of `narration.voices`, in
-// its order, with who performs it and who is on screen for it; a voice the
-// notes name that nobody performs; Add a voice…; and the way back to one
-// voice for the whole deck. Change… and Choose… list the performers the panel
-// already knows (your recordings, the AI voices saved with the deck, the AI
-// voice in the picker) for that voice alone, and saving one writes that
-// voice's entry in the deck's configuration, through the edit server. Under
-// the voices, the joined track (voices/dialogue): what of it is out of date,
-// and Rebuild, which the edit server does in the background.
+// deck whose notes are a dialogue. It is one list: a row per voice of
+// `narration.voices`, in its order, with who performs it and Change…, and a
+// voice the notes name that nobody performs. Change… has three answers for
+// that voice alone: an AI voice, my recording, I say it live. The first two
+// write that voice's entry in the deck's configuration, through the edit
+// server; the third is kept in this tab and never written. Under the voices,
+// one line says how many lines are saved with the deck (the joined track,
+// voices/dialogue), with Save all, which the edit server does in the
+// background. Add a voice… and the way back to one voice are under More.
 
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { deckVoices, isVoiceId, notesVoices, performedBy } from '../../shared/voice-marks.mjs';
 import { TOAST } from './durations.js';
-import { workspaceButton, workspaceChoice, workspaceGroup, workspaceSegments } from './narration-workspace.js';
+import { workspaceButton, workspaceChoice, workspaceGroup, workspaceRow } from './narration-workspace.js';
 import { deckFetch } from './session.js';
 
 /** The voices the notes of `sections` name that `listed` (ids) does not, in slide order. */
@@ -49,39 +49,43 @@ export function onScreenSaid(entry, list) {
   return 'nobody on screen';
 }
 
-/** Why one beat of the joined track is out of date, as its line says it. */
-export function beatOutSaid(d) {
-  const where = d.beat ? `slide ${d.slide}, beat ${d.beat}` : `slide ${d.slide}`;
-  switch (d.why) {
-    case 'missing': return `${where}: ${d.said ? 'not built yet' : 'not recorded'}`;
-    case 'take': return `${where}: the notes changed since it was recorded`;
-    case 'text': return `${where}: the notes changed`;
-    case 'voice': return `${where}: the voice changed (${d.was} → ${d.now})`;
-    case 'source': return `${where}: performed by someone else since`;
-    default: return `${where}: out of date`;
-  }
-}
-
-/** What Rebuild can mend: everything but a take nobody has recorded yet. */
+/** What Save all can mend: everything but a take nobody has recorded yet. */
 const rebuildable = (d) => !(d.why === 'take' || (d.why === 'missing' && !d.said));
+
+/**
+ * How many lines are saved with the deck, as the line under the voices says
+ * it: `saved` of `total`, both counted in beats.
+ */
+export function savedSaid(saved, total) {
+  if (!total) return 'This deck has no lines to say yet.';
+  if (saved >= total) return `All ${total} line${total === 1 ? ' is' : 's are'} saved with the deck.`;
+  return `${saved} of ${total} line${total === 1 ? '' : 's'} saved with the deck. The rest ${total - saved === 1 ? 'is' : 'are'} generated as you go.`;
+}
 
 /**
  * The view, for the studio's Who speaks. `ctx` is the panel's: `config`,
  * `editBase`, `instance`, `narrSets`, `isMine`, `knownOf`, `voiceName`,
  * `engineName`, `toast`, `rerender`, `openAiVoices` (the picker, for the voice
- * `{ id, name, entry }` alone), and `live()`, the voice in the picker as `{ engine, voice, voiceId, tone }` or null.
+ * `{ id, name, entry }` alone), `live()`, the voice in the picker as `{ engine,
+ * voice, voiceId, tone }` or null, `yourVoice()` / `setYourVoice(id)` (the
+ * voice you say live, in this tab), `lines()` (`{ saved, total }` as the deck
+ * in the browser reads it, or null before it has), `myDir()` (where a first
+ * recording of yours goes) and `refreshSaved()` (the saved files changed).
  */
 export function createVoicesView(ctx) {
   const { config, editBase, instance, toast } = ctx;
   let choosing = null;   // the voice whose performer is being chosen
   let adding = false;    // the id field of Add a voice… is open
   let leaving = false;   // One voice for the whole deck… asks once more
+  let more = false;      // More is open
   let joined = null;     // the edit server's answer about the joined track, once asked
   let asking = false;    // a question about it is on its way
   let polling = null;    // the timer that follows a build
+  let building = false;  // a build was seen running: when it ends, the saved files changed
 
   const voices = () => deckVoices(config.narration) ?? [];
   const readOnly = () => (editBase() == null ? 'Open the deck in write mode to change its voices.' : '');
+  const yours = () => ctx.yourVoice?.() ?? null;
 
   /** Write one voice's entry (null takes it off), then show the deck it made. */
   async function save(set, said) {
@@ -101,6 +105,7 @@ export function createVoicesView(ctx) {
         if (value === null) delete next[id]; else next[id] = value;
       }
       if (Object.keys(next).length) config.narration.voices = next; else delete config.narration.voices;
+      joined = null;   // who performs a voice decides what is in step
       if (said) toast(said, TOAST.short);
       return true;
     } catch (e) {
@@ -118,39 +123,52 @@ export function createVoicesView(ctx) {
     return { ...keep, ...performer };
   }
 
-  /** The performers one voice can be given, as choices. */
+  /**
+   * The performers one voice can be given, under the first two answers: `ai`
+   * (the AI voices saved with the deck, the one in the picker, the one it has)
+   * and `mine` (your recordings, or the folder a first one goes to).
+   */
   function choices(id) {
-    const list = [];
     const entry = voices().find((v) => v.id === id);
     const same = (p) => !!entry && ['dir', 'engine', 'voice', 'voiceId'].every((k) => (p[k] ?? null) === (entry[k] ?? null));
-    list.push({ name: 'Nobody', line: 'The default voice reads its beats', performer: {} });
+    const ai = [], mine = [];
     for (const t of ctx.narrSets.filter(ctx.isMine)) {
-      list.push({ name: ctx.voiceName(t), line: `Your recording (${t.dir})`, performer: { dir: t.dir } });
+      mine.push({ name: ctx.voiceName(t), line: `Your recording (${t.dir})`, performer: { dir: t.dir } });
     }
     for (const t of ctx.narrSets) {
       const k = ctx.knownOf(t);
       if (ctx.isMine(t) || !k?.engine || !(k.voice || k.voiceId)) continue;
-      list.push({ name: ctx.voiceName(t), line: `${ctx.engineName(k.engine)} · saved with the deck`,
+      ai.push({ name: ctx.voiceName(t), line: `${ctx.engineName(k.engine)} · saved with the deck`,
         performer: { engine: k.engine, ...(k.voice ? { voice: k.voice } : {}), ...(k.voiceId ? { voiceId: k.voiceId } : {}) } });
     }
     const live = ctx.live();
     if (live?.engine && live.voice) {
-      list.push({ name: live.voice, line: `${ctx.engineName(live.engine)} · the AI voice in the picker`,
+      ai.push({ name: live.voice, line: `${ctx.engineName(live.engine)} · the AI voice in the picker`,
         performer: { engine: live.engine, voice: live.voice, ...(live.voiceId ? { voiceId: live.voiceId } : {}), ...(live.tone ? { style: live.tone } : {}) } });
     }
     // who performs it now, when none of the above is it: kept as the choice that is on
-    if (performedBy(entry) && !list.some((c) => Object.keys(c.performer).length && same(c.performer))) {
+    if (performedBy(entry) && ![...ai, ...mine].some((c) => same(c.performer))) {
       const now = { ...(entry.dir ? { dir: entry.dir } : {}), ...(entry.engine ? { engine: entry.engine } : {}),
         ...(entry.voice ? { voice: entry.voice } : {}), ...(entry.voiceId ? { voiceId: entry.voiceId } : {}), ...(entry.style ? { style: entry.style } : {}) };
-      list.splice(1, 0, { name: entry.dir ? performerSaid(entry) : entry.voice ?? entry.voiceId, line: entry.dir ? 'As the deck has it' : `${ctx.engineName(entry.engine)} · as the deck has it`, performer: now });
+      (entry.dir ? mine : ai).unshift({ name: entry.dir ? performerSaid(entry) : entry.voice ?? entry.voiceId,
+        line: entry.dir ? 'As the deck has it' : `${ctx.engineName(entry.engine)} · as the deck has it`, performer: now });
     }
-    return list.map((c) => ({ ...c, checked: Object.keys(c.performer).length ? same(c.performer) : !performedBy(entry) }));
+    // no recording of yours yet: the folder the first one goes to, recorded line by line from the slide's rows
+    if (!mine.length) {
+      const dir = ctx.myDir?.() ?? 'voices/me';
+      mine.push({ name: 'My recording', line: `Not recorded yet · its lines wait for Record… (${dir})`, performer: { dir } });
+    }
+    // said live, the voice's performer in the deck is not what is heard here: none of these is on
+    const on = (c) => yours() !== id && same(c.performer);
+    return { ai: ai.map((c) => ({ ...c, checked: on(c) })), mine: mine.map((c) => ({ ...c, checked: on(c) })) };
   }
 
   /** Give voice `id` its performer, and go back to the voices of the deck: true when it was saved. */
   async function give(id, performer, said) {
     const name = voices().find((v) => v.id === id)?.name ?? id;
     if (!await save({ [`narration.voices.${id}`]: withPerformer(id, performer) }, `${name}: ${said}`)) return false;
+    // it has a performer in the deck now: no longer said live
+    if (yours() === id) ctx.setYourVoice?.(null);
     choosing = null;
     return true;
   }
@@ -163,20 +181,39 @@ export function createVoicesView(ctx) {
     list.setAttribute('role', 'radiogroup');
     list.setAttribute('aria-label', `Who performs ${name}`);
     group.append(list);
-    for (const c of choices(id)) {
+    const heading = (text) => list.append(Object.assign(document.createElement('h3'), { textContent: text }));
+    const offer = (c) => list.append(workspaceChoice({
+      name: c.name, line: c.line, checked: c.checked, unavailable: readOnly(),
+      pick: async () => {
+        await give(id, c.performer, c.name);
+        ctx.rerender();
+      },
+    }));
+    const { ai, mine } = choices(id);
+    heading('An AI voice');
+    ai.forEach(offer);
+    const moreAi = workspaceButton('More AI voices…', () => ctx.openAiVoices({ id, name, entry: voices().find((v) => v.id === id) }), readOnly());
+    moreAi.className = 'nw-link';
+    list.append(moreAi);
+    heading('My recording');
+    mine.forEach(offer);
+    // …and for this presentation only: kept in this tab, never written into the deck
+    if (ctx.setYourVoice) {
+      heading('I say it live');
       list.append(workspaceChoice({
-        name: c.name, line: c.line, checked: c.checked, unavailable: readOnly(),
-        pick: async () => {
-          await give(id, c.performer, c.name);
+        name: 'I say it live', line: 'The narration shows each line and waits for →. For this presentation only: the deck and its saved lines are unchanged.',
+        checked: yours() === id,
+        pick: () => {
+          ctx.setYourVoice(yours() === id ? null : id);
+          toast(yours() === id ? `${name}: you say it live · the voice waits for → at its lines` : `${name}: said by its voice again`, TOAST.short);
+          choosing = null;
           ctx.rerender();
         },
       }));
     }
-    const more = workspaceButton('More AI voices…', () => ctx.openAiVoices({ id, name, entry: voices().find((v) => v.id === id) }), readOnly());
-    more.className = 'nw-link';
     const back = workspaceButton('‹ Voices in this deck', () => { choosing = null; ctx.rerender(); });
     back.className = 'nw-link';
-    group.append(more, back);
+    group.append(back);
   }
 
   function renderAdd(group) {
@@ -217,69 +254,66 @@ export function createVoicesView(ctx) {
     } catch { joined = { none: true }; }
     asking = false;
     clearTimeout(polling);
-    if (joined?.job?.running || joined?.lipsync?.running) polling = setTimeout(askJoined, 1000);
+    const busy = !!(joined?.job?.running || joined?.lipsync?.running);
+    if (busy) polling = setTimeout(askJoined, 1000);
+    // a build that ended wrote files the deck now plays from
+    if (joined?.job?.running) building = true;
+    else if (building) { building = false; ctx.refreshSaved?.(); }
     ctx.rerender();
   }
 
-  /** Rebuild: the beats out of step, in the background. */
-  async function rebuild() {
+  /** Save all: the lines out of step, in the background. */
+  async function saveAll() {
     try {
       const r = await deckFetch(editBase() + EDIT_ROUTES.postNarrationDialogue.path, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
       });
       const reply = await r.json().catch(() => ({}));
-      if (!r.ok || reply.ok === false) throw new Error(reply.error ?? 'Could not rebuild the joined track.');
+      if (!r.ok || reply.ok === false) throw new Error(reply.error ?? 'Could not save the lines.');
       joined = { ...(joined ?? {}), job: reply.job };
+      building = true;
     } catch (e) { toast(e.message, TOAST.normal); }
     ctx.rerender();
     clearTimeout(polling);
     polling = setTimeout(askJoined, 600);
   }
 
-  /** The joined track: where it is, what is out of date, and Rebuild. */
-  function renderJoined(body) {
-    const group = workspaceGroup(body, 'The joined track');
+  /** One line: how many lines are saved with the deck, and Save all when any is out of step. */
+  function renderSaved(group) {
+    const box = document.createElement('div');
+    box.className = 'nw-saved';
     const line = document.createElement('p');
-    line.className = 'nw-joined';
-    group.append(line);
-    if (editBase() == null) { line.textContent = 'Open the deck in write mode to build it: decklight narrate does it too.'; return; }
+    box.append(line);
+    group.append(box);
+    const here = ctx.lines?.() ?? null;   // as the deck in the browser reads what is saved
+    const note = (text) => box.append(Object.assign(document.createElement('small'), { textContent: text }));
+    if (editBase() == null) {
+      line.textContent = here ? savedSaid(here.saved, here.total) : 'Looking…';
+      if (here && here.saved < here.total) note('Open the deck in write mode to save them: decklight narrate does it too.');
+      return;
+    }
     if (!joined) { line.textContent = 'Looking…'; askJoined(); return; }
-    if (joined.none) { line.textContent = 'The edit server did not say.'; return; }
+    if (joined.none) { line.textContent = here ? savedSaid(here.saved, here.total) : 'The edit server did not say.'; return; }
     const job = joined.job;
     const out = joined.out ?? [];
     const fixable = out.filter(rebuildable);
-    if (job?.running) line.textContent = `${joined.dir}/: building…${job.built ? ` ${job.built} beat${job.built === 1 ? '' : 's'} so far` : ''}`;
-    else if (job?.error) line.textContent = `${joined.dir}/: not built. ${job.error}`;
-    else if (!joined.built) line.textContent = `${joined.dir}/: not built yet. Every beat in its own voice, joined into one track the deck plays and exports.`;
-    else if (!out.length) line.textContent = `${joined.dir}/: in step with the notes${joined.listed ? '' : ', but the deck does not play it yet'}.`;
-    else line.textContent = `${joined.dir}/: ${out.length} beat${out.length === 1 ? '' : 's'} out of date.`;
+    // every beat the server found out of step is one not saved; before a first build, none is
+    const total = here?.total ?? out.length;
+    const saved = joined.built ? Math.max(0, total - out.length) : 0;
+    if (job?.running) line.textContent = `Saving the lines…${job.built ? ` ${job.built} so far` : ''}`;
+    else if (job?.error) line.textContent = `The lines were not saved. ${job.error}`;
+    else line.textContent = savedSaid(saved, total);
+    const todo = joined.built ? fixable.length : total;
+    if (job?.running || job?.error || todo) {
+      box.append(workspaceButton(job?.running ? 'Saving…' : 'Save all', saveAll, job?.running ? 'The lines are being saved.' : readOnly()));
+    }
     // …then the mouths of its characters, cut from the audio just built
     const lips = joined.lipsync;
     if (lips && !job?.running && (lips.running || lips.error)) {
-      group.append(Object.assign(document.createElement('p'), { className: 'nw-joined',
-        textContent: lips.running ? `Making its lip-sync: ${lips.done} of ${lips.total} files.` : `Lip-sync not made: ${lips.error}` }));
-    }
-    if (out.length && !job?.running) {
-      const list = document.createElement('ul');
-      list.className = 'nw-joined-out';
-      for (const d of out.slice(0, 4)) {
-        const li = document.createElement('li');
-        li.textContent = beatOutSaid(d);
-        list.append(li);
-      }
-      if (out.length > 4) list.append(Object.assign(document.createElement('li'), { textContent: `and ${out.length - 4} more` }));
-      group.append(list);
+      note(lips.running ? `Making its lip-sync: ${lips.done} of ${lips.total} files.` : `Lip-sync not made: ${lips.error}`);
     }
     const unfixed = out.length - fixable.length;
-    const label = joined.built ? 'Rebuild' : 'Build';
-    const go = workspaceButton(job?.running ? 'Building…' : label, rebuild,
-      job?.running ? 'It is being built.' : readOnly() || (joined.built && !fixable.length && joined.listed ? 'Nothing Rebuild can mend is out of date.' : ''));
-    group.append(go);
-    if (unfixed) {
-      const why = document.createElement('small');
-      why.textContent = `${unfixed} beat${unfixed === 1 ? ' needs' : 's need'} a recording first: Record, then Rebuild.`;
-      group.append(why);
-    }
+    if (unfixed) note(`${unfixed} line${unfixed === 1 ? ' needs' : 's need'} a recording first: Record, in the slide's rows.`);
   }
 
   /** The view itself, into the studio's body. */
@@ -291,50 +325,32 @@ export function createVoicesView(ctx) {
     rows.className = 'nw-choices nw-voices';
     group.append(rows);
     list.forEach((v, i) => {
-      const nobody = !performedBy(v);
-      rows.append(workspaceChoice({
+      const live = yours() === v.id;
+      const nobody = !performedBy(v) && !live;
+      rows.append(workspaceRow({
         name: v.name + (i === 0 ? ' (default)' : ''),
-        line: [performerSaid(v, ctx.engineName), onScreenSaid(v, list)].filter(Boolean).join(' · '), warn: nobody,
-        checked: false, pick: () => { choosing = v.id; ctx.rerender(); },
-        actions: [workspaceButton(nobody ? 'Choose…' : 'Change…', () => { choosing = v.id; ctx.rerender(); }, readOnly())],
+        line: [live ? 'you, live · this presentation only' : performerSaid(v, ctx.engineName), onScreenSaid(v, list)].filter(Boolean).join(' · '), warn: nobody,
+        actions: [workspaceButton(nobody ? 'Choose…' : 'Change…', () => { choosing = v.id; ctx.rerender(); })],
       }));
     });
     const fallback = list[0]?.name ?? 'the default voice';
     for (const id of voicesInNotes(instance._sections, list.map((v) => v.id))) {
-      rows.append(workspaceChoice({
-        name: id, line: `written in the notes, performed by nobody (${fallback} reads it)`, warn: true, checked: false,
-        pick: () => {},
+      rows.append(workspaceRow({
+        name: id, line: `written in the notes, performed by nobody (${fallback} reads it)`, warn: true,
         actions: [workspaceButton('Choose…', async () => {
           if (await save({ [`narration.voices.${id}`]: {} })) choosing = id;
           ctx.rerender();
         }, readOnly())],
       }));
     }
-    renderAdd(group);
-    // who speaks, named in the captions, the subtitles and the transcript
-    const labels = document.createElement('div');
-    labels.className = 'nw-labels';
-    labels.append(Object.assign(document.createElement('span'), { textContent: 'Name the speaker in captions' }),
-      workspaceSegments('Name the speaker in captions', [[false, 'Off', readOnly()], [true, 'On', readOnly()]], config.narration?.labels === true,
-        async (on) => {
-          if (await save({ 'narration.labels': on ? true : null }, on ? 'captions name the speaker: Batchy: …' : 'captions say the words alone')) ctx.rerender();
-        }));
-    group.append(labels);
-    // lines you say yourself, for this presentation only: never written into the deck
-    if (ctx.setYourVoice) {
-      const mine = document.createElement('div');
-      mine.className = 'nw-yours';
-      const said = ctx.yourVoice?.() ?? null;
-      mine.append(Object.assign(document.createElement('span'), { textContent: 'Lines I say myself' }),
-        workspaceSegments('Lines I say myself', [[null, 'None'], ...list.map((v) => [v.id, v.name])], said, (id) => {
-          ctx.setYourVoice(id);
-          toast(id ? 'the voice waits for → at your lines' : 'the voice says every line', TOAST.short);
-          ctx.rerender();
-        }),
-        Object.assign(document.createElement('small'), { textContent: 'For this presentation only: the deck and its tracks are unchanged.' }));
-      group.append(mine);
-    }
-    renderJoined(body);
+    renderSaved(group);
+    // the rarer things: another voice, and the way back to one voice for the whole deck
+    const fold = document.createElement('details');
+    fold.className = 'nw-fold';
+    fold.open = more || adding || leaving;
+    fold.addEventListener('toggle', () => { more = fold.open; });
+    fold.append(Object.assign(document.createElement('summary'), { textContent: 'More' }));
+    renderAdd(fold);
     const one = workspaceButton(leaving ? `Take off the ${list.length} voices? The @voice: marks stay in the notes` : 'One voice for the whole deck…', async () => {
       if (!leaving) { leaving = true; ctx.rerender(); return; }
       leaving = false;
@@ -342,7 +358,8 @@ export function createVoicesView(ctx) {
       ctx.rerender();
     }, readOnly());
     one.className = 'nw-link';
-    group.append(one);
+    fold.append(one);
+    group.append(fold);
   }
 
   return {
@@ -354,8 +371,14 @@ export function createVoicesView(ctx) {
     active: () => voices().length > 0,
     /** What Who speaks answers in the panel's header. */
     said: () => `${voices().length} voice${voices().length === 1 ? '' : 's'}`,
-    reset() { choosing = null; adding = false; leaving = false; joined = null; clearTimeout(polling); },
+    /** Does the deck name the speaker in its captions (`narration.labels`)? */
+    labels: () => config.narration?.labels === true,
+    /** Why the captions' speaker names cannot be changed here, or ''. */
+    labelsWhy: readOnly,
+    /** Turn the speaker's name in captions on or off: written into the deck. */
+    setLabels: (on) => save({ 'narration.labels': on ? true : null }, on ? 'captions name the speaker: Batchy: …' : 'captions say the words alone'),
+    reset() { choosing = null; adding = false; leaving = false; more = false; joined = null; clearTimeout(polling); },
     /** Forget what the server said of the joined track, so the next render asks again (a take was kept). */
-    refresh() { joined = null; },
+    refresh() { joined = null; ctx.refreshSaved?.(); },
   };
 }

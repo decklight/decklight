@@ -220,7 +220,8 @@ function speakerPopupMain(cfg, stepFontSize, speakerKeyAction) {
     notesPane.querySelector('.yours')?.remove();
     if (st.yourLine) {
       const box = el('div', 'yours');
-      box.append('YOUR LINE · → WHEN DONE', el('b', '', st.yourLine.words), st.yourLine.next ? 'then ' + st.yourLine.next : '');
+      // a line you say yourself, or one of a recorded voice with no take, which nobody else reads (DIALOGUE)
+      box.append(st.yourLine.missing ? `${st.yourLine.missing.toUpperCase()} · NOT RECORDED · → GOES ON` : 'YOUR LINE · → WHEN DONE', el('b', '', st.yourLine.words), st.yourLine.next ? 'then ' + st.yourLine.next : '');
       notesPane.prepend(box);
       notesPane.scrollTop = 0;
     }

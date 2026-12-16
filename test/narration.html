@@ -49,6 +49,8 @@
         this.onended = null; this.onerror = null; this.paused = true; this.ended = false;
         this.currentTime = 0; this.playbackRate = 1; this._src = ''; this._timer = null;
       }
+      addEventListener() {}
+      removeEventListener() {}
       get src() { return this._src; }
       set src(v) {
         // A real element ABANDONS what it was playing the moment src moves —
@@ -203,6 +205,18 @@
     const realFetch = window.fetch.bind(window);
     if (!REAL_BRIDGE) window.fetch = async (url, opts) => {
       const u = String(url);
+      // voices: what the deck has saved, as a deck with no edit server reads it
+      // (#1397). The presenter's own folder holds a take of its lines on slide
+      // one, unless the mode says otherwise; the joined track is there only
+      // where a mode builds it.
+      if (mode === 'voices' && /voices\/(me|dialogue)\/manifest\.json(\?|$)/.test(u)) {
+        const joined = /dialogue/.test(u);
+        const body = joined ? ((params.has('saved') || params.has('nobridge')) && !params.has('listed') ? window.__joinedManifest() : null)
+          : (params.has('notake') || window.__aiPresenter ? null : window.__mineManifest());
+        return body ? Response.json(body) : new Response('', { status: 404 });
+      }
+      // voices&nobridge: no voice service answers at all
+      if (mode === 'voices' && params.has('nobridge') && (/\/ping(\?|$)/.test(u) || u.endsWith('/tts'))) throw new TypeError('Failed to fetch');
       // the manifest is a real relative fetch, which file:// would refuse
       if (u.endsWith(MANIFEST_PATH)) {
         return new Response(manifestBody(), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -559,7 +573,9 @@
     // erase the whole question.
     // …and the plain `hint` mode seeds none either: the pill is for somebody
     // who has never picked, and its click has to play the deck's voice for them
-    if (defaultVoice || offDeck || (mode === 'hint' && !params.has('print') && !params.has('capture') && !params.has('midtalk'))) localStorage.removeItem(key);
+    // …and so do the voices modes about a first visit: a deck with voices plays with nothing chosen (#1397)
+    const firstVisit = mode === 'voices' && ['fresh', 'saved', 'notake', 'nobridge'].some((f) => params.has(f));
+    if (defaultVoice || offDeck || firstVisit || (mode === 'hint' && !params.has('print') && !params.has('capture') && !params.has('midtalk'))) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(
       manifestDeck ? { track: MANIFEST_PATH }
         // `switch` STARTS live and swaps to the recorded track mid-sentence —
@@ -663,10 +679,37 @@
     }
     if (mode === 'voices') {
       // a dialogue (SPEC DIALOGUE): the presenter is a recording, batchy an AI voice on another engine
+      // voices&fresh, &saved, &nobridge: both are AI voices, the presenter on the bridge's own engine
+      window.__aiPresenter = ['fresh', 'saved', 'nobridge'].some((f) => params.has(f));
       cfg.narration = { ...(cfg.narration ?? {}), voices: {
-        presenter: { dir: 'voices/me' },
+        presenter: window.__aiPresenter ? { engine: 'mock', voice: 'Alnilam' } : { dir: 'voices/me' },
         batchy: { name: 'Batchy', engine: 'gemini', voice: 'Puck', style: 'friendly but grumpy' },
       } };
+      sessionStorage.removeItem('decklight-generating:' + location.pathname);
+      // voices&saved&track, voices&nobridge&listed: the deck lists its joined track; &track: and it was chosen on an earlier visit
+      if (params.has('track') || params.has('listed')) cfg.narration.files = [{ label: 'Joined', dir: 'voices/dialogue', ext: 'wav', segments: true }];
+      if (params.has('track')) localStorage.setItem('decklight-narration:' + location.pathname, JSON.stringify({ track: 'voices/dialogue', dir: 'voices/dialogue' }));
+      // voices&saved: slide three's line as an author writes one, with an entity, pauses, an audio tag and a slowed stretch
+      if (params.has('saved')) {
+        document.querySelectorAll('.decklight > section')[2].querySelector('aside.notes').innerHTML
+          = '<p>Slide three &amp; more. [long pause] [laughs] <slow>Take it slow.</slow> Done.</p>';
+      }
+      // the presenter's own takes of slide one: its beat, and its turns of beat two
+      window.__mineManifest = () => ({ recorder: 'mic', slides: [{
+        file: 'slide-01.wav', segments: [{ file: 'slide-01-01.wav' }],
+        beats: ['Hello from me.', params.has('turns') || params.has('yours') ? 'Ask a thing Hi, I am Batchy. Back to me.' : 'Hi, I am Batchy.'],
+        turns: [{ file: 'slide-01-02-t1.wav', words: 'Ask a thing' }, { file: 'slide-01-02-t3.wav', words: 'Back to me.' }],
+      }] });
+      // the joined track of slide one, in step with the deck (voices&nobridge: Batchy's line was built in another style)
+      window.__joinedManifest = () => ({ recorder: 'dialogue', gap: 0.35, slides: [{
+        file: 'slide-01.wav', beats: ['Hello from me.', 'Hi, I am Batchy.'], segments: [{ file: 'slide-01-01.wav' }, { file: 'slide-01-02.wav' }],
+        voices: [
+          { voice: 'presenter', said: 'presenter', source: { engine: 'mock', voice: 'Alnilam', style: '' }, dur: 1 },
+          { voice: 'batchy', said: 'batchy', source: { engine: 'gemini', voice: 'Puck', style: params.has('nobridge') ? 'cheerful' : 'friendly but grumpy' }, dur: 1 },
+        ],
+      }, null, ...[params.has('saved') ? 'Slide three & more. ⟨PAUSE⟩ ⟨PAUSE⟩ [laughs] [slow]Take it slow. Done.' : 'Slide three speaks.', 'Slide four speaks.'].map((words, i) => ({
+        file: `slide-0${i + 3}.wav`, beats: [words], voices: [{ voice: 'presenter', said: 'presenter', source: { engine: 'mock', voice: 'Alnilam', style: '' }, dur: 1 }],
+      }))] });
       // voices&screen: whoever speaks is on screen — Batchy is a character of
       // its own (art in the page), the presenter is seen by nobody
       // voices&listen: no voice sets a presence, and the deck has a character,
@@ -2514,6 +2557,131 @@
           return;
         }
 
+        if (mode === 'voices' && ['fresh', 'saved', 'notake', 'nobridge'].some((f) => params.has(f))) {
+          // A deck that names its voices plays on ⎵ the first time it is
+          // opened, with nothing chosen (#1397, SPEC DIALOGUE): each line from
+          // the audio saved for it when that is in step, else generated as it
+          // is said. A recorded voice with no take holds; with no voice
+          // service an unsaved line stops, with the reason.
+          const W = '.decklight-narr-workspace';
+          const key = 'decklight-narration:' + location.pathname;
+          const space = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+          const msgs = () => deck.messages().map((m) => m.text);
+          const notices = () => msgs().filter((t) => /generated as they are said/.test(t));
+          const button = (re) => [...document.querySelectorAll(W + ' button')].find((b) => re.test(b.textContent));
+          const heard = () => window.__plays.filter((u) => /slide-01/.test(u));
+          // &track: a track chosen on an earlier visit is not restored: the deck plays its voices, line by line
+          r.nothingSaved = params.has('track') ? deck.narration.status().live === true : localStorage.getItem(key) === null;
+          r.inPlayUnasked = deck.narration.status().voiceInPlay === true && deck.narration.status().narrating === false;
+          space();                                                   // ⎵, the first key of the visit
+          if (params.has('notake')) {
+            // the presenter is a recording with no take: nobody else reads its line
+            const note = await until(() => document.querySelector('.decklight-line-missing'), 6000);
+            r.held = !!note && deck.state.slide === 1 && deck.state.step === 0 && deck.narration.status().narrating === true;
+            r.showsItsWords = /presenter has no recording of this line/.test(note?.textContent ?? '') && /Hello from me\./.test(note?.querySelector('q')?.textContent ?? '');
+            r.offersRecord = note?.querySelector('button')?.textContent === 'Record…';
+            await new Promise((ok) => setTimeout(ok, 400));
+            r.nobodyReadsIt = bodies.every((b) => !/Hello from me/.test(b.text ?? '')) && heard().length === 0;
+            press('ArrowRight', document.body);                       // → goes on
+            await until(() => deck.state.step === 1 && bodies.some((b) => /Batchy/.test(b.text ?? '') && b.voice === 'Puck'), 6000);
+            r.wentOn = deck.state.step === 1 && !document.querySelector('.decklight-line-missing') && deck.narration.status().narrating === true;
+            r.batchySaid = bodies.some((b) => /Batchy/.test(b.text ?? '') && b.voice === 'Puck' && b.engine === 'gemini');
+            deck.toggleNarration();
+            // in the slide's rows the line is to record, and Batchy's is generated as you go
+            deck.goto(1, 0);
+            deck.narration.openPicker('workspace');
+            const chips = await until(() => {
+              const c = [...document.querySelectorAll(W + ' .nw-beats .nw-chip')].map((x) => x.textContent);
+              return c.includes('generated as you go') ? c : null;
+            });
+            r.chips = chips;
+            r.rowsSay = JSON.stringify(chips) === JSON.stringify(['not recorded', 'generated as you go']);
+            r.PASS = r.nothingSaved && r.inPlayUnasked && r.held && r.showsItsWords && r.offersRecord && r.nobodyReadsIt && r.wentOn && r.batchySaid && r.rowsSay;
+          } else if (params.has('listed')) {
+            // a bundle opened from disk: the listed joined track's audio is there, its manifest is not,
+            // and nothing can generate. The deck plays that track whole, and says nothing is wrong.
+            await until(() => heard().length >= 2, 6000);
+            r.heard = heard();
+            r.savedLinePlays = r.heard[0] === 'voices/dialogue/slide-01-01.wav' && r.heard[1] === 'voices/dialogue/slide-01-02.wav';
+            r.stopsWithTheReason = !msgs().some((t) => /is not saved with the deck/.test(t));
+            r.saysTheFix = deck.narration.status().live === false && JSON.parse(localStorage.getItem(key) ?? 'null') === null;
+            r.nothingAsked = bodies.length === 0;
+            r.PASS = r.nothingSaved && r.inPlayUnasked && r.savedLinePlays && r.stopsWithTheReason && r.saysTheFix && r.nothingAsked;
+          } else if (params.has('nobridge')) {
+            // the presenter's line is saved and plays; Batchy's is not, and nothing can generate it
+            await until(() => heard().length > 0, 6000);
+            r.savedLinePlays = heard()[0] === 'voices/dialogue/slide-01-01.wav';
+            await until(() => msgs().some((t) => /is not saved with the deck/.test(t)), 6000);
+            const why = msgs().find((t) => /is not saved with the deck/.test(t)) ?? '';
+            r.why = why;
+            r.stopsWithTheReason = /Batchy's line on slide 1 is not saved with the deck, and no voice service is running/.test(why)
+              && deck.narration.status().narrating === false && deck.state.slide === 1;
+            r.saysTheFix = /decklight <deck\.html>/.test(why);
+            r.nothingAsked = bodies.length === 0;
+            r.PASS = r.nothingSaved && r.inPlayUnasked && r.savedLinePlays && r.stopsWithTheReason && r.saysTheFix && r.nothingAsked;
+          } else if (params.has('saved')) {
+            // every line of the slide is saved, and the joined track is not listed in narration.files
+            await until(() => heard().length >= 2, 6000);
+            r.heard = heard();
+            r.playsTheJoinedTrack = JSON.stringify(r.heard) === JSON.stringify(['voices/dialogue/slide-01-01.wav', 'voices/dialogue/slide-01-02.wav']);
+            r.buildFollowed = deck.state.slide === 1 && deck.state.step === 1;
+            await new Promise((ok) => setTimeout(ok, 300));
+            r.bridgeNeverAsked = bodies.length === 0;
+            r.noNotice = notices().length === 0;
+            deck.toggleNarration();
+            deck.goto(1, 0);
+            deck.narration.openPicker('workspace-voice');
+            await until(() => /saved with the deck/.test(document.querySelector(W + ' .nw-saved')?.textContent ?? ''));
+            r.savedLine = document.querySelector(W + ' .nw-saved p')?.textContent ?? '';
+            r.countsThem = r.savedLine === 'All 4 lines are saved with the deck.';
+            document.querySelector(W + ' nav [data-view="Voice"]').click();   // back to the slide's rows
+            const chips = await until(() => {
+              const c = [...document.querySelectorAll(W + ' .nw-beats .nw-chip')].map((x) => x.textContent);
+              return c.length === 2 && c.every((x) => x === 'saved') ? c : null;
+            });
+            r.rowsSaySaved = !!chips;
+            r.PASS = r.nothingSaved && r.inPlayUnasked && r.playsTheJoinedTrack && r.buildFollowed && r.bridgeNeverAsked && r.noNotice && r.countsThem && r.rowsSaySaved;
+          } else {
+            // nothing saved: both lines are generated, each by its own voice, and it is said once
+            await until(() => bodies.some((b) => /Hello from me/.test(b.text ?? '')) && bodies.some((b) => /Batchy/.test(b.text ?? '')), 6000);
+            const hello = bodies.find((b) => /Hello from me/.test(b.text ?? ''));
+            const batchy = bodies.find((b) => /Batchy/.test(b.text ?? ''));
+            r.spaceStarts = deck.narration.status().narrating === true;
+            r.eachByItsVoice = hello?.voice === 'Alnilam' && hello?.engine === 'mock' && batchy?.voice === 'Puck' && batchy?.engine === 'gemini';
+            await until(() => notices().length > 0, 4000);
+            await until(() => deck.state.slide >= 3, 8000);            // on through the deck: still one notice
+            r.notices = notices();
+            r.saidOnce = r.notices.length === 1 && /Mock|mock/.test(r.notices[0]);
+            r.nothingSavedByPlaying = localStorage.getItem(key) === null;
+            // the panel: Play slide is ready, and Sound off is saved as off and gives ⎵ back
+            deck.narration.openPicker('workspace');
+            await until(() => button(/^Sound off$/));
+            r.playSlideReady = button(/^Play slide$/)?.disabled === false;
+            button(/^Sound off$/).click();
+            await until(() => button(/^Sound on$/));
+            r.soundOff = deck.narration.status().narrating === false && deck.narration.status().voiceInPlay === false
+              && JSON.parse(localStorage.getItem(key) ?? '{}').off === true && button(/^Play slide$/)?.disabled === true;
+            deck.narration.openPicker('workspace');                     // closes it
+            // from a slide with no builds, wherever the narration had got to: ⎵ is the next slide
+            deck.goto(3, 0);
+            await new Promise((ok) => setTimeout(ok, 100));
+            const at = deck.state.slide;
+            const asked = bodies.length;
+            space();
+            await new Promise((ok) => setTimeout(ok, 250));
+            r.spaceAdvances = deck.state.slide === at + 1 && deck.narration.status().narrating === false && bodies.length === asked;
+            deck.narration.openPicker('workspace');
+            await until(() => button(/^Sound on$/));
+            button(/^Sound on$/).click();
+            await until(() => button(/^Sound off$/));
+            r.soundOn = deck.narration.status().voiceInPlay === true && !JSON.parse(localStorage.getItem(key) ?? '{}').off;
+            r.PASS = r.nothingSaved && r.inPlayUnasked && r.spaceStarts && r.eachByItsVoice && r.saidOnce && r.nothingSavedByPlaying
+              && r.playSlideReady && r.soundOff && r.spaceAdvances && r.soundOn;
+          }
+          sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
+          return;
+        }
+
         if (mode === 'voices' && params.has('yours')) {
           // A voice you say yourself (SPEC DIALOGUE): the presenter's lines are
           // never asked of the bridge; at each the narration shows it, the
@@ -2556,26 +2724,36 @@
           deck.toggleNarration();                                    // V off: the hold lets go
           await rest();
           r.letGo = yourLine() === null && deck.narration.status().narrating === false;
-          // the choice is in Voices in this deck, and None hands every line back
+          // the choice is under the voice's own Change…: I say it live, on; picked again, its voice says it
           deck.narration.openPicker('workspace-voice');
           const W = '.decklight-narr-workspace';
-          await until(() => document.querySelector(W + ' .nw-yours'));
-          const pressed = () => [...document.querySelectorAll(W + ' .nw-yours button')].find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent;
-          r.choiceShown = pressed() === 'presenter';
-          [...document.querySelectorAll(W + ' .nw-yours button')].find((b) => b.textContent === 'None')?.click();
-          await until(() => pressed() === 'None');
-          r.noneClears = pressed() === 'None' && sessionStorage.getItem('decklight-yours:' + location.pathname) === null;
+          const rowOf = (name) => [...document.querySelectorAll(W + ' .nw-voices .nw-row')].find((c) => c.textContent.startsWith(name));
+          await until(() => rowOf('presenter'));
+          r.rowSaysLive = /you, live · this presentation only/.test(rowOf('presenter').textContent) && !document.querySelector(W + ' .nw-yours');
+          const live = () => [...document.querySelectorAll(W + ' [role=radio]')].find((b) => /^I say it live/.test(b.textContent));
+          rowOf('presenter').querySelector('button').click();     // Change…
+          await until(() => live());
+          r.choiceShown = live().getAttribute('aria-checked') === 'true';
+          live().click();
+          await until(() => rowOf('presenter') && !/you, live/.test(rowOf('presenter').textContent));
+          r.noneClears = sessionStorage.getItem('decklight-yours:' + location.pathname) === null && /your voice \(voices\/me\)/.test(rowOf('presenter').textContent);
+          rowOf('Batchy').querySelector('button').click();        // …and any voice can be the one: Batchy's
+          await until(() => live());
+          r.threeAnswers = [...document.querySelectorAll(W + ' .nw-choices h3')].map((h) => h.textContent).join('|') === 'An AI voice|My recording|I say it live';
+          live().click();
+          await until(() => rowOf('Batchy') && /you, live/.test(rowOf('Batchy').textContent));
+          r.anyVoice = sessionStorage.getItem('decklight-yours:' + location.pathname) === 'batchy';
           r.PASS = r.heldAtFirst && r.listensWhileYouSpeak && r.nextIsYouAgain && r.heldInBeat && r.batchyNotYet
-            && r.wentOnInBeat && r.saidAgain && r.neverAsked && r.batchyByItsVoice && r.letGo && r.choiceShown && r.noneClears;
+            && r.wentOnInBeat && r.saidAgain && r.neverAsked && r.batchyByItsVoice && r.letGo && r.rowSaysLive && r.choiceShown && r.noneClears && r.threeAnswers && r.anyVoice;
           sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
           return;
         }
 
         if (mode === 'voices') {
-          // Each beat goes to its own voice: the presenter's (a recording, which
-          // the live voice cannot play yet) is said by the voice in the picker,
-          // batchy's by its own engine, voice and style. Then V → Who speaks is
-          // the deck's voices.
+          // Each line goes to its own voice: the presenter's (a recording) is
+          // played from the take in its own folder and never asked of the
+          // bridge, batchy's is generated by its own engine, voice and style.
+          // Then V → Who speaks is the deck's voices, one list.
           // who is on screen, beat by beat (voices&screen)
           const presences = [];
           const seen = [];
@@ -2616,14 +2794,15 @@
           deck.toggleNarration();                                // V
           await until(() => bodies.some((b) => /Batchy/.test(b.text ?? '')), 6000);
           if (params.has('turns')) {
-            // each turn is its own sentence in its own voice: "Ask a thing"
+            // each turn is its own line in its own voice: "Ask a thing"
             // has no full stop, and still never runs into Batchy's words
-            await until(() => bodies.some((b) => /Back to me/.test(b.text ?? '')), 6000);
-            const ask = bodies.find((b) => /Ask a thing/.test(b.text ?? ''));
-            const back = bodies.find((b) => /Back to me/.test(b.text ?? ''));
+            await until(() => window.__plays.some((u) => /slide-01-02-t3/.test(u)), 6000);
+            // the presenter's two turns are its own takes, turn by turn, around Batchy's generated one
             r.turnBodies = bodies.filter((b) => /Ask|Batchy|Back/.test(b.text ?? '')).map((b) => [b.text, b.engine, b.voice]);
-            r.turnsSplit = !!ask && !!back && !/Batchy/.test(ask.text) && ask.voice === 'Alnilam' && back.voice === 'Alnilam'
-              && bodies.filter((b) => /Batchy/.test(b.text ?? '')).every((b) => !/Ask|Back/.test(b.text) && b.voice === 'Puck');
+            r.turnPlays = window.__plays.filter((u) => /slide-01-02/.test(u));
+            r.turnsSplit = JSON.stringify(r.turnPlays) === JSON.stringify(['voices/me/slide-01-02-t1.wav', 'voices/me/slide-01-02-t3.wav'])
+              && bodies.every((b) => !/Ask|Back/.test(b.text ?? ''))
+              && bodies.filter((b) => /Batchy/.test(b.text ?? '')).every((b) => b.voice === 'Puck');
             // the captions: with labels, each sentence names its voice; without, never
             await until(() => [...captionsSeen].some((c) => /Back to me/.test(c)), 8000);
             clearInterval(captionWatch);
@@ -2669,9 +2848,9 @@
             r.handedBack = character.mode === modeBefore && !character.camera && !character.listening
               && !el?.classList.contains('voice-absent') && !el?.classList.contains('voice-loading');
           }
-          const hello = bodies.find((b) => /Hello from me/.test(b.text ?? ''));
           const batchy = bodies.find((b) => /Batchy/.test(b.text ?? ''));
-          r.presenterByPicker = !!hello && hello.voice === 'Alnilam' && hello.engine !== 'gemini';
+          // its own take, played, and its words never asked of any voice
+          r.presenterByPicker = window.__plays.includes('voices/me/slide-01-01.wav') && bodies.every((b) => !/Hello from me/.test(b.text ?? ''));
           // and never first fetched in the picker's voice, while the bridge was asked about gemini
           r.batchyByItsVoice = !!batchy && bodies.filter((b) => /Batchy/.test(b.text ?? ''))
             .every((b) => b.engine === 'gemini' && b.voice === 'Puck' && b.style === 'friendly but grumpy');
@@ -2683,7 +2862,10 @@
           const text = document.querySelector('.decklight-narr-workspace')?.textContent ?? '';
           r.panelText = text.slice(0, 400);
           r.headerSaysTwo = /Who speaks\s*2 voices/.test(text);
-          r.rowsInOrder = !!panel && [...panel.querySelectorAll('.nw-choice span')].map((x) => x.textContent).join('|') === 'presenter (default)|Batchy';
+          r.rowsInOrder = !!panel && [...panel.querySelectorAll('.nw-row span')].map((x) => x.textContent).join('|') === 'presenter (default)|Batchy'
+            // one list: a row is not a choice, and nothing asks what the deck plays with
+            && !panel.querySelector('[role=radio]') && [...panel.querySelectorAll('.nw-row > button')].every((b) => b.textContent === 'Change…')
+            && !/The deck plays with|Lines I say myself|Nobody/.test(document.querySelector('.decklight-narr-workspace .nw-body')?.textContent ?? '');
           r.saysPerformers = /your voice \(voices\/me\)/.test(text) && /Puck · /.test(text);
           r.PASS = r.presenterByPicker && r.batchyByItsVoice && r.markNeverSaid && r.headerSaysTwo && r.rowsInOrder && r.saysPerformers
             && (!params.has('turns') || (r.turnsSplit && r.captionsLabelled && r.transcriptLabelled && (!params.has('screen') || r.presenceFollowsTurns)))
@@ -2719,35 +2901,30 @@
             r.backToRows = !!await until(() => document.querySelector(W + ' .nw-beats'), 4000);
             r.askedForOne = dialogueWrites.length === 2
               && JSON.stringify(dialogueWrites[1]) === JSON.stringify(params.has('turns') ? { slide: 1, beat: 2, turn: 2 } : { slide: 1, beat: 2 });
-            // whichever is chosen: the joined track, then a voice's own folder, the
-            // same rows; a recording apart from the voices keeps its own
-            r.rowsChosen = {};
-            for (const label of ['Joined', 'Mine', 'Whole deck']) {
-              document.querySelector(W + ' nav [data-view="Voice"]').click();
-              const choice = await until(() => [...document.querySelectorAll(W + ' .nw-choice')].find((c) => c.textContent.startsWith(label) && /Manage/.test(c.textContent) || (label === 'Mine' && /^(Mine|Myself)/.test(c.textContent))));
-              choice.querySelector('[role=radio]').click();
-              await new Promise((ok) => setTimeout(ok, 50));
-              document.querySelector(W + ' nav [data-view="Voice"]').click();
-              await until(() => document.querySelector(W + ' .nw-beats'));
-              r.rowsChosen[label] = [deck.narration.status?.().voice ?? null, redoOf(), [...document.querySelectorAll(W + ' button')].some((b) => /^Regenerate slide/.test(b.textContent))];
-            }
-            const same = (label) => JSON.stringify(r.rowsChosen[label].slice(1)) === JSON.stringify([r.redoRows, false]);
-            r.chosenKeepsVoices = same('Joined') && same('Mine')
-              && JSON.stringify(r.rowsChosen['Whole deck'].slice(1)) === JSON.stringify([[['Regenerate…'], ['Regenerate…']], true]);
-            r.PASS = r.PASS && r.chosenKeepsVoices && r.rowsByVoice && r.noSlideRedo && r.asksFirst && r.cancelReturns && r.saysRefusal && r.backToRows && r.askedForOne;
+            r.PASS = r.PASS && r.rowsByVoice && r.noSlideRedo && r.asksFirst && r.cancelReturns && r.saysRefusal && r.backToRows && r.askedForOne;
           } else if (voicesWrite) {
             // Add a voice…, give it a performer, then back to one voice: what is
             // posted is one voice's entry at a time, and the view follows it
             const W = '.decklight-narr-workspace';
             const button = (re) => [...document.querySelectorAll(W + ' button')].find((b) => re.test(b.textContent) && !b.disabled);
-            // the joined track: what is out of date, and Rebuild, which the server does
-            await until(() => /1 beat out of date/.test(document.querySelector(W + ' .nw-joined')?.textContent ?? ''));
-            r.joinedSaysWhy = /slide 1, beat 2: the voice changed \(presenter → batchy\)/.test(document.querySelector(W + ' .nw-joined-out')?.textContent ?? '');
-            button(/^Rebuild$/).click();
+            // one line says how many lines are saved with the deck, with Save all,
+            // which the server does; the list of beats out of date is not here
+            const savedLine = () => document.querySelector(W + ' .nw-saved p')?.textContent ?? '';
+            await until(() => /^3 of 4 lines saved with the deck\./.test(savedLine()));
+            r.savedLine = savedLine();
+            r.joinedSaysWhy = /^3 of 4 lines saved with the deck\. The rest is generated as you go\.$/.test(r.savedLine)
+              && !document.querySelector(W + ' .nw-joined-out') && !/out of date|The joined track/.test(document.querySelector(W + ' .nw-body')?.textContent ?? '');
+            button(/^Save all$/).click();
             r.lipsSaid = !!await until(() => /Making its lip-sync: 1 of 3 files\./.test(document.querySelector(W)?.textContent ?? ''), 4000);
             r.lipsDone = !!await until(() => !/Making its lip-sync/.test(document.querySelector(W)?.textContent ?? ''), 4000);
-            await until(() => /in step with the notes/.test(document.querySelector(W + ' .nw-joined')?.textContent ?? ''), 4000);
-            r.rebuilt = dialogueWrites.length === 1 && /in step with the notes/.test(document.querySelector(W + ' .nw-joined')?.textContent ?? '');
+            await until(() => /^All 4 lines are saved with the deck\.$/.test(savedLine()), 4000);
+            r.rebuilt = dialogueWrites.length === 1 && /^All 4 lines are saved with the deck\.$/.test(savedLine()) && !button(/^Save all$/);
+            // Add a voice… and the way back to one voice are under More
+            r.underMore = !!document.querySelector(W + ' details.nw-fold:not([open])')
+              && !!document.querySelector(W + ' details.nw-fold')?.contains([...document.querySelectorAll(W + ' button')].find((b) => /^Add a voice…$/.test(b.textContent)))
+              && !!document.querySelector(W + ' details.nw-fold')?.contains([...document.querySelectorAll(W + ' button')].find((b) => /^One voice for the whole deck…$/.test(b.textContent)));
+            document.querySelector(W + ' details.nw-fold > summary').click();
+            await until(() => document.querySelector(W + ' details.nw-fold[open]'));
             await until(() => button(/^Add a voice…$/));
             button(/^Add a voice…$/).click();
             const field = await until(() => document.querySelector(W + ' .nw-add-voice input'));
@@ -2764,13 +2941,16 @@
             await until(() => configWrites.length === 2 && document.querySelector(W + ' .nw-voices'));
             // the picker's voice, with its tone saved by label so each engine says it its own way
             r.gavePerformer = JSON.stringify(configWrites[1]) === JSON.stringify({ 'narration.voices.hugo': { engine: 'mock', voice: 'Alnilam', style: 'warm' } });
-            const rows = [...document.querySelectorAll(W + ' .nw-voices .nw-choice')].map((c) => c.textContent);
+            const rows = [...document.querySelectorAll(W + ' .nw-voices .nw-row')].map((c) => c.textContent);
             r.rowsFollow = rows.length === 3 && /^hugoAlnilam · /.test(rows[2]);
-            // Name the speaker in captions: On writes narration.labels, and the deck reads it at once
-            const labelsOn = document.querySelector(W + ' .nw-labels button[aria-pressed="false"]:last-child');
-            labelsOn?.click();
-            await until(() => configWrites.length === 3 && document.querySelector(W + ' .nw-labels button[aria-pressed="true"]:last-child'));
-            r.labelsSwitch = JSON.stringify(configWrites[2]) === JSON.stringify({ 'narration.labels': true })
+            // Name the speaker is in the captions control: it writes narration.labels, and the deck reads it at once
+            const captionsSelect = () => document.querySelector(W + ' .nw-player select[aria-label="Captions"], ' + W + ' .nw-player label select');
+            const names = () => [...(captionsSelect()?.options ?? [])].find((o) => /Name the speaker/.test(o.textContent));
+            r.labelsInCaptions = !!names() && !document.querySelector(W + ' .nw-labels') && !/Name the speaker in captions/.test(document.querySelector(W + ' .nw-body')?.textContent ?? '');
+            captionsSelect().value = names().value;
+            captionsSelect().dispatchEvent(new Event('change', { bubbles: true }));
+            await until(() => configWrites.length === 3 && /^✓/.test(names()?.textContent ?? ''));
+            r.labelsSwitch = r.labelsInCaptions && JSON.stringify(configWrites[2]) === JSON.stringify({ 'narration.labels': true })
               && deck.transcript.text().includes('presenter: Hello from me.');
             // More AI voices… under one voice chooses for that voice alone: the
             // live voice, its engine and its tone are as they were
@@ -2780,7 +2960,7 @@
             const row = (re) => [...document.querySelectorAll('.decklight-narr .narr-row')].find((x) => re.test(x.textContent));
             const openFor = async (name) => {
               await until(() => document.querySelector(W + ' .nw-voices'));
-              [...document.querySelectorAll(W + ' .nw-voices .nw-choice')].find((c) => c.textContent.startsWith(name)).querySelector('button[role=radio]').click();
+              [...document.querySelectorAll(W + ' .nw-voices .nw-row')].find((c) => c.textContent.startsWith(name)).querySelector('button').click();   // Change…
               await until(() => button(/^More AI voices…$/));
               button(/^More AI voices…$/).click();
               await until(() => row(/Alnilam|Puck/));
@@ -2817,8 +2997,10 @@
             r.livePickStands = liveNow() === liveWas
               && [...document.querySelectorAll(W + ' .nw-choice')].some((c) => /Alnilam/.test(c.textContent) && /the AI voice in the picker/.test(c.textContent));
             button(/^‹ Voices in this deck$/).click();
+            await until(() => document.querySelector(W + ' details.nw-fold'));
+            if (!document.querySelector(W + ' details.nw-fold[open]')) document.querySelector(W + ' details.nw-fold > summary').click();
             await until(() => button(/^One voice for the whole deck…$/));
-            r.PASS = r.PASS && r.pickHeadsSay && r.backChangesNothing && r.ownIsMarked && r.notMarked && r.pickedForOne && r.opensOnItsOwn && r.livePickStands;
+            r.PASS = r.PASS && r.underMore && r.pickHeadsSay && r.backChangesNothing && r.ownIsMarked && r.notMarked && r.pickedForOne && r.opensOnItsOwn && r.livePickStands;
             button(/^One voice for the whole deck…$/).click();
             await until(() => button(/^Take off the 3 voices\?/));
             button(/^Take off the 3 voices\?/).click();

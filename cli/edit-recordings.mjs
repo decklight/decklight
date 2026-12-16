@@ -74,7 +74,7 @@ export function createRecordings(srv) {
     // a dialogue's joined track (DIALOGUE) is built beat by beat from its
     // voices, never recorded into: a take goes to the voice's own folder
     if (kind !== 'visemes' && isDialogueTrack(readTrackFile(dir))) {
-      return json(409, { ok: false, error: `${want}/ is the joined track of the deck's voices: record into a voice's own folder, then Rebuild` });
+      return json(409, { ok: false, error: `${want}/ is the joined track of the deck's voices: record into a voice's own folder, then Save all` });
     }
     const stem = `slide-${String(slide).padStart(2, '0')}`
       + (seg === null ? '' : `-${String(seg).padStart(2, '0')}`)
@@ -630,7 +630,7 @@ export function createRecordings(srv) {
   }
   /**
    * `POST /deck/edit/narration/dialogue` — `{ from?, to?, only?, force? }`:
-   * build the joined track (Rebuild), only where it is out of step unless
+   * build the joined track (Save all), only where it is out of step unless
    * `force`. Answers the job; a second call while one runs answers it too.
    * `{ slide, beat, turn? }` says one line of an AI voice again, a fresh take,
    * and leaves every other beat as it is: refused while a build runs, since

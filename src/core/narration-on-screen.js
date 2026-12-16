@@ -186,7 +186,7 @@ export function createOnScreen(nx) {
   async function previewSlide() {
     if (!nx.workspaceTab && nx.narrReturn) nx.previewBack = nx.narrReturn;
     if (!nx.workspaceTab) nx.closeNarrPicker();
-    if (!nx.narrSet) { toast('choose who speaks first · V', TOAST.normal); return; }
+    if (!nx.narrSet) { toast(nx.voicesOfDeck?.() ? 'sound is off · V, then Sound on' : 'choose who speaks first · V', TOAST.normal); return; }
     if (nx.narrating) stopNarration('preview · from the top of the slide');
     const sl = instance.state.slide;
     if (instance.state.step !== 0) instance.goto(sl, 0);
@@ -491,7 +491,10 @@ export function createOnScreen(nx) {
   }
   /** Who the deck speaks with, in words: the line under the panel's title. */
   function nowSaid() {
-    if (!nx.narrSet) return 'nobody · the deck is silent';
+    const own = nx.voicesOfDeck?.();
+    if (!nx.narrSet) return own ? `${own.length} voices · sound off` : 'nobody · the deck is silent';
+    // a deck with voices is heard in them, not in the picker's voice (DIALOGUE)
+    if (nx.narrSet.live && own) return `${own.map((v) => v.name).join(', ')} · each line in its own voice`;
     if (nx.narrSet.live) return `${nx.liveCfg.voice} · AI voice · needs a connection`;
     return `${voiceName(nx.narrSet)} · ${isMine(nx.narrSet) ? 'your voice' : 'AI voice'} · saved with the deck`;
   }
@@ -557,7 +560,7 @@ export function createOnScreen(nx) {
   function revoiceWhy(t) {
     const k = knownOf(t);
     if (!k) return editBase() == null ? 'needs write mode — it writes the recording' : 'reading the recording…';
-    if (k.joined) return 'several voices speak in it: Who speaks → Rebuild';
+    if (k.joined) return 'several voices speak in it: Who speaks → Save all';
     if (!k.engine) return 'this recording does not say which voice made it';
     return null;
   }

@@ -246,7 +246,7 @@ export function createPanel(nx) {
       if (extra) extra.className = 'nw-export';
       const header = workspaceHeader(card, {
         slide, total, slideName, open: nx.workspaceTab, choose: switchWorkspace,
-        speaks: studio.voicesView.active() ? studio.voicesView.said()
+        speaks: studio.voicesView.active() ? studio.voicesView.said() + (nx.narrSet ? '' : ' · sound off')
           : nx.narrSet ? (nx.narrSet.live ? nx.liveCfg.voice ?? 'AI voice' : voiceName(nx.narrSet)) : 'Nobody',
         onScreen: SCREEN_SAID[view === 'face' && facePlacing.narrFace?.track ? 'camera' : onScreen()] ?? 'Nobody',
         goto: (n) => instance.goto(n, 0), controls: workspaceDock.controls(donePanel), extra,
@@ -267,7 +267,26 @@ export function createPanel(nx) {
           if (nx.previewOf != null) stopNarration('Preview stopped');
           else await previewSlide();
           if (nx.workspaceTab) renderNarr(nx.narrView);
-        }, !nx.narrSet && 'Choose who speaks first'));
+        }, !nx.narrSet && (studio.voicesView.active() ? 'Sound is off: Sound on, beside this button' : 'Choose who speaks first')));
+        // A deck with voices arrives with sound on (SPEC DIALOGUE): this is
+        // where it is turned off, saved as `off`, which gives ⎵ back to
+        // advancing; and on again.
+        if (studio.voicesView.active()) {
+          player.append(workspaceButton(nx.narrSet ? 'Sound off' : 'Sound on', () => {
+            if (nx.narrSet) {
+              const spoke = nx.narrating || nx.narrPaused;
+              nx.narrSet = null;
+              if (spoke) stopNarration('🔇 sound off · ⎵ advances the deck');
+              else toast('🔇 sound off · ⎵ advances the deck');
+            } else {
+              nx.narrSet = LIVE_TRACK;
+              toast('🔊 sound on · ⎵ plays the narration');
+            }
+            syncCamera();
+            persistNarr();
+            renderNarr(nx.narrView);
+          }));
+        }
         const record = workspaceButton('Record', () => {
           studio.recordMenu = !studio.recordMenu;
           if (studio.recordMenu) nx.camProbe().then(() => { if (nx.narrEl && studio.recordMenu && nx.workspaceTab) renderNarr(nx.narrView); });
@@ -276,8 +295,15 @@ export function createPanel(nx) {
         record.className = 'nw-record-button';
         record.setAttribute('aria-expanded', String(studio.recordMenu));
         player.append(record, Object.assign(document.createElement('span'), { className: 'nw-gap' }));
-        player.append(workspaceSelect('Captions', [['off', 'Captions off'], ...CAPTION_SIZES.map(([name], i) => [String(i), 'Captions ' + name])],
+        // in a deck with voices the captions can name who speaks (`narration.labels`): written into the deck
+        const names = studio.voicesView.active() && !studio.voicesView.labelsWhy()
+          ? [['names', studio.voicesView.labels() ? '✓ Name the speaker' : 'Name the speaker']] : [];
+        player.append(workspaceSelect('Captions', [['off', 'Captions off'], ...CAPTION_SIZES.map(([name], i) => [String(i), 'Captions ' + name]), ...names],
           captions.isOn() ? String(captions.sizeIndex()) : 'off', (v) => {
+            if (v === 'names') {
+              studio.voicesView.setLabels(!studio.voicesView.labels()).then(() => { if (nx.narrEl && nx.workspaceTab) renderNarr(nx.narrView); });
+              return;
+            }
             if (captions.isOn() !== (v !== 'off')) toggleCaptions();
             if (v !== 'off') changeCaptionSize(Number(v) - captions.sizeIndex());
             renderNarr(nx.narrView);

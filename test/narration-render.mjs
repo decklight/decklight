@@ -182,7 +182,7 @@ let slowest = 0;
 // assertion used to cost the whole suite — which is how a mode gets added
 // without ever being watched fail.
 const only = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-const MODES = ['healthy', 'livecache', 'livetimeout', 'livetimeout&stop', 'pause', 'sentpause', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'voices', 'voices&write', 'voices&write&redo', 'voices&write&redo&turns', 'voices&screen', 'voices&camera', 'voices&listen', 'voices&turns', 'voices&turns&screen', 'voices&turns&labels', 'voices&yours', 'reccount', 'pausedefaults', 'pausenav', 'flaky', 'dead', 'keys', 'modules', 'recorded', 'roster', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'voicelangs', 'endoftalk', 'filmrow',
+const MODES = ['healthy', 'livecache', 'livetimeout', 'livetimeout&stop', 'pause', 'sentpause', 'pausemark', 'aliases', 'audiotags', 'audiotagsv4', 'voices', 'voices&write', 'voices&write&redo', 'voices&write&redo&turns', 'voices&screen', 'voices&camera', 'voices&listen', 'voices&turns', 'voices&turns&screen', 'voices&turns&labels', 'voices&yours', 'voices&fresh', 'voices&saved', 'voices&saved&track', 'voices&notake', 'voices&nobridge', 'voices&nobridge&listed', 'reccount', 'pausedefaults', 'pausenav', 'flaky', 'dead', 'keys', 'modules', 'recorded', 'roster', 'xss', 'stalebridge', 'foreignport', 'askingbridge', 'enginebar', 'voicelangs', 'endoftalk', 'filmrow',
   'writeface', 'writeface&filmed', 'writeface&filmed&workspace', 'writeface&off', 'writeface&nosrv', 'writeface&empty', 'writeface&print', 'writeface&capture',
   'elevenlabsv3', 'engineback', 'enginegone', 'scroll', 'sayshelves', 'filter', 'segoverflow', 'switch', 'hint', 'hint&print', 'hint&capture', 'hint&midtalk', 'captions', 'captions&embedded', 'captions&dead', 'edited', 'manifest', 'expired',
   'segments', 'segfold', 'segmiss', 'segnav', 'beatpause', 'plainrec', 'plainpause', 'segpause', 'segpause&live', 'segmanifest', 'segsigned', 'bundledaudio', 'off',
@@ -332,15 +332,29 @@ for (const mode of (only.length ? MODES.filter((m) => only.includes(m) || only.i
       + (r.exception ? ` · ${r.exception.split('\n')[0]}` : ''));
     continue;
   }
+  if (m === 'voices' && r.nothingSaved !== undefined) {
+    // a deck with voices, opened for the first time (#1397)
+    if (!ok) console.error('   ', JSON.stringify(r));
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${mode.padEnd(8)} nothing chosen=${r.nothingSaved} · the voice is in play=${r.inPlayUnasked}`
+      + (r.spaceStarts !== undefined ? ` · ⎵ starts it=${r.spaceStarts} · each line by its own voice=${r.eachByItsVoice} · one notice of what is generated=${r.saidOnce} · playing saves no choice=${r.nothingSavedByPlaying}`
+        + ` · Play slide ready=${r.playSlideReady} · Sound off stops it and is saved as off=${r.soundOff} · ⎵ advances again=${r.spaceAdvances} · Sound on=${r.soundOn}` : '')
+      + (r.playsTheJoinedTrack !== undefined ? ` · plays the joined track, unlisted=${r.playsTheJoinedTrack} · builds follow=${r.buildFollowed} · the bridge is never asked=${r.bridgeNeverAsked} · no notice=${r.noNotice}`
+        + ` · the panel counts what is saved=${r.countsThem} (${r.savedLine}) · rows say saved=${r.rowsSaySaved}` : '')
+      + (r.held !== undefined ? ` · holds at the line with no take=${r.held} · shows its words=${r.showsItsWords} · offers Record…=${r.offersRecord} · nobody else reads it=${r.nobodyReadsIt}`
+        + ` · → goes on=${r.wentOn} · Batchy by its voice=${r.batchySaid} · rows=${JSON.stringify(r.chips)}` : '')
+      + (r.savedLinePlays !== undefined ? ` · the saved line plays=${r.savedLinePlays} · the unsaved one stops with the reason=${r.stopsWithTheReason} · and the fix=${r.saysTheFix} · nothing asked=${r.nothingAsked}` : '')
+      + (r.exception ? ` · ${r.exception.split('\n')[0]}` : ''));
+    continue;
+  }
   if (m === 'voices') {
     if (!ok) console.error('   ', JSON.stringify(r));
-    console.log(`${ok ? 'ok  ' : 'FAIL'} ${mode.padEnd(8)} the presenter's beat by the picker's voice=${r.presenterByPicker}`
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${mode.padEnd(8)} the presenter's lines from its own takes, never asked=${r.presenterByPicker}`
       + ` · batchy's by its own engine, voice and style=${r.batchyByItsVoice} · the mark never said=${r.markNeverSaid}`
       + ` · Who speaks says 2 voices=${r.headerSaysTwo} · rows in config order=${r.rowsInOrder} · performers named=${r.saysPerformers}`
       + (r.listenPoses !== undefined ? ` · the deck's character listens while Batchy speaks=${r.listened} (${r.listenPoses.join(',')})` : '')
       + (r.presences !== undefined ? ` · the presenter's presence=${r.nobodyForPresenter} · Batchy's own character=${r.batchyCharacter} · switched=${r.absentThenShown} · no flash=${r.noFlash} · handed back=${r.handedBack}` : '')
-      + (r.redoRows !== undefined ? ` · each line redone by its voice=${r.rowsByVoice} (${JSON.stringify(r.redoRows)}) · whichever track is chosen=${r.chosenKeepsVoices} · asks first=${r.asksFirst} · cancel goes back=${r.cancelReturns} · a refusal is said=${r.saysRefusal} · one line asked for=${r.askedForOne}` : '')
-      + (r.rebuilt !== undefined ? ` · the joined track says why=${r.joinedSaysWhy} · rebuilt=${r.rebuilt} · then its lip-sync, as it goes=${r.lipsSaid && r.lipsDone}` : '')
+      + (r.redoRows !== undefined ? ` · each line redone by its voice=${r.rowsByVoice} (${JSON.stringify(r.redoRows)}) · asks first=${r.asksFirst} · cancel goes back=${r.cancelReturns} · a refusal is said=${r.saysRefusal} · one line asked for=${r.askedForOne}` : '')
+      + (r.rebuilt !== undefined ? ` · one line of what is saved=${r.joinedSaysWhy} · Save all=${r.rebuilt} · then its lip-sync, as it goes=${r.lipsSaid && r.lipsDone} · Add a voice… under More=${r.underMore} · speaker names in the captions control=${r.labelsSwitch}` : '')
       + (r.addedOne !== undefined ? ` · a bad id refused=${r.refusesABadId} · added=${r.addedOne} · given a performer=${r.gavePerformer} · rows follow=${r.rowsFollow} · all taken off=${r.tookAllOff} · one voice again=${r.oneVoiceAgain}`
         + ` · More AI voices… names the voice=${r.pickHeadsSay} · back changes nothing=${r.backChangesNothing} · saved for it alone=${r.pickedForOne} · opens on its own engine=${r.opensOnItsOwn} · the live voice stands=${r.livePickStands}` : '')
       + (r.exception ? ` · ${r.exception.split('\n')[0]}` : ''));
