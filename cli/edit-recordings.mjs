@@ -293,15 +293,20 @@ export function createRecordings(srv) {
     const want = url.searchParams.get('dir') || 'voiceover';
     const dir = trackDir(want);
     if (!dir) return json(400, { ok: false, error: 'the track folder must sit inside the deck\'s own directory' });
-    const key = want.split(/[/\\]/).filter(Boolean).join('/');
-    const running = lipsyncJobs.get(key);
-    if (running?.running) return json(200, { ok: true, ...running });
+    const job = await startLipsync(dir, want.split(/[/\\]/).filter(Boolean).join('/'));
+    return json(200, { ok: true, ...(job ?? { total: 0, done: 0, made: 0, error: null, running: false }) });
+  }
+  /**
+   * Cut the lip-sync `dir` is missing, in the background: the job, or null
+   * when it is all there. While one runs it is the answer; `again` has it look
+   * once more when it ends, for audio written after it started.
+   */
+  async function startLipsync(dir, key, { again = false } = {}) {
     const { lipsyncStatus, makeLipsync, haveRhubarb } = await import('../tools/lipsync-auto.mjs');
+    const running = lipsyncJobs.get(key);
+    if (running?.running) { if (again) running.again = true; return running; }
     const stems = lipsyncStatus(dir).stale.map((st) => st.stem);
-    if (!stems.length) {
-      lipsyncJobs.delete(key);
-      return json(200, { ok: true, total: 0, done: 0, made: 0, error: null, running: false });
-    }
+    if (!stems.length) { lipsyncJobs.delete(key); return null; }
     // without Rhubarb the files are read from the voice (tools/lipsync.mjs), and the job says which
     const rhubarb = haveRhubarb();
     const job = { total: stems.length, done: 0, made: 0, error: null, running: true, ...(rhubarb ? {} : { fromVoice: true }) };
@@ -317,8 +322,9 @@ export function createRecordings(srv) {
       Object.assign(job, { running: false, made: r.made, error: r.why, done: r.ok ? job.total : job.done });
       console.log(r.ok ? `  lip-sync: ${r.made} file${r.made === 1 ? '' : 's'} made in ${key}/`
         : `  lip-sync: not made in ${key}/ — ${r.why}`);
+      if (job.again) startLipsync(dir, key).catch(() => {});
     });
-    return json(200, { ok: true, ...job });
+    return job;
   }
 
   /**
@@ -570,6 +576,7 @@ export function createRecordings(srv) {
         dir: rel, built: isDialogueTrack(m), listed: named.includes(rel),
         out: out.map(({ slide, beat, why, voice, said, was, now }) => ({ slide, beat, why, voice, said, ...(was ? { was, now } : {}) })),
         ...(dialogueJob ? { job: { ...dialogueJob } } : {}),
+        ...(lipsyncJobs.has(rel) ? { lipsync: { ...lipsyncJobs.get(rel) } } : {}),
       },
     };
   }
@@ -600,6 +607,9 @@ export function createRecordings(srv) {
           const next = upsertNarrationTrack(before, { label: 'Dialogue', dir: rel, ext: 'wav', segments: true });
           if (next) applyEdit(next, before);
         }
+        // the beats just built have no lip-sync: cut it, when a character of the deck mouths it
+        const { drawsMouth } = await import('../tools/lipsync-auto.mjs');
+        if (drawsMouth(html)) await startLipsync(dir, rel, { again: true }).catch((e) => console.log(`  lip-sync: not made — ${oneline(e)}`));
         console.log(`  dialogue: ${r.built} beat${r.built === 1 ? '' : 's'} built in ${rel}/${r.missing.length ? `, ${r.missing.length} with nobody's audio` : ''}`);
       } catch (e) {
         job.error = oneline(e);

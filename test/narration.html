@@ -176,6 +176,7 @@
     const configWrites = [];
     // …and its joined track (DIALOGUE): one beat out of date until Rebuild, then built
     const dialogueWrites = [];
+    let lipsLeft = 0;
     let dialogueState = { dir: 'voices/dialogue', built: true, listed: true,
       out: [{ slide: 1, beat: 2, why: 'voice', voice: 'batchy', said: 'batchy', was: 'presenter', now: 'batchy' }] };
     const authored = (recording || writeFace || trackVoice || voicesWrite) && !params.has('nosrv');
@@ -233,9 +234,10 @@
               { dir: 'voices/dialogue', files: 6, segments: true, ext: 'wav', engine: null, joined: true, mine: false, slides: [1, 2, 3], drift: [], faces: [1] },
               { dir: 'voices/me', files: 3, segments: true, ext: 'wav', engine: null, mine: true, slides: [1], drift: [] },
             ] : []),
-          ], ...(voicesWrite ? { dialogue: dialogueState } : {}) }), { status: 200, headers: { 'content-type': 'application/json' } });
+          ], ...(voicesWrite ? { dialogue: lipsLeft-- > 0 ? { ...dialogueState, lipsync: { running: true, done: 1, total: 3 } } : dialogueState } : {}) }), { status: 200, headers: { 'content-type': 'application/json' } });
         }
         if (voicesWrite && u.endsWith('/deck/edit/narration/dialogue')) {
+          lipsLeft = 2;   // …and its lip-sync is still being cut for two more answers
           dialogueWrites.push(JSON.parse(opts.body));
           // &refuse: the first ask is refused, as while another build runs
           if (params.has('redo') && dialogueWrites.length === 1) return Response.json({ ok: false, error: 'the joined track is being built: try again when it is done' }, { status: 409 });
@@ -2738,6 +2740,8 @@
             await until(() => /1 beat out of date/.test(document.querySelector(W + ' .nw-joined')?.textContent ?? ''));
             r.joinedSaysWhy = /slide 1, beat 2: the voice changed \(presenter → batchy\)/.test(document.querySelector(W + ' .nw-joined-out')?.textContent ?? '');
             button(/^Rebuild$/).click();
+            r.lipsSaid = !!await until(() => /Making its lip-sync: 1 of 3 files\./.test(document.querySelector(W)?.textContent ?? ''), 4000);
+            r.lipsDone = !!await until(() => !/Making its lip-sync/.test(document.querySelector(W)?.textContent ?? ''), 4000);
             await until(() => /in step with the notes/.test(document.querySelector(W + ' .nw-joined')?.textContent ?? ''), 4000);
             r.rebuilt = dialogueWrites.length === 1 && /in step with the notes/.test(document.querySelector(W + ' .nw-joined')?.textContent ?? '');
             await until(() => button(/^Add a voice…$/));
@@ -2772,7 +2776,7 @@
             await until(() => !document.querySelector(W + ' .nw-voices'));
             r.oneVoiceAgain = !document.querySelector(W + ' .nw-voices') && !/2 voices|3 voices/.test(document.querySelector(W + ' nav')?.textContent ?? '');
             r.writes = configWrites;
-            r.PASS = r.PASS && r.joinedSaysWhy && r.rebuilt && r.refusesABadId && r.addedOne && r.gavePerformer && r.rowsFollow && r.labelsSwitch && r.tookAllOff && r.oneVoiceAgain;
+            r.PASS = r.PASS && r.lipsSaid && r.lipsDone && r.joinedSaysWhy && r.rebuilt && r.refusesABadId && r.addedOne && r.gavePerformer && r.rowsFollow && r.labelsSwitch && r.tookAllOff && r.oneVoiceAgain;
           }
           sink.textContent = 'DECKLIGHT-NARRATION-RESULTS ' + JSON.stringify(r);
           return;

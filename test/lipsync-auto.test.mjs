@@ -12,7 +12,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lipsyncStatus, lipsyncAfterVoicing, makeLipsync, characterMode, RHUBARB_HINT } from '../tools/lipsync-auto.mjs';
+import { lipsyncStatus, lipsyncAfterVoicing, makeLipsync, characterMode, drawsMouth, RHUBARB_HINT } from '../tools/lipsync-auto.mjs';
 import { synthesizeSlides, readTrack } from '../tools/narration-synth.mjs';
 import { createTtsCache } from '../tools/tts-cache.mjs';
 import { audioStamp } from '../tools/viseme-match.mjs';
@@ -54,6 +54,28 @@ test('characterMode reads the deck\'s configured character', () => {
   assert.equal(characterMode(deck(['a'])), 'viseme');
   assert.equal(characterMode(deck(['a'], 'video')), 'video');
   assert.equal(characterMode(deck(['a'], null)), null);
+});
+
+test('drawsMouth: the deck\'s own 2D character, or one of its voices\' (DIALOGUE)', () => {
+  const voices = (v, character) => `<script type="application/json" data-decklight-config>${JSON.stringify({ narration: { voices: v, ...(character ? { character } : {}) } })}</script>`;
+  assert.equal(drawsMouth(deck(['a'])), true);
+  assert.equal(drawsMouth(deck(['a'], null)), false);
+  assert.equal(drawsMouth(voices({ a: { dir: 'voices/me' }, b: { engine: 'gemini', voice: 'Puck', onScreen: { svg: 'b.svg' } } })), true);
+  assert.equal(drawsMouth(voices({ a: { dir: 'voices/me', onScreen: 'camera' }, b: { engine: 'gemini', voice: 'Puck' } })), false);
+  assert.equal(drawsMouth(voices({ a: { dir: 'voices/me' } }, { mode: 'viseme' })), true);
+});
+
+test('a turn of a dialogue is cut on its joined track, which the video plays, and not in a voice\'s own folder', async (t) => {
+  for (const [recorder, want] of [['dialogue', ['slide-01', 'slide-01-01', 'slide-01-01-t2']], ['mic', ['slide-01', 'slide-01-01']]]) {
+    const dir = tmp('lipturn', t);
+    for (const stem of ['slide-01', 'slide-01-01', 'slide-01-01-t2']) fs.writeFileSync(path.join(dir, `${stem}.wav`), wavOf(stem));
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ recorder, slides: [{ file: 'slide-01.wav' }] }));
+    assert.deepEqual(lipsyncStatus(dir).stale.map((x) => x.stem), want);
+    let out = '';
+    const { makeLipsync: make } = await import('../tools/lipsync-auto.mjs');
+    await make(dir, want, { log: (l) => { out += l; }, env: { ...process.env, PATH: dir, XDG_CONFIG_HOME: dir } });
+    assert.equal(fs.existsSync(path.join(dir, 'slide-01-01-t2.visemes.json')), recorder === 'dialogue', out);
+  }
 });
 
 test('lipsyncStatus: a missing or foreign sidecar is stale, a stamped one is not, a filmed slide is not counted', (t) => {
