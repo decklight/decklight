@@ -234,7 +234,7 @@ export function createLiveVoice(nx) {
   // Gemini-shaped instruction, and a short cue for ElevenLabs, which reads a
   // bracketed tag rather than a prompt. toneStyle() picks the one the live
   // engine can act on.
-  const toneStyle = ([, geminiText, tag]) => (liveEngine === 'elevenlabs' ? tag : geminiText);
+  const toneStyle = ([, geminiText, tag], engine = liveEngine) => (engine === 'elevenlabs' ? tag : geminiText);
   /**
    * The style the live voice speaks with NOW. A built-in tone is resolved
    * from its label every time, never from the text saved when it was picked:
@@ -248,7 +248,7 @@ export function createLiveVoice(nx) {
   };
   /** Said once a session, the first time a tone will not reach ElevenLabs whole. */
   let toneCutSaid = false;
-  const toneCut = (style) => (liveEngine === 'elevenlabs' && liveAudioTags ? cutNote(style) : null);
+  const toneCut = (style, { liveEngine: engine, liveAudioTags: tags } = { liveEngine, liveAudioTags }) => (engine === 'elevenlabs' && tags ? cutNote(style) : null);
   const sayToneCut = () => {
     const note = toneCutSaid ? null : toneCut(liveStyle());
     if (!note) return;
@@ -1344,6 +1344,7 @@ export function createLiveVoice(nx) {
     set liveVoices(v) { liveVoices = v; },
     get showMyFace() { return showMyFace; },
     set showMyFace(v) { showMyFace = v; },
+    get liveAudioTags() { return liveAudioTags; },
     get liveCaveat() { return liveCaveat; },
     set liveCaveat(v) { liveCaveat = v; },
     get liveLang() { return liveLang; },

@@ -375,6 +375,10 @@
         return picked ? Response.json({ voice: picked.name, voiceId: picked.id, engine: 'elevenlabs', model: 'eleven_v4', audioTags: false })
           : Response.json({ error: 'Voice “' + voice + '” is unavailable on elevenlabs' }, { status: 502 });
       }
+      if (voicesWrite && /\/engines(\?|$)/.test(u)) {
+        return Response.json({ ok: true, engine: 'mock', engines: [
+          { name: 'mock', ready: true, current: true }, { name: 'gemini', ready: true }] });
+      }
       // voices: the deck's batchy is on gemini, another engine than the bridge's own
       if (mode === 'voices' && /\/ping\?engine=gemini$/.test(u)) {
         window.__pingedFor = 'gemini';
@@ -2706,11 +2710,58 @@
             await until(() => configWrites.length === 3 && document.querySelector(W + ' .nw-labels button[aria-pressed="true"]:last-child'));
             r.labelsSwitch = JSON.stringify(configWrites[2]) === JSON.stringify({ 'narration.labels': true })
               && deck.transcript.text().includes('presenter: Hello from me.');
+            // More AI voices… under one voice chooses for that voice alone: the
+            // live voice, its engine and its tone are as they were
+            const liveNow = () => JSON.stringify(localStorage.getItem(Object.keys(localStorage).find((k) => /narration/.test(k) && /Alnilam/.test(localStorage.getItem(k))) ?? ''));
+            const liveWas = liveNow();
+            const head = () => document.querySelector('.decklight-narr .narr-head')?.textContent ?? '';
+            const row = (re) => [...document.querySelectorAll('.decklight-narr .narr-row')].find((x) => re.test(x.textContent));
+            const openFor = async (name) => {
+              await until(() => document.querySelector(W + ' .nw-voices'));
+              [...document.querySelectorAll(W + ' .nw-voices .nw-choice')].find((c) => c.textContent.startsWith(name)).querySelector('button[role=radio]').click();
+              await until(() => button(/^More AI voices…$/));
+              button(/^More AI voices…$/).click();
+              await until(() => row(/Alnilam|Puck/));
+            };
+            await openFor('hugo');
+            r.pickHeads = [head()];
+            // back, without choosing: the voice being changed, and nothing written
+            press('Escape', document.querySelector('.decklight-narr'));
+            await until(() => document.querySelector(W + ' [aria-label="Who performs hugo"]'));
+            r.backChangesNothing = !!document.querySelector(W + ' [aria-label="Who performs hugo"]') && configWrites.length === 3;
+            button(/^More AI voices…$/).click();
+            await until(() => row(/Alnilam/));
+            r.ownIsMarked = !!row(/Alnilam/)?.classList.contains('narr-cur');
+            document.querySelector('.decklight-narr .narr-engine-bar').click();
+            await until(() => row(/gemini/));
+            r.pickHeads.push(head());
+            row(/gemini/).click();
+            await until(() => row(/Puck/));
+            r.pickHeads.push(head());
+            r.notMarked = !!row(/Puck/) && !row(/Puck/).classList.contains('narr-cur');
+            row(/Puck/).click();
+            await until(() => /tone/.test(head()));
+            r.pickHeads.push(head());
+            row(/^\W*Deadpan/).click();
+            await until(() => configWrites.length === 4 && document.querySelector(W + ' .nw-voices'));
+            r.pickHeadsSay = r.pickHeads.length === 4 && r.pickHeads.every((h) => /a voice for hugo/.test(h));
+            r.pickedForOne = JSON.stringify(configWrites[3]) === JSON.stringify({ 'narration.voices.hugo': { engine: 'gemini', voice: 'Puck', style: 'Deadpan' } });
+            // a voice of another engine than the live one's opens on its own, marked
+            await openFor('Batchy');
+            await until(() => row(/Puck/));
+            r.opensOnItsOwn = !!row(/Puck/)?.classList.contains('narr-cur') && /a voice for Batchy/.test(head());
+            press('Escape', document.querySelector('.decklight-narr'));
+            await until(() => document.querySelector(W + ' [aria-label="Who performs batchy"], ' + W + ' [aria-label="Who performs Batchy"]'));
+            r.livePickStands = liveNow() === liveWas
+              && [...document.querySelectorAll(W + ' .nw-choice')].some((c) => /Alnilam/.test(c.textContent) && /the AI voice in the picker/.test(c.textContent));
+            button(/^‹ Voices in this deck$/).click();
+            await until(() => button(/^One voice for the whole deck…$/));
+            r.PASS = r.PASS && r.pickHeadsSay && r.backChangesNothing && r.ownIsMarked && r.notMarked && r.pickedForOne && r.opensOnItsOwn && r.livePickStands;
             button(/^One voice for the whole deck…$/).click();
             await until(() => button(/^Take off the 3 voices\?/));
             button(/^Take off the 3 voices\?/).click();
-            await until(() => configWrites.length === 4);
-            r.tookAllOff = JSON.stringify(configWrites[3]) === JSON.stringify({ 'narration.voices': null });
+            await until(() => configWrites.length === 5);
+            r.tookAllOff = JSON.stringify(configWrites[4]) === JSON.stringify({ 'narration.voices': null });
             await until(() => !document.querySelector(W + ' .nw-voices'));
             r.oneVoiceAgain = !document.querySelector(W + ' .nw-voices') && !/2 voices|3 voices/.test(document.querySelector(W + ' nav')?.textContent ?? '');
             r.writes = configWrites;
