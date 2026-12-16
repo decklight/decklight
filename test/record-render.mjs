@@ -150,7 +150,10 @@ const DECK = `<!doctype html>
   // ?dialogue: a deck in two voices (SPEC DIALOGUE), where slide 1's second
   // beat is Batchy's, an AI voice: recording records the presenter's part
   if (params.has('dialogue')) {
-    document.querySelector('.decklight > section aside.notes').innerHTML = params.has('turns')
+    document.querySelector('.decklight > section aside.notes').innerHTML = params.has('onlyturns')
+      // &onlyturns: slide 1 is one beat, in turns: no whole beat of yours on it
+      ? '<p>Ask this.</p><p data-voice="batchy">The answer.</p><p data-voice="presenter">Close it.</p>'
+      : params.has('turns')
       // &turns: beat two is a turn each, the presenter's, Batchy's, the presenter's
       ? '<p>Beat one. [click]</p><p>Ask this.</p><p data-voice="batchy">The answer.</p><p data-voice="presenter">Close it. [click]</p><p>Beat three.</p>'
       : '<p>Beat one. [click]</p><p data-voice="batchy">Beat two. [click]</p><p data-voice="presenter">Beat three.</p>';
@@ -217,6 +220,23 @@ const DECK = `<!doctype html>
         keep.click();
         r.returned = !!(await until(() => !document.querySelector('.decklight-mic') && document.querySelector('.nw-beat .nw-chip.ok'))) && deck.state.slide === 2
           && !/Nobody/.test(document.querySelector('.decklight-narr-workspace nav [data-view="Voice"]').textContent);
+        throw 'introonly';
+      }
+      // ?retake=N: a deck with voices, whose rows offer each line's own redo
+      // (#1391): press the Nth Retake of slide 1 and keep the take
+      if (params.has('retake')) {
+        await wait(1500);
+        press('v');
+        const rows = await until(() => document.querySelector('.nw-beats button[aria-label^="Retake"], .nw-beats button[aria-label^="Record"]') && document.querySelectorAll('.nw-beats .nw-beat'));
+        const redo = () => [...document.querySelectorAll('.nw-beats button')].filter((b) => /^(Retake|Record|Regenerate)/.test(b.textContent));
+        r.rowButtons = [...(rows ?? [])].map((li) => [...li.querySelectorAll('button')].map((b) => b.textContent).filter((x) => /^(Retake|Record|Regenerate)/.test(x)));
+        redo().filter((b) => /^(Retake|Record)/.test(b.textContent))[Number(params.get('retake'))].click();
+        await until(() => phase() === 'rec');
+        r.partLine = reading();
+        await wait(400);
+        press('ArrowRight');
+        (await until(() => [...document.querySelectorAll('.decklight-mic button')].find((b) => b.textContent === 'Keep take')))?.click();
+        r.returned = !!(await until(() => !document.querySelector('.decklight-mic') && document.querySelector('.nw-beats')));
         throw 'introonly';
       }
       // ?vpanel: no recording — open V and read what it says about the track
@@ -574,7 +594,7 @@ async function run(mic, dir, via = 'keys', extra = '') {
   report = null;
   const profile = path.join(tmp, `profile-${++runs}`);
   mkdirSync(profile, { recursive: true });
-  const url = `${deckBase}/deck.html?${/vpanel|reviewtake/.test(extra) ? '' : 'record&'}mic=${mic}${dir ? `&dir=${dir}` : ''}&via=${via}${extra}`
+  const url = `${deckBase}/deck.html?${/vpanel|reviewtake|retake=/.test(extra) ? '' : 'record&'}mic=${mic}${dir ? `&dir=${dir}` : ''}&via=${via}${extra}`
     + `&results=${encodeURIComponent(resultsUrl)}`;
   // --autoplay-policy: the deck's own audio elements are not what is under
   // test, and a blocked one would toast over the recorder. A throwaway
@@ -1039,6 +1059,17 @@ if (!FFMPEG || !FFPROBE) {
   `folder ${part.folder} · "${part.partLine}" · read ${JSON.stringify(part.beats)} · heard ${JSON.stringify(part.partners)}`
     + ` · wrote ${pFiles.join(' ')} · manifest segments ${segs.join(' ')}`);
 
+  // from the panel (#1391): each row redoes its line by who says it, and a
+  // Retake writes that beat and the slide around it, nothing else
+  const stamp = (f) => statSync(path.join(pDir, f)).mtimeMs;
+  const stood = ['slide-01-01.wav', 'slide-01-03.wav', 'slide-02.wav'].map(stamp);
+  const retake = await run('tone', '', 'keys', '&dialogue&retake=1&countdown=0');
+  const after = ['slide-01-01.wav', 'slide-01-03.wav', 'slide-02.wav'].map(stamp);
+  check('retake your line', JSON.stringify(retake.rowButtons) === JSON.stringify([['Retake'], ['Regenerate…'], ['Retake']])
+    && retake.partLine === 'Beat three.' && retake.returned === true
+    && after[0] === stood[0] && after[1] > stood[1] && after[2] === stood[2] && !wavs(pDir).includes('slide-01-02.wav'),
+  `rows ${JSON.stringify(retake.rowButtons)} · read "${retake.partLine}" · back in the panel=${retake.returned} · beat 3 rewritten=${after[1] > stood[1]}, beat 1 kept=${after[0] === stood[0]}`);
+
   // beats 1–2 of slide 1, which end on Batchy's line: your beat 1 is still
   // written, never held for a beat of yours that does not come
   const one = path.join(pDir, 'slide-01-01.wav');
@@ -1064,6 +1095,27 @@ if (!FFMPEG || !FFPROBE) {
     // the words come from the deck's file, which this page's injected notes are not in (edit.test covers them)
     && JSON.stringify(tManifest.slides?.[0]?.turns?.map((x) => x.file)) === JSON.stringify(['slide-01-02-t1.wav', 'slide-01-02-t3.wav']),
   `read ${JSON.stringify(turns.beats)} · heard ${JSON.stringify(turns.partners)} · wrote ${tFiles.join(' ')} · turns ${tTurns}`);
+
+  // …and one turn of it taken again from its row: that file alone, with the
+  // slide's whole beats as they were
+  const tStood = ['slide-01-02-t1.wav', 'slide-01-02-t3.wav', 'slide-01-01.wav'].map(stamp);
+  const again = await run('tone', '', 'keys', '&dialogue&turns&retake=2&countdown=0');
+  const tAfter = ['slide-01-02-t1.wav', 'slide-01-02-t3.wav', 'slide-01-01.wav'].map(stamp);
+  check('retake your turn', JSON.stringify(again.rowButtons?.[1]) === JSON.stringify(['Retake turn 1 (presenter)', 'Regenerate turn 2 (Batchy)…', 'Retake turn 3 (presenter)'])
+    && again.partLine === 'Close it.' && again.returned === true
+    && tAfter[0] === tStood[0] && tAfter[1] > tStood[1] && tAfter[2] === tStood[2],
+  `rows ${JSON.stringify(again.rowButtons)} · read "${again.partLine}" · turn 3 rewritten=${tAfter[1] > tStood[1]}, turn 1 kept=${tAfter[0] === tStood[0]}`);
+
+  // a slide that is turns alone holds no whole beat to take a rate from: its
+  // turn is recorded all the same, and no slide file is made of nothing
+  rmSync(pDir, { recursive: true, force: true });
+  await run('tone', '', 'keys', '&dialogue&onlyturns&slides=1&countdown=0');
+  const oStood = ['slide-01-01-t1.wav', 'slide-01-01-t3.wav'].map((f) => existsSync(path.join(pDir, f)) && stamp(f));
+  const only = await run('tone', '', 'keys', '&dialogue&onlyturns&retake=1&countdown=0');
+  const oAfter = ['slide-01-01-t1.wav', 'slide-01-01-t3.wav'].map((f) => existsSync(path.join(pDir, f)) && stamp(f));
+  check('a slide of turns', only.partLine === 'Close it.' && only.returned === true && oStood[0] && oAfter[0] === oStood[0] && oAfter[1] > oStood[1]
+    && !wavs(pDir).includes('slide-01.wav'),
+  `rows ${JSON.stringify(only.rowButtons)} · read "${only.partLine}" · turn 3 rewritten=${oAfter[1] > oStood[1]}, turn 1 kept=${oAfter[0] === oStood[0]} · files ${wavs(pDir).join(' ')}`);
 }
 
 if (bad) fail(`${bad} check${bad === 1 ? '' : 's'} failed`);

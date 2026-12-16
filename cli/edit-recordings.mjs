@@ -14,8 +14,8 @@ import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { sampleTrackScreen, updateTrackFace } from '../tools/face-clip.mjs';
 import { configuredTrackDirs, removeNarrationTrack, upsertNarrationTrack } from './edit.mjs';
 import { deckConfig } from './runtime-link.mjs';
-import { deckVoices } from '../shared/voice-marks.mjs';
-import { buildDialogueTrack, dialogueDir, dialogueDrift, isDialogueTrack, readTrackFile } from '../tools/dialogue-track.mjs';
+import { deckVoices, performedBy, performerOf } from '../shared/voice-marks.mjs';
+import { buildDialogueTrack, dialogueBeats, dialogueDir, dialogueDrift, isDialogueTrack, readTrackFile } from '../tools/dialogue-track.mjs';
 
 export function createRecordings(srv) {
   const { applyEdit, deckPath, history, readDeck, root } = srv;
@@ -123,6 +123,8 @@ export function createRecordings(srv) {
       try {
         const { replaceNarrationBeat } = await import('../tools/replace-narration-beat.mjs');
         const result = replaceNarrationBeat(dir, readDeck(), slide, seg, JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        // the joined track copies that folder's beats (DIALOGUE): this slide's, again
+        if (result.saved) rebuildForTake(want, { from: slide, to: slide });
         return json(200, { ok: true, ...result });
       } catch (e) { return json(400, { ok: false, error: oneline(e) }); }
     }
@@ -363,7 +365,7 @@ export function createRecordings(srv) {
       try { entries = readdirSync(resolve(root2, rel), { withFileTypes: true }); } catch { return; }
       const wav = entries.filter((e) => e.isFile() && /^slide-\d+(-\d+)?\.(wav|m4a|mp3)$/.test(e.name));
       if (wav.length && mineToList(rel)) {
-        let engine = null; let voice = null; let voiceId = null; let model = null; let style = null; let manifest = false; let stale = 0; let mine = false;
+        let joined = false; let engine = null; let voice = null; let voiceId = null; let model = null; let style = null; let manifest = false; let stale = 0; let mine = false;
         let drift = [];
         let odd = [];
         let realign = null;
@@ -372,6 +374,9 @@ export function createRecordings(srv) {
         try {
           const m = JSON.parse(readFileSync(resolve(root2, rel, 'manifest.json'), 'utf8'));
           faceKey = m.faceKey; faceZoom = m.faceZoom; faceCrop = m.faceCrop; faceSpill = m.faceSpill;
+          // a joined track is several voices', whatever face is in it: no
+          // microphone records into it, and no one engine made it
+          joined = isDialogueTrack(m);
           engine = m.engine ?? null; voice = m.voice ?? null; voiceId = m.voiceId ?? null; manifest = true; mine = m.recorder === 'mic';
           // …and the rest of who voiced it, so the V panel re-voices a
           // synthesized track as itself rather than as the live voice (#919)
@@ -392,7 +397,7 @@ export function createRecordings(srv) {
             // …and which slides were filmed with your face (FACE_LAYOUT), so
             // the panel offers to place it only where there is one
             faces = m.slides.map((e, i) => (e?.face === true ? i + 1 : null)).filter(Boolean);
-            if (faces.length) mine = true;
+            if (faces.length) mine = !joined;
             // …and an engine's clips whose length does not fit their words
             // (#1005): a repeated or dropped phrase, worth a listen
             if (!mine) odd = oddTakes(resolve(root2, rel), engine);
@@ -416,6 +421,7 @@ export function createRecordings(srv) {
           style,
           manifest,
           mine,
+          ...(joined ? { joined } : {}),
           drift,
           odd,
           faces,
@@ -568,14 +574,14 @@ export function createRecordings(srv) {
     };
   }
   /** Start (or join) a build of the joined track. Answers the job, or null for a deck with no voices. */
-  function startDialogue({ range = null, only = null, force = false } = {}) {
+  function startDialogue({ range = null, only = null, force = false, redo = null } = {}) {
     const html = readDeck();
     const voices = voicesNow(html);
     if (!voices) return null;
     if (dialogueJob?.running) return dialogueJob;
     const rel = dialogueDir(deckPath);
     const dir = resolve(dirname(deckPath), rel);
-    const job = { dir: rel, running: true, built: 0, missing: [], error: null, ...(range ? { range } : {}) };
+    const job = { dir: rel, running: true, built: 0, missing: [], error: null, ...(range ? { range } : {}), ...(redo ? { redo } : {}) };
     dialogueJob = job;
     console.log(`  dialogue: building ${rel}/${range ? ` (slides ${range.from}-${range.to})` : ''}…`);
     (async () => {
@@ -584,7 +590,7 @@ export function createRecordings(srv) {
       const { voicerFor, close } = await dialogueVoicers({ html, dir, log: () => {} });
       try {
         const r = await buildDialogueTrack({
-          html, deckPath, voices, dir, range, only, force, voicerFor, haveFfmpeg: findEncoder() === 'ffmpeg',
+          html, deckPath, voices, dir, range, only, force, redo, voicerFor, haveFfmpeg: findEncoder() === 'ffmpeg',
           log: (line) => { console.log(line); job.built++; },
         });
         Object.assign(job, { built: r.built, missing: r.missing });
@@ -616,11 +622,25 @@ export function createRecordings(srv) {
    * `POST /deck/edit/narration/dialogue` — `{ from?, to?, only?, force? }`:
    * build the joined track (Rebuild), only where it is out of step unless
    * `force`. Answers the job; a second call while one runs answers it too.
+   * `{ slide, beat, turn? }` says one line of an AI voice again, a fresh take,
+   * and leaves every other beat as it is: refused while a build runs, since
+   * that one would not redo it.
    */
   function dialogueRoute({ body, json }) {
-    const { from, to, only, force } = JSON.parse(body || '{}');
+    const { from, to, only, force, slide, beat, turn } = JSON.parse(body || '{}');
     const range = Number.isInteger(from) && Number.isInteger(to) && from >= 1 && to >= from ? { from, to } : null;
     if (only !== undefined && (typeof only !== 'string' || !/^[a-z][a-z0-9-]*$/.test(only))) return json(400, { ok: false, error: 'bad voice' });
+    if (slide !== undefined || beat !== undefined || turn !== undefined) {
+      const html = readDeck();
+      const voices = voicesNow(html);
+      const line = voices && dialogueBeats(html, voices[0].id)[slide - 1]?.[beat - 1];
+      if (!line || (turn !== undefined && !(line.turns?.[turn - 1]))) return json(409, { ok: false, error: 'the notes have no such line now: reopen Narration' });
+      if (!turn && line.turns) return json(400, { ok: false, error: 'say which turn of the beat' });
+      if (performedBy(performerOf(voices, turn ? line.turns[turn - 1].voice : line.voice).entry) !== 'ai') return json(409, { ok: false, error: 'that line is recorded: record it again' });
+      if (dialogueJob?.running) return json(409, { ok: false, error: 'the joined track is being built: try again when it is done' });
+      const job = startDialogue({ range: { from: slide, to: slide }, redo: { slide, beat, ...(turn ? { turn } : {}) } });
+      return json(200, { ok: true, job: { ...job } });
+    }
     const job = startDialogue({ range, only: only ?? null, force: force === true });
     if (!job) return json(409, { ok: false, error: 'this deck lists no voices (narration.voices): it has no joined track' });
     return json(200, { ok: true, job: { ...job } });

@@ -456,3 +456,77 @@ test('speaker labels in the video\'s subtitles: only with "labels": true, the vo
   }
   assert.equal((await dialogueLabels(html(true), { recorder: 'mic', slides: [] }))({ slide: 1, audio: 'slide-01.wav' }), '', 'any other track: nothing');
 });
+
+/** A voicer whose every take is told apart: the nth call says n samples of n. */
+function numberedVoicer(calls) {
+  return (source, { fresh = false } = {}) => Promise.resolve({
+    voiceText: (text) => {
+      calls.push([text, fresh]);
+      return Promise.resolve({ wav: wav(240 + calls.length, calls.length), ext: 'wav' });
+    },
+  });
+}
+
+test('one line of an AI voice said again: a fresh take of it alone, and the beats beside it stand as they are (#1391)', async () => {
+  const root = setup();
+  const dir = join(root, 'voices/dialogue');
+  const calls = [];
+  const args = { deckPath: join(root, 'talk.html'), voices: VOICES, dir, voicerFor: numberedVoicer(calls), log: () => {} };
+  await buildDialogueTrack({ ...args, html: deck(SLIDES) });
+  const bytes = (f) => readFileSync(join(dir, f));
+  const was = { mine: bytes('slide-01-01.wav'), theirs: bytes('slide-01-02.wav'), whole: bytes('slide-01.wav'), other: bytes('slide-02.wav') };
+  calls.length = 0;
+  calls.push(null, null, null);   // so the new take is unlike the first
+  const redo = { slide: 1, beat: 2 };
+  const r = await buildDialogueTrack({ ...args, html: deck(SLIDES), range: { from: 1, to: 1 }, redo });
+  assert.equal(r.built, 1);
+  assert.deepEqual(calls.slice(3), [['I keep your messages.', true]], 'asked for afresh, never of the clip cache');
+  assert.deepEqual(bytes('slide-01-01.wav'), was.mine);
+  assert.deepEqual(bytes('slide-02.wav'), was.other);
+  assert.notDeepEqual(bytes('slide-01-02.wav'), was.theirs);
+  assert.notDeepEqual(bytes('slide-01.wav'), was.whole, 'the slide is joined again around it');
+  const again = await buildDialogueTrack({ ...args, html: deck(SLIDES) });
+  assert.equal(again.built, 0, 'the new take is in step: a rebuild keeps it');
+
+  // a beat beside it whose words moved is left as it is, and still out of step
+  const moved = ['<p>Welcome, all.</p>[click][pause][click]<p data-voice="batchy">I keep your messages.</p>', SLIDES[1], ''];
+  const ai = deckVoices({ voices: { presenter: { engine: 'gemini', voice: 'Kore' }, batchy: { engine: 'gemini', voice: 'Puck' } } });
+  const dir2 = join(root, 'voices/other');
+  await buildDialogueTrack({ ...args, voices: ai, dir: dir2, html: deck(SLIDES) });
+  const r2 = await buildDialogueTrack({ ...args, voices: ai, dir: dir2, html: deck(moved), range: { from: 1, to: 1 }, redo });
+  assert.equal(r2.built, 1);
+  const readTrackAt = (d) => JSON.parse(readFileSync(join(d, 'manifest.json'), 'utf8'));
+  assert.deepEqual(dialogueDrift({ manifest: r2.manifest, html: deck(moved), voices: ai, deckDir: root, readTrackAt }).map((d) => [d.slide, d.beat, d.why]), [[1, 1, 'text']]);
+  assert.deepEqual(staleSlides(r2.manifest, slideTexts(deck(moved))).stale, [1], 'the slide still says the old words, and reads so');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('one turn of a beat said again: the other turns are the files the beat was made of (#1391)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dl-dialogue-'));
+  const html = deck(['<p>Who are you?</p><p data-voice="batchy">A broker.</p><p data-voice="presenter">Thanks.</p>']);
+  const voices = deckVoices({ voices: { presenter: { engine: 'gemini', voice: 'Kore' }, batchy: { engine: 'gemini', voice: 'Puck' } } });
+  const dir = join(root, 'voices/dialogue');
+  const calls = [];
+  const args = { html, deckPath: join(root, 'talk.html'), voices, dir, voicerFor: numberedVoicer(calls), log: () => {} };
+  await buildDialogueTrack(args);
+  const turn = (t) => readFileSync(join(dir, `slide-01-01-t${t}.wav`));
+  const was = [1, 2, 3].map(turn);
+  calls.length = 0;
+  for (let i = 0; i < 4; i++) calls.push(null);   // so the new take is unlike the first
+  await buildDialogueTrack({ ...args, range: { from: 1, to: 1 }, redo: { slide: 1, beat: 1, turn: 2 } });
+  assert.deepEqual(calls.slice(4), [['A broker.', true]]);
+  assert.deepEqual([turn(1), turn(3)], [was[0], was[2]]);
+  assert.notDeepEqual(turn(2), was[1]);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('a line beside a turn nobody recorded is refused, and what was built stays (#1391)', async () => {
+  const root = setup();
+  const dir = join(root, 'voices/dialogue');
+  const args = { deckPath: join(root, 'talk.html'), voices: VOICES, dir, voicerFor: fakeVoicer([]), log: () => {} };
+  await buildDialogueTrack({ ...args, html: deck(SLIDES) });
+  const turned = deck([SLIDES[0], '<p data-voice="presenter">Ask.</p><p data-voice="batchy">Only me here.</p>', '']);
+  await assert.rejects(buildDialogueTrack({ ...args, html: turned, range: { from: 2, to: 2 }, redo: { slide: 2, beat: 1, turn: 2 } }), /nobody has recorded yet/);
+  assert.ok(existsSync(join(dir, 'slide-02.wav')));
+  rmSync(root, { recursive: true, force: true });
+});

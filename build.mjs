@@ -208,7 +208,9 @@ if (leaked.length) throw new Error('editor modules in presenter: ' + leaked.join
 // dialogue are narration, which stays here for the same reason as the rest of it.
 // Raised from 960 KB with 31 bytes left under it: the panel names an AI voice's
 // clips that are worth a listen (#1005), under 1 KB, in the same narration code.
-const PRESENTER_MAX_BYTES = 965_000;
+// Raised from 965 KB for redoing one line of a dialogue from its row, by the
+// voice that says it (#1391): under 4 KB, in the Narration panel and its recorder.
+const PRESENTER_MAX_BYTES = 970_000;
 const presenterBytes = statSync(presenter).size;
 if (presenterBytes > PRESENTER_MAX_BYTES) {
   throw new Error(`dist/decklight.js is ${presenterBytes} bytes, over its ${PRESENTER_MAX_BYTES}-byte ceiling:`

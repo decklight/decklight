@@ -2120,6 +2120,32 @@ test('a slide filmed, then recorded again without the camera, loses its face, an
   assert.equal(readFileSync(path.join(me, 'slide-01.mp4'), 'utf8'), 'rendered');
 });
 
+test('POST /deck/edit/narration/dialogue {slide, beat, turn}: one line said again, refused where it is not an AI voice\'s (#1391)', async (t) => {
+  const dir = tmp(t);
+  const cfg = { narration: { voices: { presenter: { dir: 'voices/me' }, batchy: { engine: 'say', voice: 'Samantha' } } } };
+  writeFileSync(path.join(dir, 'deck.html'), `<!doctype html><html><body><script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>
+<div class="decklight"><section><h2>One</h2><aside class="notes"><p>Ask this.</p>[click]<p data-voice="batchy">The answer.</p><p data-voice="presenter">Close it.</p></aside></section></div></body></html>`);
+  // a joined track with a filmed beat is nobody's own recording: nothing records into it
+  const joined = path.join(dir, 'voices', 'dialogue');
+  mkdirSync(joined, { recursive: true });
+  writeFileSync(path.join(joined, 'slide-01.wav'), 'x');
+  writeFileSync(path.join(joined, 'manifest.json'), JSON.stringify({ recorder: 'dialogue', slides: [{ file: 'slide-01.wav', hash: 'x', face: true }] }));
+  const { base } = await startEdit(t, dir);
+  const { tracks } = await (await fetch(`${base}/deck/edit/narration/tracks`)).json();
+  const seen = tracks.find((x) => x.dir === 'voices/dialogue');
+  assert.deepEqual([seen.joined, seen.mine, seen.faces], [true, false, [1]]);
+  const ask = async (body) => {
+    const r = await fetch(`${base}/deck/edit/narration/dialogue`, { method: 'POST', body: JSON.stringify(body) });
+    return [r.status, (await r.json()).error];
+  };
+  assert.deepEqual(await ask({ slide: 1, beat: 1 }), [409, 'that line is recorded: record it again']);
+  assert.deepEqual(await ask({ slide: 1, beat: 2, turn: 2 }), [409, 'that line is recorded: record it again']);
+  assert.deepEqual(await ask({ slide: 1, beat: 2 }), [400, 'say which turn of the beat']);
+  for (const gone of [{ slide: 2, beat: 1 }, { slide: 1, beat: 3 }, { slide: 1, beat: 2, turn: 3 }, { slide: 1, beat: 1, turn: 1 }, { slide: 1 }]) {
+    assert.equal((await ask(gone))[0], 409, JSON.stringify(gone));
+  }
+});
+
 test('POST /deck/edit/narration/record names the folder only — never the file, and never one outside the deck', async (t) => {
   const dir = tmp(t);
   writeFileSync(path.join(dir, 'deck.html'), DECK);

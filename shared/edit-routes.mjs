@@ -34,7 +34,7 @@ export const EDIT_ROUTES = Object.freeze({
   postNarrationLipsync: route('POST', 'narration/lipsync'),
   postNarrationRealign: route('POST', 'narration/realign', { dir: 'string' }),
   postNarrationDelete: route('POST', 'narration/delete', { 'dir?': 'string', 'dry?': 'boolean' }),
-  postNarrationDialogue: route('POST', 'narration/dialogue', { 'from?': 'integer', 'to?': 'integer', 'only?': 'string', 'force?': 'boolean' }),
+  postNarrationDialogue: route('POST', 'narration/dialogue', { 'from?': 'integer', 'to?': 'integer', 'only?': 'string', 'force?': 'boolean', 'slide?': 'integer', 'beat?': 'integer', 'turn?': 'integer' }),
   postAgent: route('POST', 'agent', {
     prompt: 'string', 'agent?': 'string', 'message?': 'string', 'slide?': 'string-or-number',
     'offer?': 'boolean', 'place?': 'string', 'review?': 'boolean', 'rule?': 'string', 'explain?': 'boolean',

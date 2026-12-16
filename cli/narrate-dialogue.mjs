@@ -158,7 +158,8 @@ export async function narrateDialogue({ deckPath, argv = [], log = console.log, 
  * The AI voices of a joined track, made on demand: one engine per engine,
  * model and voice, one voicer per source (its style included), all reading
  * and writing the shared clip cache. `close()` ends every engine (piper is
- * held resident, and a run that leaves it running never exits).
+ * held resident, and a run that leaves it running never exits). A `fresh`
+ * voicer never answers from the cache, and leaves its take there.
  */
 export async function dialogueVoicers({ html, dir, argv = [], log = console.log }) {
   const { createEngine, resolveTtsVoice, voiceLang } = await import('../tools/tts-engines.mjs');
@@ -169,8 +170,8 @@ export async function dialogueVoicers({ html, dir, argv = [], log = console.log 
   const engines = new Map();
   const voicers = new Map();
   const lang = voiceLang({ flag: opt(argv, '--lang'), deck: deckLang(html) });
-  const voicerFor = async (source) => {
-    const key = JSON.stringify(source);
+  const voicerFor = async (source, { fresh = false } = {}) => {
+    const key = JSON.stringify([source, fresh]);
     if (voicers.has(key)) return voicers.get(key);
     const ek = JSON.stringify([source.engine, source.model ?? null, source.voice ?? null]);
     let tts = engines.get(ek);
@@ -184,7 +185,7 @@ export async function dialogueVoicers({ html, dir, argv = [], log = console.log 
       engines.set(ek, tts);
     }
     const picked = await resolveTtsVoice(tts, { voice: source.voice, voiceId: source.voiceId });
-    const v = createVoicer({ tts, picked, style: source.style, cache, dir, log });
+    const v = createVoicer({ tts, picked, style: source.style, cache: fresh ? { ...cache, read: () => null } : cache, dir, log });
     voicers.set(key, v);
     return v;
   };

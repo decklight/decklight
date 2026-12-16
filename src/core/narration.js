@@ -655,6 +655,7 @@ export function createNarration({
   }
   function commitNarrRow() { narrRows[narrSel]?.commit(); }
   function narrBack() {
+    if (onScreenPart.narrConfirm?.line) return switchWorkspace('Script');   // asked from its row: back to it
     if (workspaceTab && ['tracks', 'card', 'voices', 'charvideo'].includes(narrView) && !onScreenPart.narrConfirm && !onScreenPart.narrDelete) {
       switchWorkspace(workspaceTab);
       return;
@@ -711,6 +712,7 @@ export function createNarration({
     get openMicRecorder() { return openMicRecorder; },
     get previewBack() { return previewBack; }, set previewBack(v) { previewBack = v; },
     get refreshWritePreview() { return refreshWritePreview; },
+    get regenerateLine() { return studio.regenerateLine; },
     get regenerateWorkspaceBeat() { return regenerateWorkspaceBeat; },
     get renderNarr() { return renderNarr; },
     get revoiceTrack() { return revoiceTrack; },
@@ -761,7 +763,7 @@ export function createNarration({
     CORNER_ORDER, LIVE_TRACK, armRevoice, buildSteps, chapters, character, closeNarrPicker: (...a) => closeNarrPicker(...a), config,
     cornerSaid, cropControls, dirKey, driftOf, driftWhy, editBase, editReady, engineName,
     facePlacing, filmRow, filmedOf, fixAct, footageEdits, instance, isMine, knownOf, loadManifest,
-    narrSets, notesDraftOf, notesSegs, notesText, onScreen, openFacePlacement, openVoiceCard,
+    narrKnown, narrSets, notesDraftOf, notesSegs, notesText, onScreen, openFacePlacement, openVoiceCard,
     openWriting, persistNarr, placement, placementEdits, priorScripts, rangePicker,
     refreshWritePreview, rememberTracks, renderNarr: (...a) => renderNarr(...a), revoiceWhy, root, saveFace, saveLiveRow,
     scriptEdits, showFaceKey, slideFileUrl, stopNarration, syncCamera, toast, useVoice, voiceLine,
