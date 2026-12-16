@@ -24,8 +24,10 @@ import { selectInList } from './overlay.js';
 import { writeJson } from './prefs.js';
 import { trackKey } from './voicetrack.js';
 import { TOAST } from './durations.js';
+import { deckFetch } from './session.js';
 import { createCaptions } from './narration-captions.js';
 import { createVoiceoverHint } from './narration-hint.js';
+import { createPerformerPick } from './narration-performer.js';
 import { createRecorder } from './narration-recorder.js';
 import { createSynthRecorder } from './narration-synth-recorder.js';
 import { createFacePlacing } from './narration-face.js';
@@ -611,7 +613,42 @@ export function createNarration({
     } catch { /* ignore */ }
     refreshWritePreview();
   }
+  // More AI voices… under one voice of the deck (DIALOGUE): the same picker,
+  // choosing for that voice alone (narration-performer.js)
+  const picking = createPerformerPick(live);
+  const pickTone = { toneStyle: (t) => toneStyle(t, picking.roster.liveEngine), toneCut: (s) => toneCut(s, picking.roster) };
+  async function pickPerformer(voice) {
+    const el = narrEl;
+    await probeLive();
+    if (!el || narrEl !== el) return;
+    const pick = picking.start(voice);
+    onScreenPart.narrFilter = '';       // not what was typed for another voice
+    onScreenPart.langDefaulted = false;
+    renderNarr(pick.liveEngine ? 'voices' : 'engines');
+    const own = pick.entry.engine;
+    if (!own || !pick.liveEngine || own === pick.liveEngine) return;
+    // it has a voice of another engine: open on that one, when it answers
+    const p = await deckFetch(forEngine(PING_URL, own)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (p?.engine !== own || picking.now !== pick || narrView !== 'voices') return;
+    picking.adopt(p);
+    renderNarr('voices');
+  }
+  /** The voice picked, written as that voice's performer; the live voice stands. */
+  async function givePerformer(tone, style) {
+    const pick = picking.now;
+    if (pick.saving) return;
+    pick.saving = true;
+    const el = narrEl;
+    const voice = liveDraft ?? pick.liveCfg.voice;
+    // its id, so that the voice renamed on the service is still found
+    const voiceId = await bridgeVoice({ engine: pick.liveEngine, voice }).then((v) => v.voiceId, () => null);
+    const given = picking.now === pick
+      && await studio.voicesView.give(pick.id, picking.performer({ voice, voiceId, tone, style }), voice);
+    pick.saving = false;
+    if (given && el && narrEl === el) switchWorkspace('Voice');
+  }
   function applyLive(toneLabel, styleText) {
+    if (picking.now) return givePerformer(toneLabel, styleText);
     live.liveCfg = { voice: liveDraft ?? live.liveCfg.voice, tone: toneLabel, style: styleText };
     useLiveVoice();
     live.narrSet = LIVE_TRACK;
@@ -659,7 +696,8 @@ export function createNarration({
       switchWorkspace(workspaceTab);
       return;
     }
-    if (narrView === 'custom') renderNarr('tones');
+    if (picking.now && !picking.now.liveEngine) switchWorkspace(workspaceTab);   // nothing to list behind the engines
+    else if (narrView === 'custom') renderNarr('tones');
     else if (narrView === 'tones') renderNarr('voices');
     else if (narrView === 'engines' || narrView === 'langs' || narrView === 'library') renderNarr('voices');
     else if (narrView === 'charvideo') renderNarr('tracks');
@@ -688,7 +726,7 @@ export function createNarration({
     LIVE_URL, TTS, answered, applyLive, bridgeVoice, browserSynth, character, debugLog, editBase,
     ensureTrack, filmRow, instance, loadManifest, manifestFlavor, narrKey, narrSets, notesText,
     persistNarr, placement, playPause, playSlideFile, stopNarration, toast, toggleNarration,
-    toneStyle,
+    ...pickTone,
     get charProbed() { return charProbed; }, set charProbed(v) { charProbed = v; },
     get closeNarrPicker() { return closeNarrPicker; },
     get cornerSaid() { return cornerSaid; },
@@ -696,9 +734,14 @@ export function createNarration({
     get knownTracks() { return knownTracks; },
     get liveCfg() { return live.liveCfg; },
     get liveDraft() { return liveDraft; }, set liveDraft(v) { liveDraft = v; },
-    get liveEngine() { return live.liveEngine; },
-    get liveStylable() { return live.liveStylable; },
-    get liveVoices() { return live.liveVoices; }, set liveVoices(v) { live.liveVoices = v; },
+    get liveEngine() { return picking.roster.liveEngine; },
+    get liveStylable() { return picking.roster.liveStylable; },
+    get liveVoices() { return picking.roster.liveVoices; },
+    set liveVoices(v) {
+      // a voice added to the account is in both rosters, when they are one engine's
+      if (picking.roster.liveEngine === live.liveEngine) live.liveVoices = v;
+      picking.roster.liveVoices = v;
+    },
     get micUnavailable() { return micUnavailable; },
     get narrEl() { return narrEl; },
     get narrReturn() { return narrReturn; },
@@ -765,7 +808,7 @@ export function createNarration({
     openWriting, persistNarr, placement, placementEdits, priorScripts, rangePicker,
     refreshWritePreview, rememberTracks, renderNarr: (...a) => renderNarr(...a), revoiceWhy, root, saveFace, saveLiveRow,
     scriptEdits, showFaceKey, slideFileUrl, stopNarration, syncCamera, toast, useVoice, voiceLine,
-    voiceName, yourVoice: live.yourVoice, setYourVoice: live.setYourVoice,
+    voiceName, yourVoice: live.yourVoice, setYourVoice: live.setYourVoice, pickPerformer,
     get MIC_PREFS() { return MIC_PREFS; },
     get camAvailable() { return camAvailable; },
     get camProbe() { return camProbe; },
@@ -808,7 +851,7 @@ export function createNarration({
     refreshWritePreview, rememberTracks, removePlaceHandle, resizeWorkspace, revoiceWhy, root,
     rosterHasLangs, saveFace, saveLiveRow, saveTrackVoice, scriptEdits, selectNarrRow, showFaceKey,
     showRecordedBeat, sizeSaid, slidesSaid, stopBeat, stopBusyRows, stopNarration, studio,
-    switchWorkspace, syncCamera, tagEls, toast, toggleCaptions, toneCut, toneStyle, useVoice,
+    switchWorkspace, syncCamera, tagEls, toast, toggleCaptions, ...pickTone, useVoice, picking,
     voiceChars, voiceLine, voiceName, voiceTail, workspaceDock, workspacePresenter,
     workspaceRecordMenu, workspaceScript, workspaceVoice,
     get busyStops() { return busyStops; },
@@ -820,17 +863,17 @@ export function createNarration({
     get libLang() { return onScreenPart.libLang; },
     get libResult() { return onScreenPart.libResult; }, set libResult(v) { onScreenPart.libResult = v; },
     get libSearch() { return onScreenPart.libSearch; }, set libSearch(v) { onScreenPart.libSearch = v; },
-    get liveCaveat() { return live.liveCaveat; },
-    get liveCfg() { return live.liveCfg; },
+    get liveCaveat() { return picking.roster.liveCaveat; },
+    get liveCfg() { return picking.roster.liveCfg; },
     get liveDraft() { return liveDraft; }, set liveDraft(v) { liveDraft = v; },
-    get liveEngine() { return live.liveEngine; },
+    get liveEngine() { return picking.roster.liveEngine; },
     get liveFound() { return live.liveFound; },
     get liveLang() { return live.liveLang; },
-    get liveMenu() { return live.liveMenu; }, set liveMenu(v) { live.liveMenu = v; },
-    get liveModel() { return live.liveModel; },
+    get liveMenu() { return picking.roster.liveMenu; }, set liveMenu(v) { picking.roster.liveMenu = v; },
+    get liveModel() { return picking.roster.liveModel; },
     get livePing() { return live.livePing; }, set livePing(v) { live.livePing = v; },
-    get liveStylable() { return live.liveStylable; },
-    get liveVoices() { return live.liveVoices; },
+    get liveStylable() { return picking.roster.liveStylable; },
+    get liveVoices() { return picking.roster.liveVoices; },
     get micUnavailable() { return micUnavailable; },
     get narrCardOf() { return onScreenPart.narrCardOf; }, set narrCardOf(v) { onScreenPart.narrCardOf = v; },
     get narrConfirm() { return onScreenPart.narrConfirm; }, set narrConfirm(v) { onScreenPart.narrConfirm = v; },
