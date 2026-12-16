@@ -130,6 +130,7 @@ import { UNDO_CHORD } from './undo-chord.js';
  * @property {*} openWriting
  * @property {*} persistNarr
  * @property {*} PING_URL
+ * @property {*} picking
  * @property {*} placementEdits
  * @property {*} PREVIEW_DEFAULT
  * @property {*} previewAudio (read and written: a live getter/setter)
@@ -208,6 +209,10 @@ export function createPanel(nx) {
   } = nx;
   function renderNarr(view) {
     const cameFrom = nx.narrView;
+    nx.picking.at(view);
+    const pick = nx.picking.now;   // the voice of the deck this picker chooses for, when it is not the live one
+    const who = pick ? `a voice for ${pick.name}` : 'live voice';
+    const chosen = !!pick || !!nx.narrSet?.live;   // is the voice marked ✓ one the deck has chosen?
     const customTone = nx.liveCfg.tone === 'Custom' ? nx.liveCfg.style : '';
     if (cameFrom === 'face' && view !== 'face') {
       facePlacing.narrFace = null;
@@ -866,7 +871,7 @@ export function createPanel(nx) {
       }
       if (bi && 'film' in bi) nx.narrRows.push(filmRow(bi, 'a new portrait'));
     } else if (view === 'engines') {
-      head.textContent = 'live voice — which engine speaks';
+      head.textContent = `${who} — which engine speaks`;
       // Asked fresh on every open. A presenter who just exported a key and
       // restarted the bridge must see that, not the answer from before they
       // fixed it — and the whole list is four probes on the Node side.
@@ -947,8 +952,8 @@ export function createPanel(nx) {
         : nx.liveVoices;
       const langTerm = terms.find((t) => t.lang !== undefined)?.lang ?? null;
       head.textContent = terms.length
-        ? `live voice — ${shown.length} of ${nx.liveVoices.length} · ▶ previews`
-        : 'live voice — pick a voice · ▶ previews';
+        ? `${who} — ${shown.length} of ${nx.liveVoices.length} · ▶ previews`
+        : `${who} — ${pick ? 'choose one' : 'pick a voice'} · ▶ previews`;
       // The engine sits ABOVE the voice and decides the whole roster, so it
       // belongs here rather than a level up: this is the screen where you
       // notice the names are not the ones you wanted. It is drawn as a BAR at
@@ -1089,7 +1094,7 @@ export function createPanel(nx) {
           // this, gemini's star roster — group nothing and render as before.
           group: group ?? null,
           preview: { voice: name, style: '', prefetch: 'voices' },
-          cur: nx.narrSet?.live && nx.liveCfg.voice === name,
+          cur: chosen && nx.liveCfg.voice === name,
           // chirp and piper have no delivery-instruction channel, so there is
           // no tone to pick — committing the voice IS the whole choice
           commit: () => {
@@ -1119,7 +1124,7 @@ export function createPanel(nx) {
         });
       }
     } else if (view === 'langs') {
-      head.textContent = 'live voice — which language';
+      head.textContent = `${who} — which language`;
       const counts = new Map();
       for (const v of nx.liveVoices) for (const c of (Array.isArray(v[3]) ? v[3] : [])) counts.set(c, (counts.get(c) ?? 0) + 1);
       const dl = deckLang();
@@ -1197,7 +1202,7 @@ export function createPanel(nx) {
         }
       }
     } else if (view === 'tones') {
-      head.textContent = `live voice · ${nx.liveDraft ?? nx.liveCfg.voice} — pick a tone · ▶ previews`;
+      head.textContent = `${who} · ${nx.liveDraft ?? nx.liveCfg.voice} — pick a tone · ▶ previews`;
       TONES.forEach((t) => {
         const [label, , , group] = t;
         const styleText = toneStyle(t);
@@ -1205,7 +1210,7 @@ export function createPanel(nx) {
           text: label,
           group,
           preview: { voice: nx.liveDraft ?? nx.liveCfg.voice, style: styleText, prefetch: 'tones' },
-          cur: nx.narrSet?.live && nx.liveCfg.tone === label,
+          cur: chosen && nx.liveCfg.tone === label,
           commit: () => applyLive(label, styleText),
         });
       });
@@ -1217,11 +1222,11 @@ export function createPanel(nx) {
         ellipsizeFlavor: !!customTone,
         title: customTone,
         toneNote: customTone ? toneCut(customTone) : null,
-        cur: nx.narrSet?.live && custom,
+        cur: chosen && custom,
         commit: () => renderNarr('custom'),
       });
     } else { // custom tone input
-      head.textContent = `live voice · ${nx.liveDraft ?? nx.liveCfg.voice} — type the delivery instruction · ▶ previews`;
+      head.textContent = `${who} · ${nx.liveDraft ?? nx.liveCfg.voice} — type the delivery instruction · ▶ previews`;
       const wrap = document.createElement('div');
       wrap.className = 'narr-preview-row';
       const input = document.createElement('input');
@@ -1467,10 +1472,13 @@ export function createPanel(nx) {
       // THIS tab's engine — asked for by name, switching nothing for any other
       // tab on the same bridge (askBridge says why)
       const panel = nx.narrEl;
+      const pick = nx.picking.now;
       const r = await deckFetch(forEngine(PING_URL, e.name));
       const j = await r.json();
       if (!j.ok) return toast(`${e.name}: ${j.why ?? j.error}${j.fix ? ` — ${j.fix}` : ''}`, TOAST.read);
-      if (!panel || panel !== nx.narrEl) return;
+      if (!panel || panel !== nx.narrEl || pick !== nx.picking.now) return;
+      // choosing for one voice of the deck: its roster, and the live voice's engine stands
+      if (pick) { nx.picking.adopt(j); renderNarr('voices'); return; }
       // The roster just changed under us, so the cached /ping must not be
       // replayed — and adoptBridge re-picks the voice if the one we held is
       // not on the new engine.
@@ -1599,6 +1607,7 @@ export function createPanel(nx) {
     nx.narrConfirm = null; // nothing is spent behind a closed panel
     nx.narrDelete = null;
     nx.narrVoiceChoice = null;
+    nx.picking.at(null);
   }
 
   function followWorkspace() {

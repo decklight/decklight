@@ -341,7 +341,8 @@ for (const mode of (only.length ? MODES.filter((m) => only.includes(m) || only.i
       + (r.presences !== undefined ? ` · the presenter's presence=${r.nobodyForPresenter} · Batchy's own character=${r.batchyCharacter} · switched=${r.absentThenShown} · no flash=${r.noFlash} · handed back=${r.handedBack}` : '')
       + (r.redoRows !== undefined ? ` · each line redone by its voice=${r.rowsByVoice} (${JSON.stringify(r.redoRows)}) · whichever track is chosen=${r.chosenKeepsVoices} · asks first=${r.asksFirst} · cancel goes back=${r.cancelReturns} · a refusal is said=${r.saysRefusal} · one line asked for=${r.askedForOne}` : '')
       + (r.rebuilt !== undefined ? ` · the joined track says why=${r.joinedSaysWhy} · rebuilt=${r.rebuilt} · then its lip-sync, as it goes=${r.lipsSaid && r.lipsDone}` : '')
-      + (r.addedOne !== undefined ? ` · a bad id refused=${r.refusesABadId} · added=${r.addedOne} · given a performer=${r.gavePerformer} · rows follow=${r.rowsFollow} · all taken off=${r.tookAllOff} · one voice again=${r.oneVoiceAgain}` : '')
+      + (r.addedOne !== undefined ? ` · a bad id refused=${r.refusesABadId} · added=${r.addedOne} · given a performer=${r.gavePerformer} · rows follow=${r.rowsFollow} · all taken off=${r.tookAllOff} · one voice again=${r.oneVoiceAgain}`
+        + ` · More AI voices… names the voice=${r.pickHeadsSay} · back changes nothing=${r.backChangesNothing} · saved for it alone=${r.pickedForOne} · opens on its own engine=${r.opensOnItsOwn} · the live voice stands=${r.livePickStands}` : '')
       + (r.exception ? ` · ${r.exception.split('\n')[0]}` : ''));
     continue;
   }

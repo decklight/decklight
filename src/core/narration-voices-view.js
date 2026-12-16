@@ -68,8 +68,8 @@ const rebuildable = (d) => !(d.why === 'take' || (d.why === 'missing' && !d.said
 /**
  * The view, for the studio's Who speaks. `ctx` is the panel's: `config`,
  * `editBase`, `instance`, `narrSets`, `isMine`, `knownOf`, `voiceName`,
- * `engineName`, `toast`, `rerender`, `openAiVoices`, and `live()`, the voice
- * in the picker as `{ engine, voice, voiceId, tone }` or null.
+ * `engineName`, `toast`, `rerender`, `openAiVoices` (the picker, for the voice
+ * `{ id, name, entry }` alone), and `live()`, the voice in the picker as `{ engine, voice, voiceId, tone }` or null.
  */
 export function createVoicesView(ctx) {
   const { config, editBase, instance, toast } = ctx;
@@ -147,6 +147,14 @@ export function createVoicesView(ctx) {
     return list.map((c) => ({ ...c, checked: Object.keys(c.performer).length ? same(c.performer) : !performedBy(entry) }));
   }
 
+  /** Give voice `id` its performer, and go back to the voices of the deck: true when it was saved. */
+  async function give(id, performer, said) {
+    const name = voices().find((v) => v.id === id)?.name ?? id;
+    if (!await save({ [`narration.voices.${id}`]: withPerformer(id, performer) }, `${name}: ${said}`)) return false;
+    choosing = null;
+    return true;
+  }
+
   function renderChoosing(body, id) {
     const name = voices().find((v) => v.id === id)?.name ?? id;
     const group = workspaceGroup(body, `Who performs ${name}`);
@@ -159,12 +167,12 @@ export function createVoicesView(ctx) {
       list.append(workspaceChoice({
         name: c.name, line: c.line, checked: c.checked, unavailable: readOnly(),
         pick: async () => {
-          if (await save({ [`narration.voices.${id}`]: withPerformer(id, c.performer) }, `${name}: ${c.name}`)) choosing = null;
+          await give(id, c.performer, c.name);
           ctx.rerender();
         },
       }));
     }
-    const more = workspaceButton('More AI voices…', ctx.openAiVoices);
+    const more = workspaceButton('More AI voices…', () => ctx.openAiVoices({ id, name, entry: voices().find((v) => v.id === id) }), readOnly());
     more.className = 'nw-link';
     const back = workspaceButton('‹ Voices in this deck', () => { choosing = null; ctx.rerender(); });
     back.className = 'nw-link';
@@ -339,6 +347,7 @@ export function createVoicesView(ctx) {
 
   return {
     render,
+    give,
     /** Is one voice's performer being chosen, which is all the view shows? */
     choosing: () => choosing != null,
     /** Does the deck have voices, so Who speaks is this view? */

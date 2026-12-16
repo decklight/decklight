@@ -74,6 +74,7 @@ import { deckFetch } from './session.js';
  * @property {*} openVoiceCard
  * @property {*} openWriting
  * @property {*} persistNarr
+ * @property {*} pickPerformer
  * @property {*} placement
  * @property {*} placementEdits
  * @property {*} priorScripts
@@ -128,7 +129,7 @@ export function createStudio(nx) {
   const voicesView = createVoicesView({
     config, editBase, instance, narrSets, isMine, knownOf, voiceName, engineName, toast,
     rerender: () => renderNarr('studio'),
-    openAiVoices: () => renderNarr('voices'),
+    openAiVoices: nx.pickPerformer,
     yourVoice: nx.yourVoice, setYourVoice: nx.setYourVoice,
     live: () => (nx.liveFound && nx.liveEngine && nx.liveEngine !== 'browser'
       // a built-in tone is saved by its label, which each engine says its own way; a custom one as typed
