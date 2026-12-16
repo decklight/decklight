@@ -211,7 +211,7 @@
       // where a mode builds it.
       if (mode === 'voices' && /voices\/(me|dialogue)\/manifest\.json(\?|$)/.test(u)) {
         const joined = /dialogue/.test(u);
-        const body = joined ? (params.has('saved') || params.has('nobridge') ? window.__joinedManifest() : null)
+        const body = joined ? ((params.has('saved') || params.has('nobridge')) && !params.has('listed') ? window.__joinedManifest() : null)
           : (params.has('notake') || window.__aiPresenter ? null : window.__mineManifest());
         return body ? Response.json(body) : new Response('', { status: 404 });
       }
@@ -686,6 +686,14 @@
         batchy: { name: 'Batchy', engine: 'gemini', voice: 'Puck', style: 'friendly but grumpy' },
       } };
       sessionStorage.removeItem('decklight-generating:' + location.pathname);
+      // voices&saved&track, voices&nobridge&listed: the deck lists its joined track; &track: and it was chosen on an earlier visit
+      if (params.has('track') || params.has('listed')) cfg.narration.files = [{ label: 'Joined', dir: 'voices/dialogue', ext: 'wav', segments: true }];
+      if (params.has('track')) localStorage.setItem('decklight-narration:' + location.pathname, JSON.stringify({ track: 'voices/dialogue', dir: 'voices/dialogue' }));
+      // voices&saved: slide three's line as an author writes one, with an entity, pauses, an audio tag and a slowed stretch
+      if (params.has('saved')) {
+        document.querySelectorAll('.decklight > section')[2].querySelector('aside.notes').innerHTML
+          = '<p>Slide three &amp; more. [long pause] [laughs] <slow>Take it slow.</slow> Done.</p>';
+      }
       // the presenter's own takes of slide one: its beat, and its turns of beat two
       window.__mineManifest = () => ({ recorder: 'mic', slides: [{
         file: 'slide-01.wav', segments: [{ file: 'slide-01-01.wav' }],
@@ -699,7 +707,7 @@
           { voice: 'presenter', said: 'presenter', source: { engine: 'mock', voice: 'Alnilam', style: '' }, dur: 1 },
           { voice: 'batchy', said: 'batchy', source: { engine: 'gemini', voice: 'Puck', style: params.has('nobridge') ? 'cheerful' : 'friendly but grumpy' }, dur: 1 },
         ],
-      }, null, ...['Slide three speaks.', 'Slide four speaks.'].map((words, i) => ({
+      }, null, ...[params.has('saved') ? 'Slide three & more. ⟨PAUSE⟩ ⟨PAUSE⟩ [laughs] [slow]Take it slow. Done.' : 'Slide three speaks.', 'Slide four speaks.'].map((words, i) => ({
         file: `slide-0${i + 3}.wav`, beats: [words], voices: [{ voice: 'presenter', said: 'presenter', source: { engine: 'mock', voice: 'Alnilam', style: '' }, dur: 1 }],
       }))] });
       // voices&screen: whoever speaks is on screen — Batchy is a character of
@@ -2562,7 +2570,8 @@
           const notices = () => msgs().filter((t) => /generated as they are said/.test(t));
           const button = (re) => [...document.querySelectorAll(W + ' button')].find((b) => re.test(b.textContent));
           const heard = () => window.__plays.filter((u) => /slide-01/.test(u));
-          r.nothingSaved = localStorage.getItem(key) === null;
+          // &track: a track chosen on an earlier visit is not restored: the deck plays its voices, line by line
+          r.nothingSaved = params.has('track') ? deck.narration.status().live === true : localStorage.getItem(key) === null;
           r.inPlayUnasked = deck.narration.status().voiceInPlay === true && deck.narration.status().narrating === false;
           space();                                                   // ⎵, the first key of the visit
           if (params.has('notake')) {
@@ -2588,6 +2597,16 @@
             r.chips = chips;
             r.rowsSay = JSON.stringify(chips) === JSON.stringify(['not recorded', 'generated as you go']);
             r.PASS = r.nothingSaved && r.inPlayUnasked && r.held && r.showsItsWords && r.offersRecord && r.nobodyReadsIt && r.wentOn && r.batchySaid && r.rowsSay;
+          } else if (params.has('listed')) {
+            // a bundle opened from disk: the listed joined track's audio is there, its manifest is not,
+            // and nothing can generate. The deck plays that track whole, and says nothing is wrong.
+            await until(() => heard().length >= 2, 6000);
+            r.heard = heard();
+            r.savedLinePlays = r.heard[0] === 'voices/dialogue/slide-01-01.wav' && r.heard[1] === 'voices/dialogue/slide-01-02.wav';
+            r.stopsWithTheReason = !msgs().some((t) => /is not saved with the deck/.test(t));
+            r.saysTheFix = deck.narration.status().live === false && JSON.parse(localStorage.getItem(key) ?? 'null') === null;
+            r.nothingAsked = bodies.length === 0;
+            r.PASS = r.nothingSaved && r.inPlayUnasked && r.savedLinePlays && r.stopsWithTheReason && r.saysTheFix && r.nothingAsked;
           } else if (params.has('nobridge')) {
             // the presenter's line is saved and plays; Batchy's is not, and nothing can generate it
             await until(() => heard().length > 0, 6000);

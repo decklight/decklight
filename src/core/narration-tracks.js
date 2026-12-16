@@ -67,6 +67,7 @@ import {
  * @property {*} upcomingSentences
  * @property {*} updateCaption (read live: a getter)
  * @property {*} voicesOfDeck
+ * @property {*} wholeTrack
  * @property {*} warnSegOverflow
  */
 
@@ -612,6 +613,12 @@ export function createTracks(nx) {
       return;
     }
     if (nx.narrSet.live) await probeLive();
+    // a deck with voices that can only play its listed joined track whole (a
+    // bundle opened from disk): for this visit, and never saved as a choice
+    if (nx.narrSet.live) {
+      const whole = await nx.wholeTrack();
+      if (whole) nx.narrSet = whole;
+    }
     // and the recorded equivalent: a manifest track's file list and its
     // signatures are settled before the first clip, not discovered by it
     if (!await ensureTrack()) return;

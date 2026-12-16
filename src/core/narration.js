@@ -514,7 +514,7 @@ export function createNarration({
     debugLog, fillLiveBuffer, instance, liveCache, liveLeft, modeNow, narrSets,
     narrationHolds, notesSegs, notesText, onBrowser, playLive, positionKey, probeLive, sentenceKey,
     showRecordedBeat, stepSentences, stopLiveClip, syncSoundBtn, toast, toggleNarrPause,
-    upcomingSentences, voicesOfDeck: live.voicesOfDeck, warnSegOverflow,
+    upcomingSentences, voicesOfDeck: live.voicesOfDeck, wholeTrack: live.wholeTrack, warnSegOverflow,
     get bufferGen() { return live.bufferGen; }, set bufferGen(v) { live.bufferGen = v; },
     get chainActive() { return live.chainActive; }, set chainActive(v) { live.chainActive = v; },
     get chainGen() { return live.chainGen; }, set chainGen(v) { live.chainGen = v; },
@@ -1082,7 +1082,16 @@ export function createNarration({
       let gaps = [];
       let fix = null;
       const count = (n) => `${n} slide${n === 1 ? '' : 's'}`;
-      if (live.narrSet?.live) {
+      const own = live.narrSet?.live ? live.voicesOfDeck() : null;
+      if (own) {
+        // A deck with voices (DIALOGUE) is exported from the lines saved with
+        // it, each in its own voice: the request names no voice, which leaves
+        // `decklight video` its own way for such a deck, the joined track,
+        // saved first where it is out of step. Never the picker's one voice.
+        who = own.map((v) => v.name).join(', ');
+        voice = { kind: 'voices' };
+        notes.push({ text: 'each line in its own voice · lines not saved with the deck yet are saved first' });
+      } else if (live.narrSet?.live) {
         who = `${live.liveCfg.voice} · AI voice`;
         nolips = -1;   // every clip is new: its lip-sync is made with it
         if (bridge && live.liveEngine) {

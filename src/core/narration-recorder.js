@@ -1568,7 +1568,9 @@ export function createRecorder(nx) {
       if (!nx.narrEl) openNarrPicker('workspace');
       // a take that was kept is the deck's voice now: nothing more to press
       const kept = recordedDir ? narrSets.find((t) => dirKey(t.dir) === dirKey(recordedDir)) : null;
-      if (kept && nx.narrSet !== kept) { nx.narrSet = kept; syncCamera(); persistNarr(); }
+      // …but not in a deck with voices (DIALOGUE): the take is one voice's part,
+      // and the deck goes on playing every line in its own voice
+      if (kept && nx.narrSet !== kept && !deckVoices(config?.narration)) { nx.narrSet = kept; syncCamera(); persistNarr(); }
       // …and the deck is told it has this voice, so it is not only this browser's
       // choice: the same edit the recorder's own card offers as a button
       if (recordedDir && editBase() != null && !narrationTracks(config.narration).some((t) => dirKey(t.dir) === dirKey(recordedDir))) {

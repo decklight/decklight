@@ -172,7 +172,7 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
     }
     if (exporting) return json(409, { ok: false, error: 'an export is already running' });
     const video = kind === 'video' ? await import('../tools/video.mjs') : null;
-    const narration = req.synthesize?.dir ?? req.narration ?? null;
+    let narration = req.synthesize?.dir ?? req.narration ?? null;
     let track, report, html, range;
     const anyway = req.allowStale === true;
     const readTrack = () => {
@@ -197,6 +197,11 @@ export function registerHandoverRoutes(routes, { readDeck, deckPath, root, gitOn
       try {
         html = readDeck();
         range = video.parseSlideRange(req.slides, video.extractHolds(html).length);
+        // A deck with voices that names no voice (DIALOGUE) is exported from
+        // its joined track, as `decklight video` does it: built first where it
+        // is out of step, and stopped, with the beats to record, on a line
+        // nobody's audio can say. Any other deck is untouched (null).
+        if (!narration && !req.silent) narration = await video.dialogueTrackFor(deckPath, html, { log: () => {} });
         track = readTrack();
         if (!anyway) report = await checkTrack();
       } catch (e) {

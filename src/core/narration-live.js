@@ -294,8 +294,10 @@ export function createLiveVoice(nx) {
     // The one exception (SPEC PRESENTING_VOICE, DIALOGUE): a deck that names
     // its voices in `narration.voices` has said who speaks, so it arrives ON,
     // each line in its own voice, unless Sound off was saved for it. Every
-    // other deck keeps the rule above, and its saved `off`.
-    if (!narrSet && !saved?.off && deckVoices(config.narration)) narrSet = LIVE_TRACK;
+    // other deck keeps the rule above, and its saved `off`. A track chosen for
+    // it on an earlier visit is not restored: it plays its voices, line by
+    // line, and one folder played alone would be one voice of them.
+    if (!saved?.off && deckVoices(config.narration)) narrSet = LIVE_TRACK;
   } catch { /* ignore */ }
   let narrating = false, narrAudio = null;
   let recordedBeat = null;
@@ -508,6 +510,22 @@ export function createLiveVoice(nx) {
     });
     linesMemo.set(aside, { html, voices, tag, lines });
     return lines;
+  }
+  /**
+   * The joined track the deck lists, when that is all it can play: nothing
+   * can be generated, and no line is known to be saved, because the manifests
+   * that say so could not be read. That is a bundle opened from disk, which
+   * carries a listed track's audio and not its manifest. Else null.
+   */
+  async function wholeTrack() {
+    if (!voicesOfDeck() || canGenerate()) return null;
+    const listed = narrSets.find((t) => !t.manifest && /(?:^|\/)dialogue\/?$/.test(String(t.dir ?? '')));
+    if (!listed) return null;
+    await savedLines.load();
+    for (let sl = 1; sl <= instance.state.totalSlides; sl++) {
+      if (slideLines(sl)?.some((beat) => beat?.some((line) => line.file))) return null;
+    }
+    return listed;
   }
   const performerOfDefault = (voices) => ({ id: voices[0].id, said: voices[0].id, entry: voices[0] });
   /** Does this deck put each voice's name before its words (`narration.labels`, DIALOGUE)? */
@@ -1513,6 +1531,7 @@ export function createLiveVoice(nx) {
     slideLines,
     savedLines,
     canGenerate,
+    wholeTrack,
     get bufferGen() { return bufferGen; },
     set bufferGen(v) { bufferGen = v; },
     get chainActive() { return chainActive; },
