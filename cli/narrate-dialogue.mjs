@@ -5,7 +5,7 @@
  * `decklight narrate` for a deck in several voices (DIALOGUE): the joined
  * track built, and `--check` said voice by voice.
  *
- *   decklight narrate talk.html [--only <voice>] [--slides a-b] [--dir NAME] [--no-cache]
+ *   decklight narrate talk.html [--only <voice>] [--slides a-b] [--dir NAME] [--no-cache] [--no-face]
  *   decklight narrate talk.html --check [--only <voice>]
  *
  * A deck with no `narration.voices` never comes here: `narrate` routes it
@@ -20,6 +20,7 @@ import { deckVoices, notesVoices } from '../shared/voice-marks.mjs';
 import { deckLang, sectionBodies } from '../tools/deck-html.mjs';
 import { slideNotes } from '../tools/narration-manifest.mjs';
 import { buildDialogueTrack, dialogueDrift, dialogueDir, readTrackFile, isDialogueTrack } from '../tools/dialogue-track.mjs';
+import { lipsyncAfterVoicing } from '../tools/lipsync-auto.mjs';
 import { configuredTrackDirs } from './edit.mjs';
 
 /** The deck's voices, or null for a deck that has none. */
@@ -114,7 +115,7 @@ export function checkDialogue({ deckPath, html, argv = [], log = console.log }) 
  * Build the joined track: an engine per AI voice, the shared clip cache, and
  * each engine closed after. Returns the exit code.
  */
-export async function narrateDialogue({ deckPath, argv = [], log = console.log, error = console.error }) {
+export async function narrateDialogue({ deckPath, argv = [], log = console.log, error = console.error, lipsync = lipsyncAfterVoicing }) {
   const html = readFileSync(deckPath, 'utf8');
   const voices = voicesOf(html);
   const deckDir = dirname(resolve(deckPath));
@@ -141,6 +142,8 @@ export async function narrateDialogue({ deckPath, argv = [], log = console.log, 
       haveFfmpeg: findEncoder() === 'ffmpeg', force: argv.includes('--force'),
     });
     log(`done → ${dir}: ${built} beat${built === 1 ? '' : 's'} built${kept ? `, ${kept} unchanged` : ''}`);
+    // the beats just built have no lip-sync: cut it as a one-voice track's is
+    if (!argv.includes('--no-face')) await lipsync({ html, dir, log });
     for (const m of missing) log(`  slide ${m.slide}, beat ${m.beat} (${m.voice}): nobody's audio — decklight narrate ${deckPath} --check says how to fix it`);
     if (!configuredTrackDirs(html).some((d) => resolve(deckDir, d) === dir)) {
       log(`the deck plays it with  narration: { files: [{ label: 'Dialogue', dir: '${rel}', ext: 'wav', segments: true }] }`);

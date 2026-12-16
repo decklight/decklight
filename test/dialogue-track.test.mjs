@@ -240,6 +240,22 @@ test('narrate --check reports by voice: who performs each, what is out of date a
   rmSync(root, { recursive: true, force: true });
 });
 
+test('decklight narrate cuts the lip-sync of the joined track it built; --no-face does not', async () => {
+  const { narrateDialogue } = await import('../cli/narrate-dialogue.mjs');
+  const root = setup();
+  const cfg = { narration: { voices: { presenter: { dir: 'voices/me' } } } };
+  const deckPath = join(root, 'talk.html');
+  writeFileSync(deckPath, `<script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>${deck(['<p>Welcome to the talk.</p>[click]'])}`);
+  writeFileSync(join(root, 'voices/me/manifest.json'), JSON.stringify({ recorder: 'mic', slides: [{ file: 'slide-01.wav', hash: 'x' }] }));
+  const asked = [];
+  const lipsync = async ({ dir }) => { asked.push(dir); assert.ok(existsSync(join(dir, 'slide-01.wav')), 'after the audio'); };
+  assert.equal(await narrateDialogue({ deckPath, argv: [], log: () => {}, lipsync }), 0);
+  assert.deepEqual(asked, [join(root, 'voices/dialogue')]);
+  assert.equal(await narrateDialogue({ deckPath, argv: ['--no-face'], log: () => {}, lipsync }), 0);
+  assert.equal(asked.length, 1);
+  rmSync(root, { recursive: true, force: true });
+});
+
 test('a translation keeps its own voices, and a voice recorded in the source has no performer there', async () => {
   const { translationVoices } = await import('../cli/translate.mjs');
   const { deckConfig } = await import('../cli/runtime-link.mjs');
