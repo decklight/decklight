@@ -51,6 +51,26 @@
         if (u.includes('/deck/edit/theme/browse')) return json({ ok: true, themes: [] });
         return json({ ok: true });
       }
+      // The steps over the versions (historysteps, PRESENTING_EDITING): three
+      // steps, the newest undone, over the fake commits; `nogit` is a deck git
+      // has no record of, which still has its steps.
+      if (HARNESS_MODE === 'historysteps') {
+        const nogit = /[?&]nogit\b/.test(location.search);
+        if (u.includes('/deck/ping')) return json({ ok: true, undo: 2, redo: 1, git: !nogit, agents: [] });
+        if (u.includes('/deck/edit/steps/changes')) return json({ ok: true, parent: 'step:base', stops: [{ kind: 'changed', slide: 2, was: 2 }], changed: 1, added: 0, removed: 0 });
+        if (u.includes('/deck/edit/steps/at')) return new Response('<!doctype html><p>a step</p>', { headers: { 'content-type': 'text/html' } });
+        // `cold`: a server that started on uncommitted work, which has no steps for it
+        if (u.includes('/deck/edit/steps') && /[?&]cold\b/.test(location.search)) {
+          return json({ ok: true, base: false, baseCommitted: false, baseSlides: 5, dirty: true, undo: 0, redo: 0, steps: [] });
+        }
+        if (u.includes('/deck/edit/steps')) return json({ ok: true, base: true, baseCommitted: !nogit, baseSlides: 5, dirty: nogit ? null : true, undo: 2, redo: 1, steps: [
+          { id: 3, what: 'colours', slide: 4, at: Date.now() - 5000, undone: true, committed: false, slides: 5 },
+          { id: 2, what: 'notes', slide: 2, at: Date.now() - 90000, undone: false, committed: false, slides: 5 },
+          { id: 1, what: '<b>layout</b>', slide: 1, at: Date.now() - 7200000, undone: false, committed: !nogit, slides: 5 },
+        ] });
+        if (u.includes('/deck/edit/history')) return nogit ? json({ ok: false, error: 'git is off for this session — there is no history' }, 409) : json({ ok: true, entries: FAKE_HISTORY });
+        if (u.includes('/deck/edit/undo/to')) return json({ ok: true, dir: JSON.parse(init.body).id === 3 ? 'redo' : 'undo', moved: 1, undo: 1, redo: 2 });
+      }
       if (HARNESS_MODE === 'restore' || HARNESS_MODE === 'historydetails' || HARNESS_MODE === 'historychanges'
         || HARNESS_MODE === 'historycaptions' || HARNESS_MODE === 'historybuilds') {
         if (u.includes('/deck/ping')) return json({ ok: true, undo: 0, redo: 0, git: true, agents: [] });

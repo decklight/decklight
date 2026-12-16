@@ -128,6 +128,8 @@ export async function createGitCadence(srv) {
   /** A commit happened: this stretch of uncommitted work is over. */
   const resetEpisode = () => {
     dirtySince = 0; dirtyLines = 0; dirtyFiles = []; dirtySlides = null; nagged = false; nagDismissed = false;
+    // the deck is what the last commit holds: the History panel marks the steps under it
+    srv.history?.markCommitted();
   };
   /**
    * Re-read what is uncommitted, right now.
@@ -144,8 +146,12 @@ export async function createGitCadence(srv) {
   let measuredRemote = null;
   function measureDirty() {
     if (measuring) return measuring;
+    // the newest step as the measuring starts: an edit that lands while git is
+    // asked is not in the answer, and must not be marked as committed by it
+    const newest = srv.history?.newest();
     const pending = gitQueue.job('dirty', root, deckRel, alsoRels());
     measuring = pending.then(({ dirty, slides, remote }) => {
+      if (!dirty.dirty) srv.history?.markCommitted(newest);
       measuredAt = Date.now();
       measuredRemote = remote;
       dirtySince = dirty.dirty ? (dirtySince || measuredAt) : 0;

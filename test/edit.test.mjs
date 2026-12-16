@@ -803,6 +803,216 @@ test('layout, undo, and redo write the deck FILE — and share one history', asy
   assert.equal((await post(base, '/deck/edit/slide/layout', { slide: 'x', layout: 'top' })).status, 400);
 });
 
+test('history: the steps are listed newest first, each with the deck it left, and say how far away they are', () => {
+  let t = 1000;
+  const h = createHistory(200, { clock: () => t });
+  assert.deepEqual(h.steps(), []);
+  assert.deepEqual(h.stepAt('base', 'v1'), { before: null, after: 'v1', parent: null }, 'no steps: the deck as it is');
+  h.record('v1', { what: 'layout', slide: 1 }, 'v2');
+  t = 2000; h.record('v2', { what: 'notes', slide: 2 }, 'v3');
+  t = 3000; h.record('v3', { what: 'text edit', slide: 3 }, 'v4');
+  const [c, b, a] = h.steps();
+  assert.deepEqual(h.steps().map((s) => [s.what, s.slide, s.at, s.undone, s.committed]),
+    [['text edit', 3, 3000, false, false], ['notes', 2, 2000, false, false], ['layout', 1, 1000, false, false]]);
+  // the deck around each: the newest that stands left the deck as it is now
+  assert.deepEqual(h.stepAt(c.id, 'v4'), { before: 'v3', after: 'v4', parent: b.id });
+  assert.deepEqual(h.stepAt(b.id, 'v4'), { before: 'v2', after: 'v3', parent: a.id });
+  assert.deepEqual(h.stepAt(a.id, 'v4'), { before: 'v1', after: 'v2', parent: 'base' });
+  assert.deepEqual(h.stepAt('base', 'v4'), { before: null, after: 'v1', parent: null });
+  assert.equal(h.stepAt(999, 'v4'), null);
+  assert.deepEqual([h.distance(c.id), h.distance(b.id), h.distance(a.id), h.distance('base'), h.distance(999)], [0, -1, -2, -3, null]);
+
+  // two undone: they keep their names, turn undone, and still show what they left
+  h.undo('v4'); h.undo('v3');
+  assert.deepEqual(h.steps().map((s) => [s.id, s.undone]), [[c.id, true], [b.id, true], [a.id, false]]);
+  assert.deepEqual(h.stepAt(c.id, 'v2'), { before: 'v3', after: 'v4', parent: b.id });
+  assert.deepEqual(h.stepAt(b.id, 'v2'), { before: 'v2', after: 'v3', parent: a.id });
+  assert.deepEqual(h.stepAt(a.id, 'v2'), { before: 'v1', after: 'v2', parent: 'base' });
+  assert.deepEqual([h.distance(c.id), h.distance(b.id), h.distance(a.id), h.distance('base')], [2, 1, 0, -1]);
+
+  // everything undone: the deck stands before them all
+  h.undo('v2');
+  assert.deepEqual(h.stepAt('base', 'v1'), { before: null, after: 'v1', parent: null });
+  assert.equal(h.distance('base'), 0);
+  h.redo('v1');
+
+  // a new edit drops the undone steps, and is its own step with its own name
+  h.record('v2', { what: 'colours', slide: 1 }, 'v2b');
+  assert.deepEqual(h.steps().map((s) => s.what), ['colours', 'layout']);
+  assert.ok(h.steps()[0].id > c.id, 'a name is never used twice');
+});
+
+test('history: which steps the last commit holds is one mark, right after an undo past a commit and a commit there', () => {
+  const h = createHistory();
+  const held = () => h.steps().map((s) => s.committed);
+  h.record('v1', null, 'v2'); h.record('v2', null, 'v3'); h.record('v3', null, 'v4');
+  assert.equal(h.baseCommitted(), false, 'no commit is known to hold anything yet');
+  assert.deepEqual(held(), [false, false, false]);
+  h.markCommitted();
+  assert.deepEqual(held(), [true, true, true]);
+  assert.equal(h.baseCommitted(), true);
+  // undone past the commit: the commit still holds all three
+  h.undo('v4');
+  assert.deepEqual(held(), [true, true, true]);
+  // …and committed THERE: the undone one is no longer in the last commit, redone or not
+  h.markCommitted();
+  assert.deepEqual(held(), [false, true, true]);
+  h.redo('v3');
+  assert.deepEqual(h.steps().map((s) => [s.undone, s.committed]), [[false, false], [false, true], [false, true]]);
+  // a reading that began before the newest step does not take it in
+  const before = h.newest();
+  h.record('v4', null, 'v5');
+  h.markCommitted(before);
+  assert.deepEqual(held(), [false, true, true, true]);
+  // the commit stood on a step a new edit dropped: it holds what the deck still stands on
+  h.markCommitted();
+  h.undo('v5'); h.undo('v4');
+  h.record('v3', null, 'v3b');
+  assert.deepEqual(held(), [false, true, true]);
+  // a commit made before any step holds the deck before them all, until that step is dropped
+  const small = createHistory(2);
+  small.markCommitted();
+  small.record('a', null, 'b'); small.record('b', null, 'c');
+  assert.equal(small.baseCommitted(), true);
+  small.record('c', null, 'd');
+  assert.equal(small.baseCommitted(), false, 'the deck before the steps left is past the commit');
+  small.markCommitted();
+  small.record('d', null, 'e');
+  assert.deepEqual([small.baseCommitted(), small.steps().map((s) => s.committed)], [true, [false, true]]);
+  small.record('e', null, 'f');
+  assert.deepEqual([small.baseCommitted(), small.steps().map((s) => s.committed)], [true, [false, false]], 'the commit is the deck before them');
+});
+
+test('the History panel\'s steps: listed, previewed, and gone to in one request, with or without git', async (t) => {
+  const dir = tmp(t);
+  const deck = path.join(dir, 'deck.html');
+  writeFileSync(deck, DECK);
+  const { base } = await startEdit(t, dir, { env: { PATH: dir } }); // PATH=dir: no git, no agents
+  const steps = async () => (await (await fetch(base + '/deck/edit/steps')).json());
+  assert.deepEqual(await steps(), { ok: true, steps: [], base: false, baseCommitted: false, baseSlides: 2, dirty: null, undo: 0, redo: 0 });
+
+  await post(base, '/deck/edit/slide/layout', { slide: 1, layout: 'split' });
+  const afterLayout = readFileSync(deck, 'utf8');
+  await post(base, '/deck/edit/slide/notes', { slide: 1, text: 'hello' });
+  const afterNotes = readFileSync(deck, 'utf8');
+  await post(base, '/deck/edit/slide/layout', { slide: 1, layout: 'top' });
+  const afterTop = readFileSync(deck, 'utf8');
+
+  let list = await steps();
+  assert.deepEqual(list.steps.map((s) => [s.what, s.slide, s.undone, s.committed, s.slides]),
+    [['layout', 1, false, false, 2], ['notes', 1, false, false, 2], ['layout', 1, false, false, 2]]);
+  const [top, notes, layout] = list.steps;
+
+  // each step's deck, served as a page: the newest is the deck as it is
+  const at = async (id) => (await fetch(`${base}/deck/edit/steps/at?id=${id}`)).text();
+  assert.match(await at(layout.id), /data-layout="split"/);
+  assert.doesNotMatch(await at(layout.id), /class="notes"/);
+  assert.match(await at(notes.id), /class="notes"/);
+  assert.match(await at(top.id), /data-layout="top"/);
+  assert.doesNotMatch(await at('base'), /data-layout="split"|class="notes"/);
+  assert.equal((await fetch(`${base}/deck/edit/steps/at?id=999`)).status, 404);
+  assert.equal((await fetch(`${base}/deck/edit/steps/at?id=../x`)).status, 404);
+
+  // what a step changed, in slides, and the step a removed slide would be shown from
+  const ch = await (await fetch(`${base}/deck/edit/steps/changes?id=${notes.id}`)).json();
+  assert.deepEqual({ ok: ch.ok, ref: ch.ref, parent: ch.parent, changed: ch.changed }, { ok: true, ref: `step:${notes.id}`, parent: `step:${layout.id}`, changed: 1 });
+  assert.equal((await (await fetch(`${base}/deck/edit/steps/changes?id=${layout.id}`)).json()).parent, 'step:base');
+
+  // back two steps in one request
+  let r = await (await post(base, '/deck/edit/undo/to', { id: layout.id })).json();
+  assert.deepEqual({ ok: r.ok, dir: r.dir, moved: r.moved, undo: r.undo, redo: r.redo }, { ok: true, dir: 'undo', moved: 2, undo: 1, redo: 2 });
+  assert.equal(readFileSync(deck, 'utf8'), afterLayout);
+  list = await steps();
+  assert.deepEqual(list.steps.map((s) => [s.id, s.undone]), [[top.id, true], [notes.id, true], [layout.id, false]]);
+  assert.match(await at(top.id), /data-layout="top"/, 'an undone step still shows what it left');
+
+  // already there: nothing moves
+  r = await (await post(base, '/deck/edit/undo/to', { id: layout.id })).json();
+  assert.deepEqual({ ok: r.ok, moved: r.moved }, { ok: true, moved: 0 });
+
+  // forward one, then all the way, then before them all
+  r = await (await post(base, '/deck/edit/undo/to', { id: notes.id })).json();
+  assert.deepEqual({ dir: r.dir, moved: r.moved }, { dir: 'redo', moved: 1 });
+  assert.equal(readFileSync(deck, 'utf8'), afterNotes);
+  await post(base, '/deck/edit/undo/to', { id: top.id });
+  assert.equal(readFileSync(deck, 'utf8'), afterTop);
+  r = await (await post(base, '/deck/edit/undo/to', { id: 'base' })).json();
+  assert.deepEqual({ dir: r.dir, moved: r.moved, undo: r.undo, redo: r.redo }, { dir: 'undo', moved: 3, undo: 0, redo: 3 });
+  assert.equal(readFileSync(deck, 'utf8'), DECK);
+
+  // a step that is not there is refused, and the deck is left alone
+  const gone = await post(base, '/deck/edit/undo/to', { id: 999 });
+  assert.equal(gone.status, 409);
+  assert.match((await gone.json()).error, /no such step/);
+  assert.equal((await post(base, '/deck/edit/undo/to', {})).status, 400);
+  assert.equal(readFileSync(deck, 'utf8'), DECK);
+});
+
+test('the History panel\'s steps say which of them the last commit holds, across an undo past a commit, and say a restart\'s uncommitted work', async (t) => {
+  const repo = tmp(t);
+  const deck = path.join(repo, 'deck.html');
+  writeFileSync(deck, DECK);
+  git(['init', '-q', '.'], repo);
+  git(['config', 'user.email', 't@example.com'], repo);
+  git(['config', 'user.name', 'Test'], repo);
+  git(['add', 'deck.html'], repo);
+  git(['commit', '-q', '-m', 'first draft'], repo);
+  const on = await startEdit(t, repo, { extraArgs: ['--git'] });
+  const steps = async () => (await (await fetch(on.base + '/deck/edit/steps')).json());
+  const marks = (list) => list.steps.map((s) => [s.what, s.undone, s.committed]);
+
+  // nothing yet, and the deck is what the commit holds
+  let list = await steps();
+  assert.deepEqual({ steps: list.steps, dirty: list.dirty, baseCommitted: list.baseCommitted }, { steps: [], dirty: false, baseCommitted: true });
+
+  await post(on.base, '/deck/edit/slide/layout', { slide: 1, layout: 'split' });
+  await post(on.base, '/deck/edit/slide/notes', { slide: 1, text: 'hello' });
+  await post(on.base, '/deck/edit/slide/layout', { slide: 2, layout: 'top' });
+  list = await steps();
+  assert.deepEqual([list.dirty, list.baseCommitted, marks(list)], [true, true, [['layout', false, false], ['notes', false, false], ['layout', false, false]]]);
+
+  assert.equal((await post(on.base, '/deck/edit/commit', { message: 'three edits' })).status, 200);
+  list = await steps();
+  assert.deepEqual([list.dirty, marks(list)], [false, [['layout', false, true], ['notes', false, true], ['layout', false, true]]]);
+
+  // undone past the commit: the deck differs from it, and the commit still holds the step
+  await post(on.base, '/deck/edit/undo');
+  list = await steps();
+  assert.deepEqual([list.dirty, marks(list)], [true, [['layout', true, true], ['notes', false, true], ['layout', false, true]]]);
+
+  // committed there, then put back: the step is not in the last commit, and the deck says so
+  assert.equal((await post(on.base, '/deck/edit/commit', { message: 'without the last' })).status, 200);
+  await post(on.base, '/deck/edit/redo');
+  list = await steps();
+  assert.deepEqual([list.dirty, marks(list)], [true, [['layout', false, false], ['notes', false, true], ['layout', false, true]]]);
+
+  // the deck before the steps, against the commit: nothing, since a commit held it
+  const base = await (await fetch(on.base + '/deck/edit/steps/changes?id=base')).json();
+  assert.deepEqual({ ok: base.ok, stops: base.stops }, { ok: true, stops: [] });
+
+  // a server that starts on uncommitted work has no steps for it, and says the work is there
+  const again = tmp(t);
+  writeFileSync(path.join(again, 'deck.html'), DECK);
+  git(['init', '-q', '.'], again);
+  git(['config', 'user.email', 't@example.com'], again);
+  git(['config', 'user.name', 'Test'], again);
+  git(['add', 'deck.html'], again);
+  git(['commit', '-q', '-m', 'first draft'], again);
+  writeFileSync(path.join(again, 'deck.html'), DECK.replace('Beta', 'Beta, reworded'));
+  const late = await startEdit(t, again, { extraArgs: ['--git'] });
+  const cold = await (await fetch(late.base + '/deck/edit/steps')).json();
+  assert.deepEqual({ steps: cold.steps, dirty: cold.dirty, baseCommitted: cold.baseCommitted, baseSlides: cold.baseSlides },
+    { steps: [], dirty: true, baseCommitted: false, baseSlides: 2 });
+  // what that work changed, read against the commit, and shown as the deck is
+  const work = await (await fetch(late.base + '/deck/edit/steps/changes?id=base')).json();
+  assert.deepEqual([work.changed, work.stops], [1, [{ kind: 'changed', slide: 2, was: 2 }]]);
+  assert.match(await (await fetch(late.base + '/deck/edit/steps/at?id=base')).text(), /Beta, reworded/);
+  // an edit on top of it: the deck before the step is still work no commit holds
+  await post(late.base, '/deck/edit/slide/layout', { slide: 1, layout: 'split' });
+  const warm = await (await fetch(late.base + '/deck/edit/steps')).json();
+  assert.deepEqual([warm.baseCommitted, warm.steps.map((s) => s.committed)], [false, [false]]);
+});
+
 test('element edit mode: source, content, effect, and remove all land on the undo stack', async (t) => {
   const dir = tmp(t);
   const deck = path.join(dir, 'deck.html');

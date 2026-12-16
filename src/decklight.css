@@ -860,6 +860,41 @@
   padding-left: 0.5em;
   font-variant-numeric: tabular-nums;
 }
+/* The steps over the versions (PRESENTING_EDITING): a heading per part of the
+   list, an undone step dimmed, and the row the deck stands on marked. */
+.decklight-history .hs-section {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  padding: 8px 12px 4px;
+  font-size: 0.72em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+.decklight-history .hs-section:not(:first-child) {
+  margin-top: 6px;
+  border-top: 1px solid rgba(128, 128, 128, .28);
+}
+.decklight-history .hs-commit {
+  margin-left: auto;
+  font: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 0.1em 0.6em;
+  border-radius: 4px;
+  border: 1px solid rgba(128, 128, 128, .45);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.decklight-history .hs-commit:hover { background: rgba(255, 255, 255, .14); }
+.decklight-history .hs-undone .rs-subject { opacity: 0.5; }
+.decklight-history .hs-here .rs-subject { font-weight: 600; }
+.decklight-history .hs-here .hs-mark { color: #7cd6a3; }
 /* The preview, shaped like the thing it shows. `aspect-ratio` rather than
    `flex: 1` so a slide is never letterboxed into a portrait sliver — the
    leftover height goes to the list, which can use it. */

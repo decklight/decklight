@@ -243,6 +243,7 @@ export function createEditMode({
     get withFolderTrust() { return agentPanel.withFolderTrust; },
     get writeConcepts() { return elementMenu.writeConcepts; },
     get writeFetch() { return writeFetch; },
+    get writesSettled() { return writesSettled; },
   };
 
   // ── write mode + live reload — SPEC PRESENTING ───────────────────────────────────
@@ -532,6 +533,8 @@ export function createEditMode({
     p.then(done, done);
     return p;
   }
+  /** Every write on its way has landed: what an undo waits for, so it cannot overtake one. */
+  const writesSettled = () => (inflight.size ? Promise.allSettled([...inflight]) : Promise.resolve());
   // Bounded: a write queued behind a saturated socket pool would otherwise hold
   // Z hostage forever, and its own catch path (the "save failed" toast) would
   // never run — see boundedFetch.
@@ -574,7 +577,7 @@ export function createEditMode({
       toast(ctx.cannot(dir), TOAST.normal);
       return;
     }
-    if (inflight.size) await Promise.allSettled([...inflight]);
+    await writesSettled();
     try {
       const res = await fetchEditRoute(dir === 'undo' ? EDIT_ROUTES.postUndo : EDIT_ROUTES.postRedo, editBase);
       const j = await res.json().catch(() => ({}));
@@ -728,7 +731,7 @@ export function createEditMode({
       close: () => { ctx.closeRestore(); upstream?.close(); },
       list: () => ctx.restoreRows.slice(),
     },
-    restore: { open: ctx.openHistory, close: ctx.closeRestore, list: () => ctx.restoreRows.slice() },
+    restore: { open: ctx.openHistory, close: ctx.closeRestore, list: () => ctx.restoreRows.filter((row) => !row.step) },
     /** Can this page change the deck? False with no server and in no-trust mode. */
     available: () => editAvailable,
     /** Did a server answer at all, and in which mode? */

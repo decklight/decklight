@@ -50,6 +50,10 @@
 //   POST /deck/edit/slide/background → { slide, src | null, take? }  the slide's background picture, or a picture made it
 //   POST /deck/edit/undo            → step the deck file back through the edit history
 //   POST /deck/edit/redo            → step it forward again
+//   GET  /deck/edit/steps           → { steps, base } every step of that history, newest first, for the History panel
+//   GET  /deck/edit/steps/at?id=    → the deck as that step left it, as a page (`base`: before them all)
+//   GET  /deck/edit/steps/changes?id= → the slides that step changed, added and removed
+//   POST /deck/edit/undo/to         → { id }  undo or redo as far as that step is
 //   POST /deck/edit/agent           → { prompt, agent?, slide?, offer?, place? } one-shot AI agent edit, the skill offered first
 //   GET  /deck/edit/candidate       → the quick fix held for review (#907): its changes, slide by slide
 //   GET  /deck/edit/candidate/at    → ?id=&side=before|after  either side of it, as a page
@@ -3301,6 +3305,7 @@ const WRITE_LABELS = {
   '/deck/edit/concepts': 'concept colours saved',
   '/deck/edit/asset': 'asset added',
   '/deck/edit/undo': 'undo',
+  '/deck/edit/undo/to': 'went to a step in History',
   '/deck/edit/redo': 'redo',
   '/deck/edit/restore': 'restored from git',
   '/deck/edit/theme': 'theme picked',
@@ -3385,6 +3390,14 @@ const snapshotText = (entry) => typeof entry === 'string' ? entry : entry?.deck;
 export function createHistory(limit = 200, { describe = () => null, clock = Date.now, maxBytes = HISTORY_MAX_BYTES } = {}) {
   const past = [];
   const future = [];
+  let seq = 0;      // every step's own number: what the History panel names one by
+  // Where the last commit stands among the steps (HISTORY_STEPS): the step the
+  // deck stood on when it was last seen to be what git holds, `'base'` for the
+  // deck before them all, null when no commit is known to hold any of it (a
+  // session that began with uncommitted work, or no git). ONE mark, read
+  // against the line of steps, not a flag on each: a flag went stale the
+  // moment a step was undone past a commit and committed again.
+  let held = null;
   let sizes = new Map();
   function intern(entry) {
     const text = (value) => {
@@ -3421,6 +3434,9 @@ export function createHistory(limit = 200, { describe = () => null, clock = Date
     }
     while (past.length + future.length > limit || bytes > maxBytes) {
       const dropped = past.length ? past.shift() : future.shift();
+      // the commit's own step dropped: the deck before the steps left IS the
+      // commit; dropped from under a commit at the start, it is past it
+      held = held === dropped.id ? 'base' : held === 'base' ? null : held;
       for (const text of texts(dropped)) {
         const left = refs.get(text) - 1;
         if (left) refs.set(text, left);
@@ -3439,6 +3455,12 @@ export function createHistory(limit = 200, { describe = () => null, clock = Date
     trim();
     return item.entry;
   }
+  // The steps in the order they were made: the ones the deck stands on, then
+  // the undone ones, the next to be redone first.
+  const timeline = () => [...past, ...[...future].reverse()];
+  // The deck before step `k` of that line: what a step that stands recorded,
+  // and what an undone one was taken back to.
+  const beforeStep = (line, k) => (k < past.length ? snapshotText(line[k].entry) : line[k].after);
   return {
     record(before, meta = describe(), after = undefined) {
       before = intern(before);
@@ -3450,7 +3472,10 @@ export function createHistory(limit = 200, { describe = () => null, clock = Date
         top.at = at;
         top.after = after;
       } else {
-        past.push({ entry: before, meta: meta ?? null, at, after });
+        // the commit stood on a step this edit drops: what it still holds of
+        // the steps left is every one the deck stands on
+        if (future.some((item) => item.id === held)) held = past.at(-1)?.id ?? 'base';
+        past.push({ id: ++seq, entry: before, meta: meta ?? null, at, after });
       }
       future.length = 0;
       trim();
@@ -3467,6 +3492,51 @@ export function createHistory(limit = 200, { describe = () => null, clock = Date
       return meta ? { what: meta.what ?? null, slide: meta.slide ?? null } : null;
     },
     counts() { return { undo: past.length, redo: future.length }; },
+    /**
+     * Every step there is, newest first, for the History panel
+     * (PRESENTING_EDITING): the undone ones, which a redo puts back, then the
+     * ones the deck stands on. `committed` is a step the last commit holds, undone or not.
+     */
+    steps() {
+      const line = timeline();
+      const at = held === null ? -2 : held === 'base' ? -1 : line.findIndex((item) => item.id === held);
+      return line.map((item, k) => ({
+        id: item.id, what: item.meta?.what ?? null, slide: item.meta?.slide ?? null, at: item.at,
+        undone: k >= past.length, committed: k <= at,
+      })).reverse();
+    },
+    /** Does the last commit hold the deck as it was before every step? False when none is known to. */
+    baseCommitted: () => held !== null,
+    /**
+     * The deck around one step: `after` it and `before` it, and `parent`, the
+     * step before it (`'base'` for the oldest). `'base'` itself is the deck
+     * before any of them. `current` is the deck now, which is what the newest
+     * step that still stands left. Null for a step this history no longer has.
+     */
+    stepAt(id, current) {
+      const line = timeline();
+      if (id === 'base') {
+        return { before: null, after: line.length ? beforeStep(line, 0) : current, parent: null };
+      }
+      const k = line.findIndex((item) => item.id === id);
+      if (k < 0) return null;
+      const after = k >= past.length ? snapshotText(line[k].entry) : k === past.length - 1 ? current : beforeStep(line, k + 1);
+      return { before: beforeStep(line, k), after, parent: k ? line[k - 1].id : 'base' };
+    },
+    /** How far the deck is from standing just after a step: undos below zero, redos above, null for one not here. */
+    distance(id) {
+      if (id === 'base') return 0 - past.length;
+      const k = timeline().findIndex((item) => item.id === id);
+      return k < 0 ? null : k - (past.length - 1);
+    },
+    /** The newest step's number, whether it stands or not: what `markCommitted` is told to stop at. */
+    newest: () => seq,
+    /**
+     * A commit holds the deck as it is now: the step it stands on is where the
+     * commit stands. `upTo` is the newest step there was when the deck was
+     * read, for a reading that took a while: a step made since is not in it.
+     */
+    markCommitted(upTo = seq) { held = past.findLast((item) => item.id <= upTo)?.id ?? 'base'; },
   };
 }
 
