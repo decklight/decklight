@@ -2662,7 +2662,10 @@
             r.soundOff = deck.narration.status().narrating === false && deck.narration.status().voiceInPlay === false
               && JSON.parse(localStorage.getItem(key) ?? '{}').off === true && button(/^Play slide$/)?.disabled === true;
             deck.narration.openPicker('workspace');                     // closes it
-            const at = deck.state.slide < deck.state.totalSlides ? deck.state.slide : (deck.goto(1, 0), 1);
+            // from a slide with no builds, wherever the narration had got to: ⎵ is the next slide
+            deck.goto(3, 0);
+            await new Promise((ok) => setTimeout(ok, 100));
+            const at = deck.state.slide;
             const asked = bodies.length;
             space();
             await new Promise((ok) => setTimeout(ok, 250));
