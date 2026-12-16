@@ -66,6 +66,7 @@ import {
  * @property {*} toggleNarrPause
  * @property {*} upcomingSentences
  * @property {*} updateCaption (read live: a getter)
+ * @property {*} voicesOfDeck
  * @property {*} warnSegOverflow
  */
 
@@ -588,9 +589,10 @@ export function createTracks(nx) {
     // V is the picker now, so a deck with nothing chosen says so rather than
     // silently opening a different overlay than the key advertises.
     if (!nx.narrSet) {
-      toast(narrSets.length || nx.liveFound
-        ? 'no voice chosen — V picks one'
-        : 'no narration here — V shows what is available');
+      toast(nx.voicesOfDeck() ? 'sound is off — V, then Sound on'
+        : narrSets.length || nx.liveFound
+          ? 'no voice chosen — V picks one'
+          : 'no narration here — V shows what is available');
       return;
     }
     if (nx.narrating) return stopNarration();
@@ -614,7 +616,10 @@ export function createTracks(nx) {
     // signatures are settled before the first clip, not discovered by it
     if (!await ensureTrack()) return;
     nx.narrating = true;
-    const what = nx.narrSet.live ? `⚡ ${nx.liveCfg.voice} · ${nx.liveCfg.tone}` : nx.narrSet.label;
+    // a deck with voices is heard in them, each line in its own (DIALOGUE): not in the picker's voice
+    const own = nx.narrSet.live ? nx.voicesOfDeck() : null;
+    const what = own ? `${own.length} voice${own.length === 1 ? '' : 's'}: ${own.map((v) => v.name).join(', ')}`
+      : nx.narrSet.live ? `⚡ ${nx.liveCfg.voice} · ${nx.liveCfg.tone}` : nx.narrSet.label;
     toast(`🔊 ${what} — ⎵ pauses · V picks`);
     debugLog('narr', `on — ${what}`);
     playSlideFile();
@@ -670,5 +675,6 @@ export function createTracks(nx) {
     manifests,
     slideFileUrl,
     voiceInPlay,
+    bundledAudio,
   };
 }

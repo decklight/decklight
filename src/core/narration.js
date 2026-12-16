@@ -478,10 +478,14 @@ export function createNarration({
   const live = createLiveVoice({
     config, debugLog, instance, logOnly, overlays, persistNarr, root, runtime, toast, updateDebugState,
     get charProbed() { return charProbed; }, set charProbed(v) { charProbed = v; },
+    get bundledAudio() { return bundledAudio; },
+    get engineName() { return engineName; },
     get knownOf() { return knownOf; },
     get loadManifest() { return loadManifest; },
+    get micUnavailable() { return micUnavailable; },
     get narrView() { return narrView; },
     get onScreenPart() { return onScreenPart; },
+    get openMicRecorder() { return openMicRecorder; },
     get openNarrPicker() { return openNarrPicker; },
     get playSlideFile() { return playSlideFile; },
     get previewBack() { return previewBack; },
@@ -510,7 +514,7 @@ export function createNarration({
     debugLog, fillLiveBuffer, instance, liveCache, liveLeft, modeNow, narrSets,
     narrationHolds, notesSegs, notesText, onBrowser, playLive, positionKey, probeLive, sentenceKey,
     showRecordedBeat, stepSentences, stopLiveClip, syncSoundBtn, toast, toggleNarrPause,
-    upcomingSentences, warnSegOverflow,
+    upcomingSentences, voicesOfDeck: live.voicesOfDeck, warnSegOverflow,
     get bufferGen() { return live.bufferGen; }, set bufferGen(v) { live.bufferGen = v; },
     get chainActive() { return live.chainActive; }, set chainActive(v) { live.chainActive = v; },
     get chainGen() { return live.chainGen; }, set chainGen(v) { live.chainGen = v; },
@@ -537,7 +541,7 @@ export function createNarration({
   });
   const {
     loadManifest, playSlideFile, stopNarration, playDefaultVoice, ensureTrack, manifestFlavor,
-    playPause, toggleNarration, manifests, slideFileUrl, voiceInPlay,
+    playPause, toggleNarration, manifests, slideFileUrl, voiceInPlay, bundledAudio,
   } = tracks;
 
   // ── closed captions (C) (narration-captions.js) ─────────────────────────────
@@ -727,6 +731,7 @@ export function createNarration({
     LIVE_URL, TTS, answered, applyLive, bridgeVoice, browserSynth, character, debugLog, editBase,
     ensureTrack, filmRow, instance, loadManifest, manifestFlavor, narrKey, narrSets, notesText,
     persistNarr, placement, playPause, playSlideFile, stopNarration, toast, toggleNarration,
+    voicesOfDeck: live.voicesOfDeck,
     ...pickTone,
     get charProbed() { return charProbed; }, set charProbed(v) { charProbed = v; },
     get closeNarrPicker() { return closeNarrPicker; },
@@ -811,6 +816,7 @@ export function createNarration({
     refreshWritePreview, rememberTracks, renderNarr: (...a) => renderNarr(...a), revoiceWhy, root, saveFace, saveLiveRow,
     scriptEdits, showFaceKey, slideFileUrl, stopNarration, syncCamera, toast, useVoice, voiceLine,
     voiceName, yourVoice: live.yourVoice, setYourVoice: live.setYourVoice, pickPerformer,
+    slideLines: live.slideLines, savedLines: live.savedLines,
     get MIC_PREFS() { return MIC_PREFS; },
     get camAvailable() { return camAvailable; },
     get camProbe() { return camProbe; },

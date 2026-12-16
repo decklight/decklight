@@ -9,7 +9,7 @@
 // chain when the slide changes.
 
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
-import { CLICK_MARK, spoken, stripAudioTags, voicedPauses } from '../../shared/sentences.mjs';
+import { CLICK_MARK, hasWords, spoken, stripAudioTags, voicedPauses } from '../../shared/sentences.mjs';
 import { TONES, cutNote } from '../../shared/tone-cue.mjs';
 import { beatPerformers, beatPresence, deckVoices, performedBy, trackCues, voiceLabel, voiceStyle, wantsLabels } from '../../shared/voice-marks.mjs';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
@@ -18,6 +18,7 @@ import { TIMER, TOAST } from './durations.js';
 import { createFacePlacement } from './face-placement.js';
 import { createFilmRecorder } from './film.js';
 import { createLiveClipCache } from './live-clip-cache.js';
+import { createSavedLines } from './narration-saved.js';
 import {
   BEAT_PAUSE_S, SLIDE_PAUSE_S, liveClipKey, narrationTracks, notesDisplaySegsOf, notesDraft,
   notesPlain, notesSegsOf, notesTurnsOf, pauseFor, sentencePauseFor, stepPlan,
@@ -33,8 +34,13 @@ import { trackKey } from './voicetrack.js';
  * @property {*} config
  * @property {*} debugLog
  * @property {*} instance
+ * @property {*} bundledAudio (read live: a getter)
+ * @property {*} engineName (read live: a getter)
  * @property {*} knownOf (read live: a getter)
  * @property {*} loadManifest (read live: a getter)
+ * @property {*} micUnavailable (read live: a getter)
+ * @property {*} openMicRecorder (read live: a getter)
+ * @property {*} runtime
  * @property {*} logOnly
  * @property {*} narrView (read live: a getter)
  * @property {*} onScreenPart (read live: a getter)
@@ -222,9 +228,11 @@ export function createLiveVoice(nx) {
     if (liveVoices.length && !liveVoices.some(([n]) => n === liveCfg.voice)) {
       const was = liveCfg.voice;
       liveCfg = { ...liveCfg, voice: liveVoices[0][0], defaultVoice: true };
-      persistNarr();
+      // a deck with voices was not given this voice by anybody: nothing to save, nothing to announce
+      const own = !!deckVoices(config.narration);
+      if (!own) persistNarr();
       debugLog('tts', `voice ${was} is not on this bridge — using ${liveCfg.voice}`);
-      if (narrSet?.live) toast(`voice ${was} → ${liveCfg.voice} (this bridge speaks its own roster)`, TOAST.short);
+      if (narrSet?.live && !own) toast(`voice ${was} → ${liveCfg.voice} (this bridge speaks its own roster)`, TOAST.short);
     }
     useLiveVoice();
     return p;
@@ -283,6 +291,11 @@ export function createLiveVoice(nx) {
       const hit = narrSets.find((t) => trackKey(t) === want);
       if (hit) narrSet = hit;
     }
+    // The one exception (SPEC PRESENTING_VOICE, DIALOGUE): a deck that names
+    // its voices in `narration.voices` has said who speaks, so it arrives ON,
+    // each line in its own voice, unless Sound off was saved for it. Every
+    // other deck keeps the rule above, and its saved `off`.
+    if (!narrSet && !saved?.off && deckVoices(config.narration)) narrSet = LIVE_TRACK;
   } catch { /* ignore */ }
   let narrating = false, narrAudio = null;
   let recordedBeat = null;
@@ -448,6 +461,55 @@ export function createLiveVoice(nx) {
    * deck with no voices.
    */
   const turnsOf = (sl) => notesTurnsOf(instance._sections?.[sl - 1]?.querySelector('aside.notes'), voicesOfDeck());
+  // ── the lines saved with the deck (SPEC DIALOGUE) ────────────────────────
+  // A deck with voices plays each line from the audio saved for it when that
+  // is in step with the notes (the joined track's, else the take in its
+  // voice's own folder), and generates the rest as it is said. A recorded
+  // voice with no take of a line is read by nobody: the narration holds there.
+  const savedLines = createSavedLines({
+    voices: () => voicesOfDeck(), tracks: () => narrSets,
+    loadManifest: (url) => nx.loadManifest(url), audioUrl: (url) => nx.bundledAudio?.(url) ?? url,
+  });
+  /** Can a line with no saved audio be generated now? By a voice service only: the browser's own voice reads no voice of the deck. */
+  const canGenerate = () => liveFound && !onBrowser();
+  const linesMemo = new WeakMap();
+  /**
+   * The lines of slide `sl`: per ⟨CLICK⟩ segment, null for a beat with no
+   * words, else its lines in order (one, or one per turn), each `{ text, id,
+   * said, entry, file, lack }`: the voice it is written for, the voice that
+   * performs it, the saved file that says it now (or null), and, with no
+   * file, why it cannot be said: `take` (a recorded voice with no take of it)
+   * or `bridge` (it would be generated, and no voice service answers). Null
+   * for a deck with no voices.
+   */
+  function slideLines(sl) {
+    const voices = voicesOfDeck();
+    const aside = instance._sections?.[sl - 1]?.querySelector('aside.notes');
+    if (!voices || !aside) return null;
+    const html = aside.innerHTML;
+    const tag = `${savedLines.version}|${canGenerate()}`;
+    const hit = linesMemo.get(aside);
+    if (hit && hit.html === html && hit.voices === voices && hit.tag === tag) return hit.lines;
+    const segs = notesSegs(sl);
+    const who = performersOf(sl) ?? [];
+    const turns = turnsOf(sl);
+    const count = segs.filter(hasWords).length;
+    let k = 0;
+    const lines = segs.map((text, seg) => {
+      if (!hasWords(text)) return null;
+      k++;
+      const parts = turns?.[seg] ?? [{ text, ...(who[seg] ?? performerOfDefault(voices)) }];
+      const beat = { n: sl, k, count, text, voice: who[seg]?.id ?? voices[0].id, parts };
+      return parts.map((p, i) => {
+        const file = savedLines.fileOf(beat, i);
+        const lack = file ? null : performedBy(p.entry) === 'recorded' ? 'take' : canGenerate() ? null : 'bridge';
+        return { text: p.text, id: p.id, said: p.said, entry: p.entry, file, lack };
+      });
+    });
+    linesMemo.set(aside, { html, voices, tag, lines });
+    return lines;
+  }
+  const performerOfDefault = (voices) => ({ id: voices[0].id, said: voices[0].id, entry: voices[0] });
   /** Does this deck put each voice's name before its words (`narration.labels`, DIALOGUE)? */
   const labelsOn = () => wantsLabels(config.narration);
   /**
@@ -470,8 +532,8 @@ export function createLiveVoice(nx) {
   /** Is sentence `i` of a step's plan (stepAudio) one of your lines? */
   const isYours = (plan, i) => { const me = yourVoice(); return !!me && plan.whoOf?.[i] === me; };
   /** Who is on screen while you say your line: the deck's character listens, your camera is not filmed. */
-  function yourPresence() {
-    const p = beatPresence(voicesOfDeck(), yourVoice());
+  function yourPresence(id = yourVoice()) {
+    const p = beatPresence(voicesOfDeck(), id);
     if (!p) return null;
     if (p.kind === 'deck') return { kind: 'deck', listening: true };
     return p.kind === 'camera' ? { kind: 'nobody' } : p;
@@ -509,6 +571,44 @@ export function createLiveVoice(nx) {
       };
       const poll = setInterval(() => { if (stale()) finish('gone'); }, TIMER.pausePoll);
       if (nx.runtime) nx.runtime.stepHook = hook;
+    });
+  }
+  /**
+   * A line of a recorded voice that has no take (DIALOGUE): its words on the
+   * deck, with the way to record them. Nobody else reads it, and → goes on.
+   */
+  function showMissingLine({ name, words, entry, slide }) {
+    const el = document.createElement('div');
+    el.className = 'decklight-line-missing';
+    el.setAttribute('role', 'status');
+    const why = nx.micUnavailable?.() || '';
+    const record = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Record…', disabled: !!why, title: why });
+    record.addEventListener('click', () => {
+      nx.stopNarration(`recording ${name}'s lines on slide ${slide}`);
+      nx.openMicRecorder({ dir: entry?.dir, label: name, only: [slide] });
+    });
+    el.append(Object.assign(document.createElement('strong'), { textContent: `${name} has no recording of this line` }),
+      Object.assign(document.createElement('q'), { textContent: words }),
+      record, Object.assign(document.createElement('small'), { textContent: '→ goes on' }));
+    root.append(el);
+    return el;
+  }
+  /**
+   * Said once per deck in a visit, the first time a line is generated rather
+   * than played from what is saved (DIALOGUE): the engine and its price note.
+   * It asks nothing. A deck whose lines are all saved never says it.
+   */
+  const generatingKey = 'decklight-generating:' + location.pathname;
+  let generatingSaid = (() => { try { return sessionStorage.getItem(generatingKey) === '1'; } catch { return false; } })();
+  function sayGenerating(request) {
+    if (generatingSaid || !voicesOfDeck() || nx.recTally || !request?.engine || request.engine === BROWSER_ENGINE) return;
+    generatingSaid = true;
+    try { sessionStorage.setItem(generatingKey, '1'); } catch { /* private mode */ }
+    const name = nx.engineName?.(request.engine) ?? request.engine;
+    const say = (cost) => toast(`Lines not saved with the deck are generated as they are said · ${name}${cost ? ` · ${cost}` : ''}`, TOAST.long, { error: false });
+    deckFetch(ENGINES_URL).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
+      const list = Array.isArray(j) ? j : j?.engines;
+      say((Array.isArray(list) ? list.find((e) => e.name === request.engine) : null)?.cost ?? '');
     });
   }
   /** What the speaker view shows of your line (speaker.js), and tells it. */
@@ -619,6 +719,8 @@ export function createLiveVoice(nx) {
     if (counts) tally.seen.add(key);
     if (!liveCache.has(key)) {
       sayToneCut();
+      // a deck with voices: the first line that is generated, played now or fetched ahead, is said to be
+      sayGenerating(request);
       const p = liveCache.load(key, position, async (ctl) => {
         const t0 = Date.now();
         try {
@@ -721,11 +823,14 @@ export function createLiveVoice(nx) {
     // turn never shares a sentence with the next one, and the sentence pause
     // falls between them, as in the joined track.
     const turns = turnsOf(sl);
+    const lines = slideLines(sl);
     const parts = [];
     beats.forEach((b, k) => {
       const list = turns?.[step + k];
-      if (list) list.forEach((t, j) => parts.push({ k, text: t.text, ask: voiceRequest(t.entry), said: t.said, turn: j + 1, who: t.id }));
-      else parts.push({ k, text: b, ask: beatRequest(sl, step + k), said: beatVoice(sl, step + k)?.said ?? null, turn: null, who: beatVoice(sl, step + k)?.id ?? null });
+      // what is saved for each line, or why it cannot be said (slideLines)
+      const at = (j) => ({ file: lines?.[step + k]?.[j]?.file ?? null, lack: lines?.[step + k]?.[j]?.lack ?? null });
+      if (list) list.forEach((t, j) => parts.push({ k, text: t.text, ask: voiceRequest(t.entry), said: t.said, turn: j + 1, who: t.id, ...at(j) }));
+      else parts.push({ k, text: b, ask: beatRequest(sl, step + k), said: beatVoice(sl, step + k)?.said ?? null, turn: null, who: beatVoice(sl, step + k)?.id ?? null, ...at(0) });
     });
     const plan = stepPlan(parts.map((p) => (p.ask.audioTags ? voicedPauses(p.text) : p.text)));
     // …and back to one run per beat, the unit every reader of a plan counts in
@@ -737,6 +842,10 @@ export function createLiveVoice(nx) {
     plan.saidOf = [];
     plan.turnOf = [];
     plan.whoOf = [];
+    // the line each sentence is of, the file saved for that line, and why a line with none cannot be said
+    plan.partOf = [];
+    plan.fileOf = [];
+    plan.lackOf = [];
     for (const run of runs) {
       const p = parts[run.seg];
       const last = plan.segRuns[plan.segRuns.length - 1];
@@ -748,6 +857,9 @@ export function createLiveVoice(nx) {
         plan.saidOf[run.from + j] = p.said;
         plan.turnOf[run.from + j] = p.turn;
         plan.whoOf[run.from + j] = p.who;
+        plan.partOf[run.from + j] = run.seg;
+        plan.fileOf[run.from + j] = p.file;
+        plan.lackOf[run.from + j] = p.lack;
       }
     }
     return plan;
@@ -879,7 +991,10 @@ export function createLiveVoice(nx) {
         const plan = stepAudio(sl, step);
         const sentences = plan.sentences;
         // your own lines are said by you: nothing to synthesize (DIALOGUE)
-        for (let i = 0; i < sentences.length && out.length < count; i++) if (!isYours(plan, i)) out.push([sl, step, i, sentences[i]]);
+        // nor is a line saved with the deck, or one that cannot be said at all
+        for (let i = 0; i < sentences.length && out.length < count; i++) {
+          if (!isYours(plan, i) && !plan.fileOf?.[i] && !plan.lackOf?.[i]) out.push([sl, step, i, sentences[i]]);
+        }
       }
       sl += 1;
       step = 0;
@@ -888,6 +1003,8 @@ export function createLiveVoice(nx) {
   }
   async function fillLiveBuffer() {
     const gen = ++bufferGen; // newest fill wins; stale workers exit
+    // what is saved is known first: a saved line is never asked of the bridge
+    if (voicesOfDeck()) { await savedLines.load(); if (gen !== bufferGen) return; }
     const failures = new Set();
     const worker = async () => {
       while (gen === bufferGen && narrating && narrSet?.live) {
@@ -1049,6 +1166,8 @@ export function createLiveVoice(nx) {
     // a sentence from the position we just left is still in the speakers:
     // the clip path replaces its src, the browser has to be told
     if (onBrowser()) browserSynth()?.cancel();
+    // a deck with voices: what is saved with it is read before the step is planned
+    if (voicesOfDeck()) { await savedLines.load(); if (gen !== segGen) return; }
     fillLiveBuffer(); // (re-)arm the lookahead from the new position
     if (!notesText(sl)) {
       if (narrationHolds(sl)) { debugLog('narr', `hold on slide ${sl} — manual advance`); return; }
@@ -1120,36 +1239,85 @@ export function createLiveVoice(nx) {
           i = j - 1;
           continue;
         }
+        // A line that cannot be said (DIALOGUE). One that would be generated,
+        // with no voice service to generate it, stops the narration with the
+        // reason and the fix. One of a recorded voice with no take is read by
+        // nobody else: its words are shown with the way to record it, and the
+        // narration holds there until →.
+        const lack = plan.lackOf?.[i] ?? null;
+        if (lack) {
+          let j = i;
+          while (j < sentences.length && plan.partOf[j] === plan.partOf[i]) j++;
+          const words = sentences.slice(i, j).map(stripAudioTags).join(' ');
+          const voices = voicesOfDeck();
+          const name = voiceLabel(voices, plan.whoOf[i]);
+          if (lack === 'bridge') {
+            debugLog('narr', `slide ${sl} seg ${step}: ${name}'s line is not saved and no voice service answers — narration stopped`);
+            nx.stopNarration(`🔇 ${name}'s line on slide ${sl} is not saved with the deck, and no voice service is running to generate it`
+              + ' — auto-advance stopped · open the deck with: decklight <deck.html>');
+            return;
+          }
+          await new Promise((r) => setTimeout(r, 0));   // after the build that started this chain has landed
+          if (stale()) return;
+          const entry = voices.find((v) => v.id === plan.saidOf[i]) ?? null;
+          nx.setCaption(labelsOn() ? `${name}: ${words}` : words);
+          character.presence(yourPresence(plan.saidOf[i]));
+          const next = voiceAfter(sl, step, plan, j);
+          const line = { words, next: next ? voiceLabel(voices, next) : null, missing: name };
+          showYourLine(line);
+          const notice = showMissingLine({ name, words, entry, slide: sl });
+          let answer;
+          try { answer = await waitForYou(stale, { mid: j < sentences.length, back: null }); } finally {
+            if (nx.runtime?.yourLine === line) showYourLine(null);
+            notice.remove();
+          }
+          if (answer === 'gone' || answer === 'done') return;
+          spoke++;
+          i = j - 1;
+          continue;
+        }
+        // A line saved with the deck (DIALOGUE): its file says the whole line,
+        // its pauses in it, and nothing is asked of the voice service.
+        const file = plan.fileOf?.[i] ?? null;
+        let end = i;
+        if (file) while (end + 1 < sentences.length && plan.partOf[end + 1] === plan.partOf[i]) end++;
         // ⟨PAUSE⟩ at the head of the beat: the build has landed, let it sit
-        if (before[i] && !(await holdFor(before[i] * markerPause(sl), stale))) return;
-        const key = sentenceKey(sl, step, i, sentences[i]);
-        const release = liveCache.hold(key, 'playback');
+        if (!file && before[i] && !(await holdFor(before[i] * markerPause(sl), stale))) return;
+        const key = file ? `saved|${file.url}` : sentenceKey(sl, step, i, sentences[i]);
+        const release = file ? () => {} : liveCache.hold(key, 'playback');
         releaseLiveClip = release;
         let clip;
-        try {
-          clip = await fetchLiveSentence(sl, step, i, sentences[i]);
-        } catch (err) {
-          release();
-          if (stale()) return;
-          if (err?.timedOut && i < sentences.length - 1) {
-            if (!saidTimeout) toast('The voice did not answer in time. Continuing with the next sentence.');
-            saidTimeout = true;
-            continue;
+        if (file) clip = { url: file.url };
+        else {
+          try {
+            clip = await fetchLiveSentence(sl, step, i, sentences[i]);
+          } catch (err) {
+            release();
+            if (stale()) return;
+            if (err?.timedOut && i < sentences.length - 1) {
+              if (!saidTimeout) toast('The voice did not answer in time. Continuing with the next sentence.');
+              saidTimeout = true;
+              continue;
+            }
+            // The VOICE IS THE CLOCK. If it cannot speak, the deck must not keep
+            // moving: auto-advancing in silence would walk the talk past slides
+            // nobody has heard, and the presenter — watching the slides, not the
+            // console — would have no idea why. Stop, and say what happened.
+            debugLog('narr', `sentence failed (slide ${sl} seg ${step} #${i + 1}) — narration stopped`);
+            nx.stopNarration(liveFailure(err));
+            return;
           }
-          // The VOICE IS THE CLOCK. If it cannot speak, the deck must not keep
-          // moving: auto-advancing in silence would walk the talk past slides
-          // nobody has heard, and the presenter — watching the slides, not the
-          // console — would have no idea why. Stop, and say what happened.
-          debugLog('narr', `sentence failed (slide ${sl} seg ${step} #${i + 1}) — narration stopped`);
-          nx.stopNarration(liveFailure(err));
-          return;
         }
         if (stale() || !clip) { release(); if (stale()) return; continue; }
-        const said = stripAudioTags(sentences[i]);
+        // a saved line is all its sentences; a generated one is this sentence
+        const words = sentences.slice(i, end + 1).map(stripAudioTags);
+        const said = words.join(' ');
         // captions follow the voice, not the notes — and a tag is not a word;
         // with speaker labels, the voice's name before its words (DIALOGUE)
-        nx.setCaption(labelsOn() ? `${voiceLabel(voicesOfDeck(), stepAudio(sl, step).whoOf?.[i])}: ${said}` : said);
+        const label = labelsOn() ? `${voiceLabel(voicesOfDeck(), plan.whoOf?.[i])}: ` : '';
+        nx.setCaption(label + words[0]);
         let blocked = false;
+        let failed = false;
         if (clip.speech != null) {
           // The browser's own voice: no clip and no element, the sentence goes
           // straight to the speakers — and there is no sound for lip-sync to read
@@ -1172,12 +1340,20 @@ export function createLiveVoice(nx) {
           // audio never waits on lip-sync; a late timeline lands mid-sentence
           // and the fallback animates until it does.
           // a deck in several voices: who is on screen while this sentence is said (DIALOGUE)
-          const said = performersOf(sl) ? stepAudio(sl, step).saidOf?.[i] : undefined;
-          if (said !== undefined) character.presence(beatPresence(voicesOfDeck(), said));
+          const by = performersOf(sl) ? plan.saidOf?.[i] : undefined;
+          if (by !== undefined) character.presence(beatPresence(voicesOfDeck(), by));
           // a talking head rests while another voice speaks: it is not handed that voice's line
           if (character.mode !== 'off' && !(character.listening && character.mode === 'video')) {
             character.attachAudio(narrAudio);
-            character.beginSentence(key, clip, said, { slide: sl, beat: step + 1 });
+            if (!file) character.beginSentence(key, clip, said, { slide: sl, beat: step + 1 });
+            // a saved beat brings its own lip-sync and its filmed face, read beside its file
+            else if (file.seg !== undefined) character.beginSlide({ dir: file.dir }, sl, file.seg, file.url, step + 1);
+            // a saved turn has neither beside it: its mouth is read from its audio
+            else {
+              deckFetch(file.url).then((r) => (r.ok ? r.blob() : null)).then((blob) => {
+                if (blob && !stale() && narrAudio?.src && releaseLiveClip === release) character.beginSentence(key, { url: file.url, blob }, said, { slide: sl, beat: step + 1 });
+              }).catch(() => { /* the audio plays without a mouth */ });
+            }
           }
           // Both handlers cleared BEFORE the src moves: narrAudio is one shared
           // element across live and recorded playback, and a handler left behind
@@ -1191,16 +1367,40 @@ export function createLiveVoice(nx) {
           liveMediaAttached = true;
           narrAudioAt = positionKey();
           narrAudio.playbackRate = narrRate;
+          // a saved line of several sentences: the caption moves through them with the audio
+          let followOff = null;
+          if (file && words.length > 1) {
+            const el = narrAudio;
+            const total = words.reduce((n, w) => n + w.length, 0) || 1;
+            let shown = 0;
+            const follow = () => {
+              if (!(el.duration > 0)) return;
+              let at = (el.currentTime / el.duration) * total;
+              let k = 0;
+              while (k < words.length - 1 && at > words[k].length) { at -= words[k].length; k++; }
+              if (k !== shown) { shown = k; nx.setCaption(label + words[k]); }
+            };
+            el.addEventListener('timeupdate', follow);
+            followOff = () => el.removeEventListener('timeupdate', follow);
+          }
           const ended = await new Promise((done) => {
             finishLiveAudio = () => done(false);
             narrAudio.onended = () => done(true);
-            narrAudio.play().catch(() => { blocked = true; done(true); });
+            // a saved file that is not there is said, never passed over in silence
+            if (file) narrAudio.onerror = () => { failed = true; done(true); };
+            narrAudio.play().catch(() => { if (!failed) blocked = true; done(true); });
           });
+          followOff?.();
+          if (narrAudio) narrAudio.onerror = null;
           if (ended && releaseLiveClip === release) finishLiveAudio = null;
         }
         release();
         if (releaseLiveClip === release) releaseLiveClip = null;
         if (stale()) return;
+        if (failed) {
+          nx.stopNarration(`🔇 ${file.dir}/${file.file} would not load — auto-advance stopped · press the tilde key for messages`);
+          return;
+        }
         if (blocked) {
           // the browser refused to play unprompted — the audio exists, so this
           // is one click away, and the deck waits rather than running on mute
@@ -1208,12 +1408,14 @@ export function createLiveVoice(nx) {
           return;
         }
         spoke++;
+        i = end;
         // The breath at the full stop. Between sentences only — the beat and
         // slide pauses own what comes after the last one — and gated exactly
         // like them, so P holds it and a keypress mid-breath wins.
         // A ⟨PAUSE⟩ after this sentence holds on top of it — and after the
         // LAST one too, before the beat pause, which is the author's to spend.
-        const hold = (i < sentences.length - 1 ? sentencePause(sl) : 0) + after[i] * markerPause(sl);
+        // A saved line holds its own pauses, in its file.
+        const hold = (i < sentences.length - 1 ? sentencePause(sl) : 0) + (file ? 0 : after[i] * markerPause(sl));
         if ((i < sentences.length - 1 || hold > 0) && !(await holdFor(hold, stale))) return;
       }
       if (stale()) return;
@@ -1308,6 +1510,9 @@ export function createLiveVoice(nx) {
     beatVoice,
     yourVoice,
     setYourVoice,
+    slideLines,
+    savedLines,
+    canGenerate,
     get bufferGen() { return bufferGen; },
     set bufferGen(v) { bufferGen = v; },
     get chainActive() { return chainActive; },

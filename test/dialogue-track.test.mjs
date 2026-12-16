@@ -142,7 +142,7 @@ test('a rebuild redoes only what moved: the words, the voice, or a new take', as
   rmSync(root, { recursive: true, force: true });
 });
 
-test('a recorded voice with no take is read by the default voice, and a beat nobody can say is missing', async () => {
+test('a recorded voice with no take is read by nobody, and a voice with no performer by the default voice', async () => {
   const root = setup({ presenterBeats: {} });
   const dir = join(root, 'voices/dialogue');
   const { manifest, missing } = await buildDialogueTrack({
@@ -153,15 +153,27 @@ test('a recorded voice with no take is read by the default voice, and a beat nob
   assert.ok(!existsSync(join(dir, 'slide-01.wav')), 'no slide file that skips a line');
   assert.ok(existsSync(join(dir, 'slide-01-02.wav')), "Batchy's beat is there");
 
-  // with the AI voice first, the presenter's untaken beat is read by it
+  // with the AI voice first, the presenter's untaken beat is still nobody's: no other voice reads a recorded voice's line (#1397)
+  const marked = [SLIDES[0].replace('<p>Welcome', '<p data-voice="presenter">Welcome'), SLIDES[1], ''];
   const aiFirst = deckVoices({ voices: { batchy: { engine: 'gemini', voice: 'Puck' }, presenter: { dir: 'voices/me' } } });
   const calls = [];
-  const marked = [SLIDES[0].replace('<p>Welcome', '<p data-voice="presenter">Welcome'), SLIDES[1], ''];
   const r = await buildDialogueTrack({
     html: deck(marked), deckPath: join(root, 'talk.html'), voices: aiFirst, dir: join(root, 'voices/other'), voicerFor: fakeVoicer(calls), log: () => {},
   });
-  assert.deepEqual(r.missing, []);
-  assert.deepEqual(r.manifest.slides[0].voices.map((v) => [v.voice, v.said]), [['presenter', 'batchy'], ['batchy', 'batchy']]);
+  assert.deepEqual(r.missing, [{ slide: 1, beat: 1, voice: 'presenter' }]);
+  assert.ok(calls.every((c) => !/Welcome/.test(JSON.stringify(c))), "Batchy's voice is never asked for the presenter's line");
+
+  // a voice the deck lists with no performer, and one it does not list, are read by the default voice
+  for (const voices of [
+    deckVoices({ voices: { batchy: { engine: 'gemini', voice: 'Puck' }, presenter: {} } }),
+    deckVoices({ voices: { batchy: { engine: 'gemini', voice: 'Puck' } } }),
+  ]) {
+    const read = await buildDialogueTrack({
+      html: deck(marked), deckPath: join(root, 'talk.html'), voices, dir: join(root, 'voices/read' + voices.length), voicerFor: fakeVoicer([]), log: () => {},
+    });
+    assert.deepEqual(read.missing, []);
+    assert.deepEqual(read.manifest.slides[0].voices.map((v) => [v.voice, v.said]), [['presenter', 'batchy'], ['batchy', 'batchy']]);
+  }
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -290,7 +302,11 @@ test('a video of a dialogue names every engine that speaks in it, and exports fr
   const cfg = { narration: { voices: { presenter: { dir: 'voices/me' }, batchy: { dir: 'voices/batchy' } } } };
   const html = `<script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>${deck(SLIDES)}`;
   writeFileSync(join(root, 'talk.html'), html);
-  // slide 1 beat 2 is batchy's, and batchy has no take of it: the default voice (a recording) reads it
+  // slide 1 beat 2 is batchy's, and batchy has no take of it: nobody else reads it, and the export stops there
+  await assert.rejects(dialogueTrackFor(join(root, 'talk.html'), html, { log: () => {} }), /no audio for slide 1 beat 2 \(batchy\)/);
+  writeFileSync(join(root, 'voices/batchy/slide-01-02.wav'), wav(300, 6));
+  writeFileSync(join(root, 'voices/batchy/manifest.json'), JSON.stringify({ recorder: 'mic', slides: [
+    { file: 'slide-01.wav', segments: [{ file: 'slide-01-01.wav' }, { file: 'slide-01-02.wav' }] }, { file: 'slide-02.wav' }] }));
   const dir = await dialogueTrackFor(join(root, 'talk.html'), html, { log: () => {} });
   assert.equal(dir, join(root, 'voices/dialogue'));
   assert.ok(existsSync(join(dir, 'slide-01.wav')) && existsSync(join(dir, 'slide-02.wav')));

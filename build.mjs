@@ -210,7 +210,11 @@ if (leaked.length) throw new Error('editor modules in presenter: ' + leaked.join
 // clips that are worth a listen (#1005), under 1 KB, in the same narration code.
 // Raised from 965 KB for redoing one line of a dialogue from its row, by the
 // voice that says it (#1391): under 4 KB, in the Narration panel and its recorder.
-const PRESENTER_MAX_BYTES = 970_000;
+// Raised from 970 KB for a deck with voices playing on ⎵ (#1397): which saved
+// file says each line, read off the manifests with no edit server, the hold at
+// a line nobody has recorded and the one list of who speaks. About 9 KB, all
+// of it what a viewer of a static copy needs to hear the deck.
+const PRESENTER_MAX_BYTES = 980_000;
 const presenterBytes = statSync(presenter).size;
 if (presenterBytes > PRESENTER_MAX_BYTES) {
   throw new Error(`dist/decklight.js is ${presenterBytes} bytes, over its ${PRESENTER_MAX_BYTES}-byte ceiling:`

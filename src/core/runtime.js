@@ -31,7 +31,7 @@
  *   absent, speaker.js keeps them in this browser
  * @property {number} [deckRev] how many times slides were swapped in place by an outside edit, so the
  *   speaker view's previews load the deck again. Set by editmode-reload.js, read by speaker.js
- * @property {{ words: string, next: string | null } | null} [yourLine] a line you say yourself, while
+ * @property {{ words: string, next: string | null, missing?: string } | null} [yourLine] a line you say yourself (or, with `missing`, one of that recorded voice with no take), while
  *   the narration waits for it (SPEC DIALOGUE). Set by narration-live.js, read by speaker.js
  * @property {((dir: number) => boolean) | null} [stepHook] while the narration waits for your line, it
  *   is handed → (+1) and ← (-1) first, and answers true when it took the key. Set by

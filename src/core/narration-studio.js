@@ -63,6 +63,8 @@ import { deckFetch } from './session.js';
  * @property {*} narrEl (read live: a getter)
  * @property {*} narrSet (read and written: a live getter/setter)
  * @property {*} narrKnown
+ * @property {*} savedLines
+ * @property {*} slideLines
  * @property {*} narrSets
  * @property {*} narrView (read live: a getter)
  * @property {*} notesDraftOf
@@ -131,11 +133,44 @@ export function createStudio(nx) {
     rerender: () => renderNarr('studio'),
     openAiVoices: nx.pickPerformer,
     yourVoice: nx.yourVoice, setYourVoice: nx.setYourVoice,
+    // what is saved with the deck, as the deck in the browser plays it: asked for, then shown
+    lines: () => {
+      if (!savedSeen()) return null;
+      let saved = 0, total = 0;
+      for (let sl = 1; sl <= instance.state.totalSlides; sl++) {
+        for (const beat of nx.slideLines(sl) ?? []) {
+          if (!beat) continue;
+          total++;
+          if (beat.every((line) => line.file?.from === 'joined')) saved++;
+        }
+      }
+      return { saved, total };
+    },
+    myDir: () => (nx.savedLines.joinedDir ?? 'voices/dialogue').replace(/dialogue$/, 'me'),
+    refreshSaved: () => nx.savedLines.refresh(),
     live: () => (nx.liveFound && nx.liveEngine && nx.liveEngine !== 'browser'
       // a built-in tone is saved by its label, which each engine says its own way; a custom one as typed
       ? { engine: nx.liveEngine, voice: nx.liveCfg.voice, voiceId: nx.liveCfg.voiceId,
         tone: TONES.some(([label]) => label === nx.liveCfg.tone) ? nx.liveCfg.tone : nx.liveCfg.style } : null),
   });
+
+  /**
+   * Has what the deck has saved been read? Asks for it (again, after a build
+   * or a kept take changed the files) and draws the panel again when the
+   * answer is another one. 0 until the first answer.
+   */
+  let savedAsked = -1;
+  function savedSeen() {
+    const seen = nx.savedLines.version;
+    if (savedAsked !== seen) {
+      savedAsked = seen;
+      nx.savedLines.load().then(() => {
+        savedAsked = -1;
+        if (nx.savedLines.version !== seen && nx.narrEl && nx.workspaceTab) renderNarr(nx.narrView);
+      });
+    }
+    return seen;
+  }
 
   // The Record button's own choices: open or not, and how much of the deck a take covers.
   let recordMenu = false, recordScope = 'this';
@@ -228,6 +263,23 @@ export function createStudio(nx) {
     const drift = driftOf(t).filter((d) => d.slide === slide);
     if (drift.length) return { text: 'out of date', kind: 'old', why: driftWhy(t, drift) };
     return { text: 'recorded', kind: 'ok' };
+  }
+  /**
+   * What one beat of a deck with voices holds, line by line (SPEC DIALOGUE):
+   * saved with the deck, recorded in its voice's own folder, said by you, to
+   * record, or generated as it is said. Null before the deck's saved audio is
+   * read, and for a deck with no voices.
+   */
+  function lineStatus(slide, i) {
+    const lines = savedSeen() ? nx.slideLines(slide)?.[i] : null;
+    if (!lines) return null;
+    const mine = nx.yourVoice?.();
+    const rest = lines.filter((l) => l.id !== mine);
+    if (!rest.length) return { text: 'you say it live', kind: 'ok' };
+    if (rest.some((l) => l.lack === 'take')) return { text: 'not recorded', kind: 'none', why: 'Nobody else reads it: the narration waits here, with Record…' };
+    if (rest.every((l) => l.file?.from === 'joined')) return { text: 'saved', kind: 'ok', why: 'Saved with the deck: played from its file' };
+    if (rest.every((l) => l.file)) return { text: 'recorded', kind: 'ok' };
+    return { text: 'generated as you go', kind: 'none', why: 'Not saved with the deck yet: Who speaks → Save all' };
   }
   const beatNow = (count) => Math.min(instance.state.step, count - 1);
 
@@ -389,7 +441,9 @@ export function createStudio(nx) {
         chip.textContent = text;
         chip.title = title ?? '';
       };
-      const repaint = () => paint(field.value === original ? status : { text: 'not saved yet', kind: 'old' });
+      // in a deck with voices each line says what it holds, not what one track does
+      const held1 = () => (own && lineStatus(slide, i)) || status;
+      const repaint = () => paint(field.value === original ? held1() : { text: 'not saved yet', kind: 'old' });
       repaint();
       repaints.push(repaint);
       let saving = false;
@@ -492,19 +546,16 @@ export function createStudio(nx) {
    * the one that is generated as you present. Picking one is using it.
    */
   function workspaceVoice(body, slide) {
-    // a dialogue: its voices first, then what the deck plays with today (the
-    // AI voice in the picker sends each beat to its own voice)
-    if (voicesView.active()) {
-      voicesView.render(body);
-      if (voicesView.choosing()) return;   // one voice at a time: the deck's own choice waits
-    }
+    // a dialogue: its voices are who speaks, each line in its own, and the
+    // whole of this view (SPEC DIALOGUE). There is no second list of what the
+    // deck plays with: it plays its voices, and Sound off is in the footer.
+    if (voicesView.active()) { voicesView.render(body); return; }
     const list = document.createElement('div');
     list.className = 'nw-choices';
     list.setAttribute('role', 'radiogroup');
     list.setAttribute('aria-label', 'Who speaks');
     body.append(list);
     const heading = (text) => list.append(Object.assign(document.createElement('h3'), { textContent: text }));
-    if (voicesView.active()) heading('The deck plays with');
     const record = () => { recordMenu = true; switchWorkspace('Script'); };
     list.append(workspaceChoice({
       name: 'Nobody', line: 'The deck is silent', checked: !nx.narrSet,

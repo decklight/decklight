@@ -62,6 +62,25 @@ export function workspaceChoice({ name, line, checked, pick, unavailable, warn, 
   return row;
 }
 
+/** One of a list that is not a choice: what it is, a line about it, and what can be done with it. */
+export function workspaceRow({ name, line, warn, actions = [] }) {
+  const row = document.createElement('div');
+  row.className = 'nw-choice nw-row';
+  const main = document.createElement('div');
+  main.className = 'nw-row-main';
+  const title = document.createElement('span');
+  title.textContent = name;
+  main.append(title);
+  if (line) {
+    const sub = document.createElement('small');
+    sub.textContent = line;
+    if (warn) sub.className = 'nw-drift';
+    main.append(sub);
+  }
+  row.append(main, ...actions);
+  return row;
+}
+
 /** A few options side by side, one of them on. */
 export function workspaceSegments(label, choices, value, change) {
   const group = document.createElement('div');

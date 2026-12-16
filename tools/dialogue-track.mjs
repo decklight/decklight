@@ -30,7 +30,8 @@ import { readWav, joinWav } from './narration-synth.mjs';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { run as runBounded, CODEC_MS } from './exec.mjs';
 import { CLICK_MARK, hasWords, writtenMarks } from '../shared/sentences.mjs';
-import { notesVoices, performedBy, segmentTurns, voiceStyle, voiceTags } from '../shared/voice-marks.mjs';
+import { notesVoices, performedBy, segmentTurns, voiceTags } from '../shared/voice-marks.mjs';
+import { aiSource, recordedBeat, recordedTurn } from '../shared/saved-lines.mjs';
 import { deckFamily, tracksRoot } from './deck-family.mjs';
 
 /** Seconds between two beats in a slide file: the gap the browser's recorder already leaves. */
@@ -82,37 +83,7 @@ export function dialogueBeats(html, fallback) {
 /** The file of beat k (1-based) of slide n, in a slide of `count` beats. */
 const beatFile = (n, k, count, ext = 'wav') => (count > 1 ? `slide-${nn(n)}-${nn(k)}.${ext}` : `slide-${nn(n)}.${ext}`);
 
-/**
- * Where beat k of slide n of a recorded track is, read off that track's
- * manifest: `{ file, words }`, or null when it holds no take of that beat.
- * Matched by FILE NUMBER, not by position in `segments`, and in whatever
- * format the track was saved in. `words` is the beat as it was read, when the
- * track kept the script (your own voice, #850).
- */
-export function recordedBeat(manifest, n, k, count) {
-  const entry = manifest?.slides?.[n - 1];
-  if (!entry?.file) return null;
-  const words = Array.isArray(entry.beats) ? entry.beats[k - 1] ?? null : null;
-  if (count === 1) {
-    // a slide of one beat is its slide file, or its only segment
-    if (entry.segments?.length > 1) return null;
-    return { file: entry.file, words };
-  }
-  const want = new RegExp(`^slide-${nn(n)}-${nn(k)}\\.\\w+$`);
-  const seg = (entry.segments ?? []).find((s) => want.test(s?.file ?? ''));
-  return seg ? { file: seg.file, words } : null;
-}
-
-/**
- * Where turn t of beat k of slide n of a recorded track is: `{ file }` from
- * its manifest's `turns` (`slide-NN-KK-tT.wav`), or null with no take of it.
- */
-export function recordedTurn(manifest, n, k, t) {
-  const entry = manifest?.slides?.[n - 1];
-  const want = new RegExp(`^slide-${nn(n)}-${nn(k)}-t${t}\\.\\w+$`);
-  const hit = (entry?.turns ?? []).find((x) => want.test(x?.file ?? ''));
-  return hit ? { file: hit.file, words: hit.words ?? null } : null;
-}
+export { recordedBeat, recordedTurn };
 
 /** The file of turn t of beat k of slide n (DIALOGUE), in a voice's own folder. */
 export const turnFile = (n, k, t, ext = 'wav') => `slide-${nn(n)}-${nn(k)}-t${t}.${ext}`;
@@ -122,8 +93,8 @@ export const turnFile = (n, k, t, ext = 'wav') => `slide-${nn(n)}-${nn(k)}-t${t}
  * where `source` is `{ dir, file, take }` for a recording (take: a hash of the
  * audio, so a new take of the same words is a new source) or `{ engine,
  * voice, voiceId?, model?, style }` for an AI voice; null source when nobody
- * can say it. A voice with no performer, or a recorded voice with no take of
- * this beat, is read by the default voice (voices[0]).
+ * can say it. A voice with no performer is read by the default voice
+ * (voices[0]); a recorded voice with no take of this beat is read by nobody.
  */
 export function beatSource({ beat, n, k, count, voices, deckDir, readTrackAt }) {
   const byId = new Map(voices.map((v) => [v.id, v]));
@@ -141,7 +112,8 @@ export function beatSource({ beat, n, k, count, voices, deckDir, readTrackAt }) 
         if (!at || !existsSync(join(abs, at.file))) return null;
         return { said: entry.id, source: { dir: entry.dir, file: at.file, take: sha16(readFileSync(join(abs, at.file))) }, words: at.words };
       };
-      return tryTurn(byId.get(turn.voice)) || tryTurn(voices[0]) || { missing: turn.voice };
+      const own = byId.get(turn.voice);
+      return tryTurn(own) || (performedBy(own) === 'recorded' ? null : tryTurn(voices[0])) || { missing: turn.voice };
     });
     const gap = parts.find((x) => x.missing !== undefined);
     if (gap) return { said: null, source: null, missingVoice: gap.missing };
@@ -169,14 +141,9 @@ export function beatSource({ beat, n, k, count, voices, deckDir, readTrackAt }) 
     return null;
   };
   const own = byId.get(beat.voice);
-  return (own && tryVoice(own)) || tryVoice(voices[0]) || { said: null, source: null };
+  // a recorded voice with no take of this beat is nobody else's to read
+  return (own && tryVoice(own)) || (performedBy(own) === 'recorded' ? null : tryVoice(voices[0])) || { said: null, source: null };
 }
-
-/** What an AI voice of the deck is asked for: its engine, voice and style. */
-const aiSource = (entry) => ({
-  engine: entry.engine, voice: entry.voice ?? entry.voiceId, ...(entry.voiceId ? { voiceId: entry.voiceId } : {}),
-  ...(entry.model ? { model: entry.model } : {}), style: voiceStyle(entry),
-});
 
 /** The key one beat is built under: its words, who says it, and from what. */
 export const beatKey = (text, said, source) => sha16(JSON.stringify([text, said, source]));
