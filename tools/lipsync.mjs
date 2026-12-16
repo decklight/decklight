@@ -56,6 +56,7 @@ import { captioned, canonMarks } from '../shared/sentences.mjs';
 import { loadLipsyncConfig, parsePortrait } from './lipsync-config.mjs';
 import { audioStamp, visemeHash, visemeMismatch, wavDuration } from './viseme-match.mjs';
 import { mouthFromFile } from './mouth-file.mjs';
+import { isDialogueTrack, readTrackFile } from './dialogue-track.mjs';
 
 const args = process.argv.slice(2);
 const dirArg = args.find((a) => !a.startsWith('-'));
@@ -139,6 +140,11 @@ if (doVideo) {
 }
 const ffmpegOk = have('ffmpeg', ['-version']);
 
+/** A beat's stem, or a turn's: a piece of a slide, which gets visemes only. */
+const BEAT = /-\d+-\d+(-t\d+)?$/;
+const TURN = /-t\d+$/;
+const joinedTrack = isDialogueTrack(readTrackFile(dir));
+
 // Every stem with audio, wav preferred over m4a: slide-NN, and slide-NN-KK for
 // a track whose ⟨CLICK⟩ beats were recorded separately.
 //
@@ -149,10 +155,12 @@ const ffmpegOk = have('ffmpeg', ['-version']);
 // only Rhubarb passes: they are seconds each, and incremental like everything
 // else here.
 const stems = (audioFiles ? [...audioByStem.keys()] : [...new Set(readdirSync(dir)
-  .map((f) => f.match(/^(slide-\d+(?:-\d+)?)\.(wav|m4a)$/)?.[1])
-  .filter(Boolean))]).sort().filter((st) => !remake || remake.has(st));
-const slides = stems.filter((st) => !/-\d+-\d+$/.test(st));
-const beats = stems.filter((st) => /-\d+-\d+$/.test(st));
+  .map((f) => f.match(/^(slide-\d+(?:-\d+(?:-t\d+)?)?)\.(wav|m4a)$/)?.[1])
+  // a turn of a dialogue's beat (slide-NN-KK-tT): the joined track's are
+  // played, by the video; a voice's own folder's are not
+  .filter((st) => st && (!TURN.test(st) || joinedTrack)))]).sort().filter((st) => !remake || remake.has(st));
+const slides = stems.filter((st) => !BEAT.test(st));
+const beats = stems.filter((st) => BEAT.test(st));
 if (!stems.length) { console.error(`${dir}: no slide-NN.wav/.m4a files`); process.exit(1); }
 console.log(`${basename(dir)}: ${slides.length} slides with audio`
   + (beats.length ? ` · ${beats.length} [click] beats` : ''));
@@ -207,7 +215,7 @@ async function oneStem(stem) {
   // and the player's video element mirrors the audio's transport rather than
   // seeking a timeline — so cutting video per beat would cost a great deal to
   // fix a smaller error than the visemes had.
-  const isBeat = /-\d+-\d+$/.test(stem);
+  const isBeat = BEAT.test(stem);
   const audioFile = audioFiles ? join(dir, audioByStem.get(stem))
     : ['wav', 'm4a'].map((e) => join(dir, `${stem}.${e}`)).find(existsSync);
   const audioBytes = readFileSync(audioFile);

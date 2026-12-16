@@ -209,7 +209,7 @@ export function createVoicesView(ctx) {
     } catch { joined = { none: true }; }
     asking = false;
     clearTimeout(polling);
-    if (joined?.job?.running) polling = setTimeout(askJoined, 1000);
+    if (joined?.job?.running || joined?.lipsync?.running) polling = setTimeout(askJoined, 1000);
     ctx.rerender();
   }
 
@@ -245,6 +245,12 @@ export function createVoicesView(ctx) {
     else if (!joined.built) line.textContent = `${joined.dir}/: not built yet. Every beat in its own voice, joined into one track the deck plays and exports.`;
     else if (!out.length) line.textContent = `${joined.dir}/: in step with the notes${joined.listed ? '' : ', but the deck does not play it yet'}.`;
     else line.textContent = `${joined.dir}/: ${out.length} beat${out.length === 1 ? '' : 's'} out of date.`;
+    // …then the mouths of its characters, cut from the audio just built
+    const lips = joined.lipsync;
+    if (lips && !job?.running && (lips.running || lips.error)) {
+      group.append(Object.assign(document.createElement('p'), { className: 'nw-joined',
+        textContent: lips.running ? `Making its lip-sync: ${lips.done} of ${lips.total} files.` : `Lip-sync not made: ${lips.error}` }));
+    }
     if (out.length && !job?.running) {
       const list = document.createElement('ul');
       list.className = 'nw-joined-out';

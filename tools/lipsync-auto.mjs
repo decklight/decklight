@@ -37,6 +37,8 @@ import { run, PROBE_MS } from './exec.mjs';
 import { loadLipsyncConfig } from './lipsync-config.mjs';
 import { visemeMismatch, wavDuration } from './viseme-match.mjs';
 import { deckConfigSource } from '../cli/runtime-link.mjs';
+import { deckVoices } from '../shared/voice-marks.mjs';
+import { isDialogueTrack, readTrackFile } from './dialogue-track.mjs';
 
 const LIPSYNC = fileURLToPath(new URL('./lipsync.mjs', import.meta.url));
 
@@ -48,6 +50,18 @@ export const RHUBARB_HINT = 'lip-sync read from the voice: Rhubarb is not instal
 /** The deck's configured character mode: 'viseme', 'video', 'off', or null when it names none. */
 export function characterMode(html) {
   try { return deckConfigSource(html).config?.narration?.character?.mode ?? null; } catch { return null; }
+}
+
+/**
+ * Whether the deck draws a mouth: its own 2D character, or one of its voices'
+ * (DIALOGUE: `onScreen` with a character's fields, which is drawn whatever
+ * the deck's own character is). False means no sidecar is ever read.
+ */
+export function drawsMouth(html) {
+  if (characterMode(html) === 'viseme') return true;
+  try {
+    return !!deckVoices(deckConfigSource(html).config?.narration)?.some((v) => v.onScreen && typeof v.onScreen === 'object');
+  } catch { return false; }
 }
 
 /** The Rhubarb this machine would run: what `decklight setup face` saved, else the one on PATH. */
@@ -90,10 +104,13 @@ export function lipsyncStatus(dir, { rhubarb = rhubarbNow() } = {}) {
   let names;
   try { names = readdirSync(dir); } catch { return { stems: [], stale: [] }; }
   const audioOf = new Map();
+  // a beat's turns (slide-NN-KK-tT) are played off a joined track, by the
+  // video; in a voice's own folder they are only what that track is made from
+  const turns = isDialogueTrack(readTrackFile(dir));
   for (const f of names) {
-    const m = /^(slide-\d+(?:-\d+)?)\.(wav|m4a)$/.exec(f);
+    const m = /^(slide-\d+(?:-\d+(-t\d+)?)?)\.(wav|m4a)$/.exec(f);
     // wav first: it is what lipsync.mjs cuts from, and what the deck plays
-    if (m && (!audioOf.has(m[1]) || m[2] === 'wav')) audioOf.set(m[1], join(dir, f));
+    if (m && (turns || !m[2]) && (!audioOf.has(m[1]) || m[3] === 'wav')) audioOf.set(m[1], join(dir, f));
   }
   const all = [...audioOf.keys()].sort();
   const filmed = filmedStems(dir, all);
@@ -176,14 +193,14 @@ export function makeLipsync(dir, stems = null, { log = console.log, jobs = null,
 
 /**
  * After audio was written into `dir` for the deck `html`: cut its lip-sync
- * when the deck has a 2D character. New audio deleted its old sidecar
+ * when the deck has a 2D character, its own or a voice's. New audio deleted its old sidecar
  * (synthesizeSlides' `encode`), so what the run wrote is among the stale
  * stems, and any other stale sidecar of the folder comes along: one run of
  * Rhubarb is the cheapest place to fix it. Says what it did, or once why it
  * did nothing. Resolves `{ ran, made, why }`.
  */
 export async function lipsyncAfterVoicing({ html, dir, log = console.log, have = haveRhubarb, make = makeLipsync }) {
-  if (characterMode(html) !== 'viseme') return { ran: false, made: 0, why: null };
+  if (!drawsMouth(html)) return { ran: false, made: 0, why: null };
   const rhubarb = have();
   const stems = lipsyncStatus(dir, { rhubarb }).stale.map((s) => s.stem);
   if (!stems.length) return { ran: false, made: 0, why: null };

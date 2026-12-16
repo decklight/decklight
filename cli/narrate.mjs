@@ -94,6 +94,7 @@ export const USAGE = `usage: decklight narrate <deck.html> [--mic] [--slides a-b
     the joined track, voices/dialogue: each beat copied from its voice's recording
     or voiced by its AI voice, rebuilt only where the words, voice or take moved
     --only ID    only the beats this voice of the deck says; the rest stand
+    a 2D character, the deck's or a voice's, gets its lip-sync too (--no-face: not)
     EXAMPLE: decklight narrate talk.html --only batchy
 
   is the narration still the notes?                        (--check)
