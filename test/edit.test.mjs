@@ -2077,6 +2077,53 @@ test('a turn of a dialogue: its take is slide-NN-KK-tT.wav, its words the notes\
   assert.deepEqual(read(), [{ file: 'slide-01-01-t1.wav', words: 'Ask this.' }, { file: 'slide-01-01-t3.wav', words: 'Close it.' }]);
 });
 
+// #1392: the joined track is ready to play with the character once it is built
+test('POST /deck/edit/narration/dialogue: the beats it built get their lip-sync, and only they do; none without a character', async (t) => {
+  /** Half a second of a tone: something a mouth can be read from. */
+  const tone = (hz) => {
+    const n = 12000, b = Buffer.alloc(44 + 2 * n);
+    b.write('RIFF', 0); b.writeUInt32LE(36 + 2 * n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16);
+    b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(24000, 24); b.writeUInt32LE(48000, 28);
+    b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(2 * n, 40);
+    for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(9000 * Math.sin((2 * Math.PI * hz * i) / 24000)), 44 + 2 * i);
+    return b;
+  };
+  for (const [what, onScreen, makes] of [['a voice has a character', { svg: '#batchy' }, true], ['nobody is drawn', undefined, false]]) {
+    const dir = tmp(t);
+    const cfg = { narration: { voices: { presenter: { dir: 'voices/me' }, batchy: { dir: 'voices/b', ...(onScreen ? { onScreen } : {}) } } } };
+    writeFileSync(path.join(dir, 'deck.html'), `<!doctype html><html><body><script type="application/json" data-decklight-config>${JSON.stringify(cfg)}</script>
+<div class="decklight"><section><h2>One</h2><aside class="notes"><p>Ask this.</p>[click]<p data-voice="batchy">The answer.</p></aside></section></div></body></html>`);
+    for (const [voice, k] of [['me', 1], ['b', 2]]) {
+      const d = path.join(dir, 'voices', voice);
+      mkdirSync(d, { recursive: true });
+      writeFileSync(path.join(d, `slide-01-0${k}.wav`), tone(200 * k));
+      writeFileSync(path.join(d, 'manifest.json'), JSON.stringify({ recorder: 'mic', slides: [{ file: 'slide-01.wav', hash: 'x', segments: [{ file: `slide-01-0${k}.wav` }] }] }));
+    }
+    const { base } = await startEdit(t, dir, { env: { PATH: dir, XDG_CONFIG_HOME: dir } });
+    const state = async () => (await (await fetch(`${base}/deck/edit/narration/tracks`)).json()).dialogue;
+    const build = async (body = {}) => {
+      await fetch(`${base}/deck/edit/narration/dialogue`, { method: 'POST', body: JSON.stringify(body) });
+      let s;
+      for (let i = 0; i < 150 && ((s = await state()).job?.running || s.lipsync?.running); i++) await new Promise((ok) => setTimeout(ok, 100));
+      return s;
+    };
+    const s = await build();
+    assert.equal(s.job.error, null, what);
+    const sides = () => readdirSync(path.join(dir, 'voices', 'dialogue')).filter((f) => f.endsWith('.visemes.json')).sort();
+    if (!makes) { assert.deepEqual(sides(), []); assert.equal(s.lipsync, undefined); continue; }
+    assert.equal(s.lipsync.error, null);
+    assert.deepEqual(sides(), ['slide-01-01.visemes.json', 'slide-01-02.visemes.json', 'slide-01.visemes.json']);
+    // one voice records its beat again: that beat and the slide are cut again, the other stands
+    const first = path.join(dir, 'voices', 'dialogue', 'slide-01-01.visemes.json');
+    const before = statSync(first).mtimeMs;
+    writeFileSync(path.join(dir, 'voices', 'b', 'slide-01-02.wav'), tone(700));
+    const again = await build();
+    assert.equal(again.lipsync.total, 2, 'the beat that moved, and its slide');
+    assert.equal(statSync(first).mtimeMs, before);
+    assert.equal(sides().length, 3);
+  }
+});
+
 test('a slide filmed, then recorded again without the camera, loses its face, and only the face it was filmed with', async (t) => {
   const dir = tmp(t);
   writeFileSync(path.join(dir, 'deck.html'), DECK);
