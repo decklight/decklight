@@ -228,12 +228,19 @@
             drift: [{ slide: 1, why: 'text' }], slides: [1], files: 1, style: 'recorded style',
             ...(trackCase === 'beat' ? { ext: 'wav', segments: true } : {}),
           }] : params.has('dir') || defaultVoice ? [] : [
-            { dir: 'voices/alnilam', files: 6, segments: false, ext: 'm4a', engine: 'mock', voice: 'Alnilam' },
+            { dir: 'voices/alnilam', files: 6, segments: false, ext: 'm4a', engine: 'mock', voice: 'Alnilam', ...(params.has('redo') ? { segments: true, ext: 'wav', slides: [1], drift: [] } : {}) },
+            // voices&redo: the joined track, built, and the presenter's own folder
+            ...(params.has('redo') ? [
+              { dir: 'voices/dialogue', files: 6, segments: true, ext: 'wav', engine: null, joined: true, mine: false, slides: [1, 2, 3], drift: [], faces: [1] },
+              { dir: 'voices/me', files: 3, segments: true, ext: 'wav', engine: null, mine: true, slides: [1], drift: [] },
+            ] : []),
           ], ...(voicesWrite ? { dialogue: lipsLeft-- > 0 ? { ...dialogueState, lipsync: { running: true, done: 1, total: 3 } } : dialogueState } : {}) }), { status: 200, headers: { 'content-type': 'application/json' } });
         }
         if (voicesWrite && u.endsWith('/deck/edit/narration/dialogue')) {
           lipsLeft = 2;   // …and its lip-sync is still being cut for two more answers
           dialogueWrites.push(JSON.parse(opts.body));
+          // &refuse: the first ask is refused, as while another build runs
+          if (params.has('redo') && dialogueWrites.length === 1) return Response.json({ ok: false, error: 'the joined track is being built: try again when it is done' }, { status: 409 });
           dialogueState = { ...dialogueState, out: [], job: { dir: 'voices/dialogue', running: false, built: 1, missing: [], error: null } };
           return Response.json({ ok: true, job: { dir: 'voices/dialogue', running: true, built: 0, missing: [], error: null } });
         }
@@ -677,6 +684,11 @@
       }
       // voices&camera: the presenter is seen by the camera
       if (params.has('camera')) cfg.narration.voices.presenter.onScreen = 'camera';
+      // voices&redo: the joined track, a voice's own folder and a recording of the whole deck in one voice, to choose from
+      if (params.has('redo')) {
+        cfg.narration.files = [['Joined', 'voices/dialogue'], ['Mine', 'voices/me'], ['Whole deck', 'voices/alnilam']]
+          .map(([label, dir]) => ({ label, dir, ext: 'wav', segments: true }));
+      }
       // voices&turns&labels: each voice's name before its words
       if (params.has('labels')) cfg.narration.labels = true;
       const first = document.querySelector('.decklight > section');
@@ -2677,7 +2689,53 @@
             && (!params.has('turns') || (r.turnsSplit && r.captionsLabelled && r.transcriptLabelled && (!params.has('screen') || r.presenceFollowsTurns)))
             && (!(params.has('screen') || params.has('camera')) || (r.nobodyForPresenter && r.batchyCharacter && r.absentThenShown && r.noFlash && r.handedBack))
             && (!params.has('listen') || r.listened);
-          if (voicesWrite) {
+          if (params.has('redo')) {
+            // each row redoes its line by who says it, whichever track is chosen (#1391)
+            const W = '.decklight-narr-workspace';
+            deck.narration.openPicker('workspace');   // closes it
+            deck.goto(1, 0);
+            deck.narration.openPicker('workspace');   // …and opens on the slide's rows
+            const redoOf = () => [...document.querySelectorAll(W + ' .nw-beats .nw-beat')]
+              .map((li) => [...li.querySelectorAll('button')].map((b) => b.textContent).filter((x) => /^(Retake|Record|Regenerate)/.test(x)));
+            await until(() => redoOf()[1]?.length && redoOf()[0]?.includes('Retake'));
+            r.redoRows = redoOf();
+            r.rowsByVoice = JSON.stringify(r.redoRows) === JSON.stringify(params.has('turns')
+              ? [['Retake'], ['Retake turn 1 (presenter)', 'Regenerate turn 2 (Batchy)…', 'Retake turn 3 (presenter)']]
+              : [['Retake'], ['Regenerate…']]);
+            r.noSlideRedo = ![...document.querySelectorAll(W + ' button')].some((b) => /^Regenerate slide/.test(b.textContent));
+            const redo = [...document.querySelectorAll(W + ' .nw-beats button')].find((b) => /^Regenerate/.test(b.textContent));
+            const row = (re) => [...document.querySelectorAll('.decklight-narr .narr-row')].find((x) => re.test(x.textContent));
+            const said = params.has('turns') ? 'beat 2, turn 2' : 'beat 2';
+            redo.click();
+            r.asksFirst = (document.querySelector('.decklight-narr .narr-head')?.textContent ?? '') === `regenerate ${said} on slide 1 as Batchy (Puck)?`
+              && /about 1[0-9] characters on Gemini · the other lines keep their audio/.test(row(/^Regenerate/)?.textContent ?? '') && dialogueWrites.length === 0;
+            row(/^Cancel/).click();
+            r.cancelReturns = !!await until(() => document.querySelector(W + ' .nw-beats')) && dialogueWrites.length === 0;
+            [...document.querySelectorAll(W + ' .nw-beats button')].find((b) => /^Regenerate/.test(b.textContent)).click();
+            row(/^Regenerate/).click();
+            // refused: the card says why and can ask again
+            r.saysRefusal = !!await until(() => /being built: try again/.test(document.querySelector('.decklight-narr .narr-facts')?.textContent ?? ''));
+            row(/^Regenerate/).click();
+            r.backToRows = !!await until(() => document.querySelector(W + ' .nw-beats'), 4000);
+            r.askedForOne = dialogueWrites.length === 2
+              && JSON.stringify(dialogueWrites[1]) === JSON.stringify(params.has('turns') ? { slide: 1, beat: 2, turn: 2 } : { slide: 1, beat: 2 });
+            // whichever is chosen: the joined track, then a voice's own folder, the
+            // same rows; a recording apart from the voices keeps its own
+            r.rowsChosen = {};
+            for (const label of ['Joined', 'Mine', 'Whole deck']) {
+              document.querySelector(W + ' nav [data-view="Voice"]').click();
+              const choice = await until(() => [...document.querySelectorAll(W + ' .nw-choice')].find((c) => c.textContent.startsWith(label) && /Manage/.test(c.textContent) || (label === 'Mine' && /^(Mine|Myself)/.test(c.textContent))));
+              choice.querySelector('[role=radio]').click();
+              await new Promise((ok) => setTimeout(ok, 50));
+              document.querySelector(W + ' nav [data-view="Voice"]').click();
+              await until(() => document.querySelector(W + ' .nw-beats'));
+              r.rowsChosen[label] = [deck.narration.status?.().voice ?? null, redoOf(), [...document.querySelectorAll(W + ' button')].some((b) => /^Regenerate slide/.test(b.textContent))];
+            }
+            const same = (label) => JSON.stringify(r.rowsChosen[label].slice(1)) === JSON.stringify([r.redoRows, false]);
+            r.chosenKeepsVoices = same('Joined') && same('Mine')
+              && JSON.stringify(r.rowsChosen['Whole deck'].slice(1)) === JSON.stringify([[['Regenerate…'], ['Regenerate…']], true]);
+            r.PASS = r.PASS && r.chosenKeepsVoices && r.rowsByVoice && r.noSlideRedo && r.asksFirst && r.cancelReturns && r.saysRefusal && r.backToRows && r.askedForOne;
+          } else if (voicesWrite) {
             // Add a voice…, give it a performer, then back to one voice: what is
             // posted is one voice's entry at a time, and the view follows it
             const W = '.decklight-narr-workspace';

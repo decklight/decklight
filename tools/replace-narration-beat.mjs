@@ -62,5 +62,5 @@ export function replaceNarrationBeat(dir, html, slide, seg, request) {
     for (const [path, data] of undo) write(path, data);
     throw error;
   }
-  return { hash: entry.hash };
+  return { hash: entry.hash, saved: true };
 }

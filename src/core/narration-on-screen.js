@@ -58,6 +58,7 @@ import { trackKey } from './voicetrack.js';
  * @property {*} playSlideFile
  * @property {*} previewBack (read and written: a live getter/setter)
  * @property {*} refreshWritePreview (read live: a getter)
+ * @property {*} regenerateLine (read live: a getter)
  * @property {*} regenerateWorkspaceBeat (read live: a getter)
  * @property {*} renderNarr (read live: a getter)
  * @property {*} revoiceTrack (read live: a getter)
@@ -556,6 +557,7 @@ export function createOnScreen(nx) {
   function revoiceWhy(t) {
     const k = knownOf(t);
     if (!k) return editBase() == null ? 'needs write mode — it writes the recording' : 'reading the recording…';
+    if (k.joined) return 'several voices speak in it: Who speaks → Rebuild';
     if (!k.engine) return 'this recording does not say which voice made it';
     return null;
   }
@@ -688,6 +690,7 @@ export function createOnScreen(nx) {
     if (confirm.pending) return;
     const { t, slides } = confirm;
     const k = knownOf(t);
+    if (confirm.line) return nx.regenerateLine(confirm);
     if (!k?.engine || nx.synthRecorder.recEl) return;
     if (missingTrackVoice(k)) return chooseTrackVoice(t, { slides });
     confirm.pending = true;

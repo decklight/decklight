@@ -474,6 +474,9 @@ export function createRecorder(nx) {
   let micTo = null;
   // …or a beat the done card's redo named, taken by the next micRelist
   let micRedo = null;
+  // the folder asked for, whose part the plan walks before the server has
+  // answered: a redo names its beat in that plan
+  let micAsked = null;
   /** The take's last beat for this start point, or null when it runs on. */
   function micEndFor(from) {
     const of = micPlans[from.s]?.length ?? 0;
@@ -643,7 +646,7 @@ export function createRecorder(nx) {
   }
   // ── the plan card (narration-plan-card.js) ─────────────────────────────────
   const planCard = createPlanCard({
-    planOf: (sl) => partPlan(sl, micTarget?.dir),
+    planOf: (sl) => partPlan(sl, micTarget?.dir ?? micAsked),
     COUNT_INS, MIC_PREFS, MIC_RATES, buildSteps, chapters, closeMicRecorder, editBase, editNotes,
     editReady, instance, micEndFor, micPrefs, noServerReason, notesDisplaySegs, notesSegs,
     notesText, openMicRecorder, printMode, rangePicker, recBeats, renderMicCard, slidesWithNotes,
@@ -1045,8 +1048,9 @@ export function createRecorder(nx) {
     // holding a chain that resumes into the middle of one.
     if (nx.narrating) toggleNarration();
     try {
-      await openMic(keep?.rate);
-      if (keep && micCtx.sampleRate !== keep.rate) {
+      // a slide of turns alone keeps no beat, and so no rate
+      await openMic(keep?.rate || null);
+      if (keep?.rate && micCtx.sampleRate !== keep.rate) {
         micRefuse(`this browser will not record at ${keep.rate / 1000} kHz, the rate slide ${list[partialAt]}'s beats were recorded at: record the whole slide.`);
         return;
       }
@@ -1289,7 +1293,7 @@ export function createRecorder(nx) {
           }
           pending.clear();
           const wholePcm = plan.flatMap((_, k) => keep.pcm.get(k) ?? []);
-          const whole = await saveRecording(sl, 'wav', stitchWav(wholePcm, rate), dir);
+          const whole = wholePcm.length ? await saveRecording(sl, 'wav', stitchWav(wholePcm, rate), dir) : true;
           if (run !== micRun) return;
           const face = await saveFace(sl, plan, new Map(pendingFace));
           pendingFace.clear();
@@ -1488,6 +1492,7 @@ export function createRecorder(nx) {
     mountOverlay(root, micEl);
     const why = micUnavailable();
     micTarget = null;
+    micAsked = dir;
     micFaceCrop = micFaceSpill = micFaceKey = micFaceZoom = undefined;
     planCard.micTracks = [];
     planCard.micOnly = only ? new Set(only) : null;
@@ -1664,6 +1669,7 @@ export function createRecorder(nx) {
     micPrefs,
     MIC_PREFS,
     camProbe,
+    partPlan,
     get priorWorkspaceRange() { return priorWorkspaceRange; },
     set priorWorkspaceRange(v) { priorWorkspaceRange = v; },
     get micRedo() { return micRedo; },

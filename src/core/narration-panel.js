@@ -501,6 +501,21 @@ export function createPanel(nx) {
           commit: () => saveTrackVoice(choice, picked),
         });
       }
+    } else if (view === 'card' && nx.narrConfirm?.line) {
+      // one line of a dialogue, said again by the voice that performs it (SPEC DIALOGUE)
+      const confirm = nx.narrConfirm;
+      const { line } = confirm;
+      head.textContent = `regenerate ${line.said} on slide ${line.slide} as ${line.name} (${line.voice})?`;
+      cardTags(card, ['ai', 'recorded']);
+      if (confirm.error) cardFacts(card, [['could not regenerate', confirm.error, true]]);
+      nx.narrRows.push({
+        text: `Regenerate ${line.said} on slide ${line.slide}`,
+        busy: confirm.pending ? `saying ${line.said} again` : undefined,
+        flavor: confirm.pending ? '' : `about ${line.chars.toLocaleString()} characters on ${line.engine} · ${line.alone ? 'the other lines keep their audio' : 'the slide’s other lines, not built yet, are built with it'}`,
+        blocked: confirm.pending ? '' : null,
+        commit: () => confirmRevoice(confirm),
+      });
+      nx.narrRows.push({ text: 'Cancel', flavor: 'Esc', commit: narrBack });
     } else if (view === 'card' && nx.narrConfirm) {
       // A regeneration is paid per character, so it asks once, inside the
       // card, with the figure — and Esc or Cancel leaves without spending anything.

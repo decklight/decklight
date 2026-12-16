@@ -281,7 +281,10 @@ export function joinBeats(wavs, { run, dir, haveFfmpeg, gap = DIALOGUE_GAP }) {
  *   dir              the joined track's folder, absolute
  *   range            { from, to }, 1-based: outside it every entry stands
  *   only             a voice id: only beats said by it are rebuilt; the rest stand
- *   voicerFor        (sourceOfAnAiVoice) → { voiceText, synthExt } (createVoicer, one per voice), async
+ *   redo             { slide, beat, turn? }: one line, done again whatever its state (an AI voice's
+ *                    as a fresh take, never the cached clip); with `range` its slide, whose
+ *                    other beats stand as they are
+ *   voicerFor        (sourceOfAnAiVoice, { fresh }) → { voiceText, synthExt } (createVoicer, one per voice), async
  *   haveFfmpeg       whether ffmpeg is on this machine
  *   force            rebuild every beat in range
  *
@@ -289,7 +292,7 @@ export function joinBeats(wavs, { run, dir, haveFfmpeg, gap = DIALOGUE_GAP }) {
  * manifest is written after every slide, so an interrupted build resumes.
  */
 export async function buildDialogueTrack({
-  html, deckPath, voices, dir, range = null, only = null, voicerFor, haveFfmpeg = true,
+  html, deckPath, voices, dir, range = null, only = null, redo = null, voicerFor, haveFfmpeg = true,
   run = runBounded, log = console.log, force = false, readTrackAt = readTrackFile,
 }) {
   if (!voices?.length) throw new Error('this deck lists no voices (narration.voices): it has no joined track');
@@ -340,6 +343,7 @@ export async function buildDialogueTrack({
     const sameShape = was?.voices?.length === list.length;
     const records = [];
     const wavs = [];
+    const words = list.map((b) => b.text);   // what each beat's audio says
     let changed = !sameShape;
     for (let j = 0; j < list.length; j++) {
       const k = j + 1;
@@ -352,12 +356,15 @@ export async function buildDialogueTrack({
       // --only: another voice's beat stands as it was built, whatever moved
       const sayers = source?.turns?.map((t) => t.said) ?? [said];
       const notMine = only && !sayers.includes(only) && (before?.said ?? said) !== only;
-      if (notMine && before && onDisk && !before.missing) {
+      const again = redo?.slide === n && redo.beat === k;
+      if (again && !source) throw new Error(`slide ${n}, beat ${k} has a line nobody has recorded yet`);
+      if ((notMine || (redo && !again)) && before && onDisk && !before.missing) {
+        words[j] = was.beats?.[j] ?? beat.text;
         records.push(before);
         wavs.push(readFileSync(join(dir, file)));
         continue;
       }
-      if (!force && before && !before.missing && before.key === key && onDisk && before.voice === beat.voice) {
+      if (!force && !again && before && !before.missing && before.key === key && onDisk && before.voice === beat.voice) {
         records.push(before);
         wavs.push(readFileSync(join(dir, file)));
         kept++;
@@ -378,8 +385,12 @@ export async function buildDialogueTrack({
       if (source.turns) {
         // its turns, each its voice's, a sentence pause apart (DIALOGUE)
         const parts = [];
+        // one turn done again: the others are the files the beat was made of
+        const stand = again && redo.turn && before?.key === key;
         for (const [ti, turn] of source.turns.entries()) {
-          if (turn.dir) {
+          const own = join(dir, turnFile(n, k, ti + 1));
+          if (stand && redo.turn !== ti + 1 && existsSync(own)) parts.push(readFileSync(own));
+          else if (turn.dir) {
             const audio = readFileSync(join(resolve(deckDir, turn.dir), turn.file));
             const ext = extname(turn.file).slice(1).toLowerCase();
             if (ext === 'wav') parts.push(audio);
@@ -387,7 +398,7 @@ export async function buildDialogueTrack({
             else throw new Error(`${turn.dir}/${turn.file} is ${ext}; copying it into the joined track needs ffmpeg (brew install ffmpeg)`);
           } else {
             const { said: _said, ...asked } = turn;
-            const voicer = await voicerFor(asked);
+            const voicer = await voicerFor(asked, { fresh: again && (!redo.turn || redo.turn === ti + 1) });
             const out = await voicer.voiceText(beat.turns[ti].text, holds[i], `slide ${n} beat ${k} turn ${ti + 1}`);
             parts.push(out.ext === 'wav' ? out.wav
               : haveFfmpeg ? toWav(out.wav, out.ext, { run, dir })
@@ -430,7 +441,7 @@ export async function buildDialogueTrack({
         if (filmed) copyFileSync(clip, clipTo);
         else rmSync(clipTo, { force: true });
       } else {
-        const voicer = await voicerFor(source);
+        const voicer = await voicerFor(source, { fresh: again });
         const out = await voicer.voiceText(beat.text, holds[i], `slide ${n} beat ${k}`);
         wav = out.ext === 'wav' ? out.wav
           : haveFfmpeg ? toWav(out.wav, out.ext, { run, dir })
@@ -453,7 +464,10 @@ export async function buildDialogueTrack({
     // between beats included), so the slide hash is theirs
     const text = texts[i];
     const slideFile = `slide-${nn(n)}.wav`;
-    const entry = { file: slideFile, hash: dialogueSlideHash(text), beats: list.map((b) => b.text), voices: records };
+    // a beat left standing on other words keeps them, and the slide is then
+    // still out of step, as it was
+    const inStep = words.every((w, j) => w === list[j].text);
+    const entry = { file: slideFile, hash: inStep ? dialogueSlideHash(text) : was.hash, beats: words, voices: records };
     if (list.length > 1) entry.segments = list.map((_, j) => ({ file: beatFile(n, j + 1, list.length) }));
     // a slide in several beats is its beats joined; one with a beat missing
     // has no slide file, rather than one that skips a line

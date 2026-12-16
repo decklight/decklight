@@ -341,11 +341,14 @@ export function createSynthRecorder(nx) {
       const j = await r.json();
       visemesWhy = typeof j?.visemes === 'string' ? j.visemes : null;
       tracksRoot = plainFolder(j?.root) ?? 'voices';
+      dialogueOut = Array.isArray(j?.dialogue?.out) ? j.dialogue.out : [];
       return Array.isArray(j?.tracks) ? j.tracks : [];
     } catch { return []; }
   }
   // why this machine cannot make the drawn character's lip-sync (the server says, with the tracks), or null
   let visemesWhy = null;
+  // the joined track's beats out of step (DIALOGUE), one nobody can say yet among them
+  let dialogueOut = [];
   // where a new take goes: `voices`, or `voices-fr` for the French of a deck (the server says, with the tracks)
   let tracksRoot = 'voices';
   /**
@@ -864,6 +867,7 @@ export function createSynthRecorder(nx) {
     get recView() { return recView; },
     set recView(v) { recView = v; },
     get visemesWhy() { return visemesWhy; },
+    get dialogueOut() { return dialogueOut; },
     set visemesWhy(v) { visemesWhy = v; },
   };
 }
