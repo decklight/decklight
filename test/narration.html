@@ -2874,7 +2874,7 @@
             // a slide that asks for one shows one
             const sec = deck._sections[deck.state.slide - 1];
             sec.setAttribute('data-together', 'off');
-            r.offIsAlone = character.placement.pair(deck.state.slide, 1) === null;
+            r.offIsAlone = Object.values(character.placement.places(deck.state.slide, 1)).every((p) => p.alone);
             sec.removeAttribute('data-together');
             deck.toggleNarration();
             await new Promise((ok) => setTimeout(ok, 100));

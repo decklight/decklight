@@ -285,14 +285,22 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // ── two presenters at once (DIALOGUE, character-pair.js) ────────────────
   // `duo` is the pair the voice now speaking is one of, `duoAt` where the two
   // stand. This overlay takes the speaker's place; the rests draw the other.
-  let duo = null, duoAt = null, duoBeat = null, inPlace = -1;   // `inPlace`: the slot this overlay has taken over
+  let duo = null, duoAt = null, duoBeat = null, placed = false, inPlace = -1;   // `inPlace`: the slot this overlay has taken over
   const rests = createPairRests({ root, mountArt: (o, current, art, own) => mountArt(o, current, art ?? null, own ? cfg.sprites ?? null : null),
     placeOverlay, artMarkup: (ref) => artMarkup(ref ?? deckArt()), listenPose: (o) => listenPose(o), keyVideo, restingFace });
   const isHere = () => !loading && !absent && !!el?.classList.contains('show')
     && (mode !== 'video' || !!videoEl?.classList.contains('live'));
+  const placesNow = (slide, beat) => (duo && !(solo && mode !== 'video') ? placement?.places(slide, beat) ?? null : null);
   function placeNow(slide, beat, zoom = 1) {
-    duoAt = duo && !(solo && mode !== 'video') ? placement?.pair(slide, beat) ?? null : null;
-    if (!duoAt) { inPlace = -1; rests.hide(); return layout(slide, beat, zoom); }
+    const at = placesNow(slide, beat);
+    const own = at?.[duo.sides[duo.slot].id];
+    placed = !!own;
+    duoAt = own && !own.alone ? duo.sides.map((s) => at[s.id]) : null;
+    if (!duoAt) {   // one at a time: in this voice's own place, else where the slide puts it
+      inPlace = -1;
+      rests.hide();
+      return own ? { ...own, zoom: mode === 'video' ? zoom : 1 } : layout(slide, beat, zoom);
+    }
     duoBeat = { slide, beat };
     if (!isHere()) inPlace = -1;
     rests.speaking(inPlace);
@@ -312,7 +320,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     if (duo.sides[slot].kind === 'camera') rests.show(slot, duo.sides[slot], duoAt[slot], duoBeat.slide, duoBeat.beat + 1);
     // blink and sway on one clock, so the hand-over does not jump
     for (const a of root.getAnimations?.({ subtree: true }) ?? []) {
-      if (a.effect?.target?.closest?.('.decklight-character')) a.startTime = 0;
+      if (a.effect?.getTiming?.().iterations === Infinity && a.effect.target?.closest?.('.decklight-character')) a.startTime = 0;
     }
   }
   function warnOnce() {
@@ -475,7 +483,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     const rule = faceLayout(placement?.attribute(section) ?? section.getAttribute('data-face'), beat);
     if (placement && rule.kind !== 'full' && rule.kind !== 'overlay' && document.fonts.status === 'loading') await document.fonts.ready;
     const at = placement ? layout(slide, beat, filmed?.faceZoom) : faceLayout(section.getAttribute('data-face'), beat);
-    const both = placement?.pairWarning(slide) ?? null;   // null: this slide does not show two
+    const both = placement?.placesWarning(slide, !!camera || mode === 'video') ?? null;   // null: the slide places whoever speaks
     if (both) section.dataset.faceWarning = both;
     if (both === null && placement && (camera || mode !== 'off') && !solo) {
       const warning = placement.warning(slide, !!camera || mode === 'video');
@@ -950,14 +958,14 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   }
   /** Show `p` (voice-marks `beatPresence`) for the beat now said; resolves once its art is in. */
   function presence(p) {
-    const was = duo;
+    const was = duo, had = placed;
     duo = p?.pair ?? null;
     if (was && was.slot !== duo?.slot) inPlace = -1;
     const ready = showPresence(p);
-    if (duo || was) {
-      const { slide, step } = currentBeat();
-      setFace(slide && p ? placeNow(slide, step + 1, filmedZoom) : (rests.hide(), duoAt = null, inPlace = -1, face));
-    }
+    const { slide, step } = currentBeat();
+    // a deck that gives its voices no place is placed by its beats alone, as ever
+    if (p && slide && (had || placesNow(slide, step + 1)?.[duo?.sides[duo.slot].id])) setFace(placeNow(slide, step + 1, filmedZoom));
+    else if (had) { placed = false; duoAt = null; inPlace = -1; rests.hide(); }
     return ready;
   }
   function showPresence(p) {

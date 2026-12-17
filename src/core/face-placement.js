@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { FACE_CORNERS, faceLayout, faceValue, parseFaceLayout } from '../../shared/face-layout.mjs';
-import { pairCorners, parseTogether, screenPair } from '../../shared/together.mjs';
+import { across, onScreenVoices, pairCorners, parseTogether, shares } from '../../shared/together.mjs';
+import { deckVoices, notesVoices, performerOf } from '../../shared/voice-marks.mjs';
 import { finishAuthorAnimations } from './print-visibility.js';
 import { pageDesignSystems } from './design-system.js';
 
@@ -208,26 +209,50 @@ export function createFacePlacement(instance, config) {
     }
     return previous;
   }
-  /**
-   * Where the deck's two presenters stand on `beat` of `slide` when the deck
-   * or the slide asks for both (SPEC DIALOGUE): one placement per voice of
-   * `screenPair`, or null when whoever speaks is shown alone. `full`,
-   * `overlay` and `hide` are for one presenter, so they win. Placed
-   * automatically, a voice with no corner of its own keeps clear of the
-   * slide's content and of the other one, from the slide's first beat on.
-   */
-  function pair(slide, beat = 1) {
-    const sides = screenPair(config.narration);
+  /** What the deck and the slide say of the voices on screen: who, whether two at once, and the corner each is given. */
+  function presenters(slide) {
+    const sides = onScreenVoices(config.narration);
     const sec = instance._sections?.[slide - 1];
-    if (!sides || !sec) return null;
+    if (!sides.length || !sec) return null;
     const asked = parseTogether(sec.getAttribute('data-together'));
-    if (!(asked.on ?? config.narration.together === true)) return null;
+    const wanted = new Map(sides.map((s) => [s.id, asked.places[s.id] ?? s.place]));
+    const pair = sides.length > 1 && (asked.on ?? config.narration.together === true) ? sides.slice(0, 2) : null;
+    return { sides, asked: asked.places, wanted, pair: pair && !shares(pair.map((s) => wanted.get(s.id))) ? pair : null };
+  }
+  /**
+   * Where the voices on screen stand on `beat` of `slide` (SPEC DIALOGUE), by
+   * voice id, or null when the slide places whoever speaks, as in a deck that
+   * gives no voice a place. A place marked `alone` is for while that voice
+   * speaks: the two are not shown at once, or share one corner. `full`,
+   * `overlay` and `hide` are the slide's, so they win.
+   */
+  function places(slide, beat = 1) {
+    const who = presenters(slide);
+    if (!who) return null;
     const cfg = settings(slide);
     const rule = authored(slide, beat, 1, cfg);
     if (rule.kind !== 'corner' && rule.kind !== 'auto') return null;
-    const wanted = sides.map((s) => asked.places[s.id] ?? s.place);
-    const fixed = pairCorners(wanted[0] || rule.kind === 'auto' ? wanted : [{ at: rule.at ?? null, size: rule.size }, wanted[1]],
-      corner(cfg.position) ?? cfg.order[0], cfg);
+    const out = {};
+    // a corner the slide names is the first presenter's, or whoever speaks alone's, over the deck's `place`
+    const here = rule.kind === 'corner' && rule.at ? { at: rule.at, ...(rule.size ? { size: rule.size } : {}) } : null;
+    const two = who.pair && pairAt(slide, beat, who.pair.map((s, i) => who.asked[s.id] ?? (i ? null : here) ?? who.wanted.get(s.id)),
+      !!who.asked[who.pair[1].id], rule, cfg);
+    if (two) who.pair.forEach((s, i) => { out[s.id] = two[i]; });
+    for (const s of who.sides) {
+      const at = who.wanted.get(s.id) && (who.asked[s.id] ?? here ?? who.wanted.get(s.id));
+      if (!out[s.id] && at) out[s.id] = { kind: 'corner', zoom: 1, size: cfg.size, ...at, alone: true };
+    }
+    return Object.keys(out).length ? out : null;
+  }
+  /**
+   * Two at once, each in a corner of its own, or null when only one fits.
+   * Placed automatically, a voice with no corner of its own keeps clear of the
+   * slide's content and of the other one, from the slide's first beat on.
+   */
+  function pairAt(slide, beat, wanted, secondHolds, rule, cfg) {
+    const fixed = pairCorners(wanted, corner(cfg.position) ?? cfg.order[0], cfg);
+    // the slide put the first one where the deck has the second: the one the slide did not place moves
+    if (fixed[0].at === fixed[1].at) fixed[secondHolds ? 0 : 1].at = across(fixed[0].at);
     const auto = wanted.map((w) => rule.kind === 'auto' && !w);
     let placed;
     for (let b = auto.some(Boolean) ? 1 : beat; b <= beat; b++) {
@@ -242,32 +267,43 @@ export function createFacePlacement(instance, config) {
         if (choice.kind === 'hide') { placed = null; break; }
         placed[i] = { ...choice, zoom: 1, auto: true };
       }
-      if (!placed && b === beat) return null;
     }
-    return placed;
+    return placed ?? null;
   }
-  /** What `decklight check` says of the two on one slide, or '' (null when it does not show both). */
-  function pairWarning(slide) {
-    const sides = screenPair(config.narration);
-    const asked = parseTogether(instance._sections[slide - 1].getAttribute('data-together'));
-    if (!sides || !(asked.on ?? config.narration.together === true)) return null;
+  /**
+   * What `decklight check` says of the voices' places on one slide, or ''.
+   * Null when the slide places whoever speaks, which `warning` is for.
+   */
+  function placesWarning(slide, filmed = false) {
+    const who = presenters(slide);
+    if (!who || (!who.pair && ![...who.wanted.values()].some(Boolean))) return null;
+    const voices = deckVoices(config.narration);
+    const html = instance._sections[slide - 1].querySelector('aside.notes')?.innerHTML ?? '';
+    // both are there throughout; alone, a voice is seen on the slides it speaks on
+    const said = new Set(notesVoices(html, { fallback: voices[0].id }).flatMap((b) => b.voices.map((id) => performerOf(voices, id).said)));
     const cfg = settings(slide);
     const last = instance._records[slide - 1].groups.length + 1;
     const out = [];
     for (let b = 1; b <= last; b++) {
-      const places = pair(slide, b);
-      if (!places && authored(slide, b, 1, cfg).kind === 'auto') {
-        out.push(resolve(slide, b).kind === 'hide' ? `beat ${b}: there is no room for a presenter, so nobody is shown`
+      const at = places(slide, b);
+      const rule = authored(slide, b, 1, cfg).kind;
+      if (who.pair && rule === 'auto' && !who.pair.every((s) => at?.[s.id] && !at[s.id].alone)) {
+        out.push(resolve(slide, b).kind === 'hide' ? `beat ${b}: there is no room for a presenter beside the content`
           : `beat ${b}: there is room for one presenter only, so whoever speaks is shown alone`);
-      } else if (places && b === last) {
-        const content = measurement(slide - 1).boxes;
-        places.forEach((p, i) => {
-          const hit = !p.auto && coveredAt(content, p.at, p.size, cfg);
-          if (hit) out.push(`${sides[i].name} covers ${hit}; try another corner for ${sides[i].name} in data-together, or data-together="off"`);
-        });
+      }
+      if (b !== last || !at) continue;
+      const content = measurement(slide - 1).boxes;
+      for (const { id, name } of who.sides) {
+        const p = at[id];
+        if (!p || p.auto || (p.alone && !said.has(id))) continue;
+        const hit = coveredAt(content, p.at, p.size, cfg);
+        if (hit) out.push(`${name} covers ${hit}; try another corner for ${name} in data-together`);
       }
     }
-    return out.join('. ');
+    // a voice the deck gives no place is where the slide puts it
+    const shown = places(slide, last) ?? {};
+    const rest = who.sides.some((s) => said.has(s.id) && !shown[s.id]) && !who.pair ? warning(slide, filmed) : '';
+    return [...out, rest].filter(Boolean).join('. ');
   }
   function warning(slide, filmed = false) {
     const cfg = settings(slide);
@@ -298,5 +334,5 @@ export function createFacePlacement(instance, config) {
   }, true);
   instance.on('rescan', invalidate);
   document.fonts?.addEventListener('loadingdone', invalidate);
-  return { settings, attribute: faceAttribute, resolve, pair, pairWarning, warning, systemCharacter: systems.some(Boolean) };
+  return { settings, attribute: faceAttribute, resolve, places, placesWarning, warning, systemCharacter: systems.some(Boolean) };
 }

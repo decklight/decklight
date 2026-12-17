@@ -216,9 +216,9 @@ if (leaked.length) throw new Error('editor modules in presenter: ' + leaked.join
 // of it what a viewer of a static copy needs to hear the deck.
 // Raised from 980 KB for two presenters on screen at once (#1399): the one who
 // listens, where the two stand, and the choice in the Narration panel. A viewer
-// sees both, so it ships with the rest of the narration. About 11 KB, with 860
+// sees both, so it ships with the rest of the narration. About 14 KB, with 860
 // bytes left before it.
-const PRESENTER_MAX_BYTES = 994_000;
+const PRESENTER_MAX_BYTES = 996_000;
 const presenterBytes = statSync(presenter).size;
 if (presenterBytes > PRESENTER_MAX_BYTES) {
   throw new Error(`dist/decklight.js is ${presenterBytes} bytes, over its ${PRESENTER_MAX_BYTES}-byte ceiling:`

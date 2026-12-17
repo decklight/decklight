@@ -7,7 +7,7 @@
 // the deck: a voice's `onScreen` and `place`, and `narration.together`.
 
 import { FACE_CORNERS } from '../../shared/face-layout.mjs';
-import { pairCorners, parsePlace, screenPair } from '../../shared/together.mjs';
+import { onScreenVoices, pairCorners, parsePlace, screenPair, shares } from '../../shared/together.mjs';
 import { deckVoices } from '../../shared/voice-marks.mjs';
 import { workspaceGroup, workspaceSelect } from './narration-workspace.js';
 
@@ -31,7 +31,7 @@ export const screenByVoice = (narration) => (deckVoices(narration) ?? []).some((
 /** Who is on screen, in a few words, in a deck that says it voice by voice. */
 export function byVoiceSaid(narration) {
   const pair = screenPair(narration);
-  return narration.together === true && pair ? `${pair[0].name} and ${pair[1].name}` : 'Whoever speaks';
+  return narration.together === true && pair && !shares(pair.map((s) => s.place)) ? `${pair[0].name} and ${pair[1].name}` : 'Whoever speaks';
 }
 
 /** A voice's entry with `set` over it; a field set to null is taken off. */
@@ -44,9 +44,10 @@ const withField = (entry, set) => Object.fromEntries(Object.entries({ ...entry, 
  * @param {string} ctx.readOnly why the deck cannot be written, or ''
  * @param {() => { position: string, order: string[], size: number, margin: number }} ctx.settings
  * @param {(set: object, said: string) => Promise<boolean>} ctx.save the config keys written, then the deck it made
+ * @param {() => void} ctx.showCamera this browser shows the filmed face again, if it was hidden here
  * @param {() => void} ctx.rerender
  */
-export function renderOnScreenVoices(body, { config, readOnly, settings, save, rerender }) {
+export function renderOnScreenVoices(body, { config, readOnly, settings, save, showCamera, rerender }) {
   const voices = deckVoices(config.narration) ?? [];
   if (voices.length < 2) return;
   const group = workspaceGroup(body, 'Who is on screen for each voice', 'Deck');
@@ -60,6 +61,9 @@ export function renderOnScreenVoices(body, { config, readOnly, settings, save, r
     await save(set, said);
     rerender();
   };
+  const seen = new Set(onScreenVoices(config.narration).map((s) => s.id));
+  const nameOf = (at) => Object.keys(FACE_CORNERS).find((k) => FACE_CORNERS[k] === at);
+  const shared = !!pair && shares(pair.map((s) => s.place));
   const entryOf = (id) => config.narration.voices[id];
   for (const v of voices) {
     const row = document.createElement('div');
@@ -70,23 +74,26 @@ export function renderOnScreenVoices(body, { config, readOnly, settings, save, r
       ['nobody', 'Nobody'],
       ['camera', 'My camera', !v.dir && now !== 'camera'],
       ['character', custom && v.onScreen.svg ? 'Its own character' : 'A cartoon character'],
-    ], now, (value) => write({ [`narration.voices.${v.id}`]: withField(entryOf(v.id),
+    ], now, (value) => { if (value === 'camera') showCamera(); return write({ [`narration.voices.${v.id}`]: withField(entryOf(v.id),
       { onScreen: value === 'nobody' ? null : value === 'camera' ? 'camera' : {} }),
     // with nobody for one of them, there are no two to show
     ...(value === 'nobody' && together ? { 'narration.together': null } : {}) },
-    `${v.name}: ${{ nobody: 'nobody on screen', camera: 'your camera on screen', character: 'a character on screen' }[value]}`));
+    `${v.name}: ${{ nobody: 'nobody on screen', camera: 'your camera on screen', character: 'a character on screen' }[value]}`); });
     who.querySelector('select').disabled = !!readOnly;
     row.append(who);
-    const slot = together ? pair.findIndex((s) => s.id === v.id) : -1;
-    if (slot >= 0) {
-      const at = Object.keys(FACE_CORNERS).find((k) => FACE_CORNERS[k] === stands[slot].at);
-      const size = parsePlace(entryOf(v.id).place)?.size;
-      const place = workspaceSelect('Corner', CORNERS, at, (value) => {
-        // the other one gives up a corner it was given, so the two never share it
-        const other = pair[1 - slot];
-        const set = { [`narration.voices.${v.id}`]: withField(entryOf(v.id), { place: size ? `${value} ${size}px` : value }) };
-        if (other.place?.at === FACE_CORNERS[value]) set[`narration.voices.${other.id}`] = withField(entryOf(other.id), { place: null });
-        return write(set, `${v.name}: ${value.replace('-', ' ')}`);
+    if (seen.has(v.id)) {
+      const slot = together ? pair.findIndex((s) => s.id === v.id) : -1;
+      const own = parsePlace(entryOf(v.id).place);
+      const at = nameOf(slot >= 0 ? stands[slot].at : own?.at) ?? '';
+      const placeSet = (id, name) => {
+        const px = name && parsePlace(entryOf(id).place)?.size;
+        return { [`narration.voices.${id}`]: withField(entryOf(id), { place: !name ? null : px ? `${name} ${px}px` : name }) };
+      };
+      const place = workspaceSelect('Placement', slot >= 0 ? CORNERS : [['', 'Where the slide says'], ...CORNERS], at, (value) => {
+        // the corner the other one is seen in becomes its own: the two then share it
+        const other = slot >= 0 && stands[1 - slot].at === FACE_CORNERS[value] ? pair[1 - slot] : null;
+        return write({ ...placeSet(v.id, value), ...(other ? placeSet(other.id, value) : {}) },
+          other ? `${v.name} and ${other.name} share the ${value.replace('-', ' ')}` : `${v.name}: ${value ? value.replace('-', ' ') : 'where the slide says'}`);
       });
       place.querySelector('select').setAttribute('aria-label', `Where ${v.name} stands`);
       place.querySelector('select').disabled = !!readOnly;
@@ -98,11 +105,13 @@ export function renderOnScreenVoices(body, { config, readOnly, settings, save, r
   field.className = 'nw-together';
   const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: together, disabled: !!readOnly || !pair });
   box.addEventListener('change', () => write({ 'narration.together': box.checked ? true : null },
-    box.checked ? `${pair[0].name} and ${pair[1].name} are both on screen` : 'whoever speaks is on screen, alone'));
+    box.checked && !shared ? `${pair[0].name} and ${pair[1].name} are both on screen` : 'whoever speaks is on screen, alone'));
   field.append(box, 'Show both at once');
   group.append(field);
   group.append(Object.assign(document.createElement('small'), {
     textContent: readOnly || (!pair ? 'Choose who is on screen for two of the voices first.'
-      : together ? 'The one who speaks moves, the other one listens.' : 'Now, whoever speaks is on screen, alone.'),
+      : shared ? `${pair[0].name} and ${pair[1].name} share one placement: whoever speaks is shown there.`
+        : together ? 'The one who speaks moves, the other one listens. Give both the same placement to show only the one who speaks.'
+          : 'Whoever speaks is on screen, alone, in their own placement.'),
   }));
 }

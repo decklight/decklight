@@ -56,8 +56,13 @@ export function parseTogether(attr) {
  * or null when fewer than two are.
  */
 export function screenPair(narration) {
-  const seen = (deckVoices(narration) ?? []).filter((v) => v.onScreen === 'camera' || (v.onScreen && typeof v.onScreen === 'object')).slice(0, 2);
-  if (seen.length < 2) return null;
+  const seen = onScreenVoices(narration).slice(0, 2);
+  return seen.length < 2 ? null : seen;
+}
+
+/** Every voice of the deck someone is on screen for, in config order, as `screenPair` gives them. */
+export function onScreenVoices(narration) {
+  const seen = (deckVoices(narration) ?? []).filter((v) => v.onScreen === 'camera' || (v.onScreen && typeof v.onScreen === 'object'));
   return seen.map((v) => ({
     id: v.id, name: v.name, ...(v.dir ? { dir: v.dir } : {}),
     ...(v.onScreen === 'camera' ? { kind: 'camera' } : { kind: 'character', art: typeof v.onScreen.svg === 'string' ? v.onScreen.svg : null }),
@@ -67,25 +72,32 @@ export function screenPair(narration) {
 
 /**
  * `p` (voice-marks `beatPresence`) for a beat said by `said`, with the pair
- * when that voice is one of it: `pair: { slot, sides }`. A voice you say
+ * when that voice is one of it: `pair: { slot, sides }`. Any other voice with
+ * a place of its own is the only one of its `sides`. A voice you say
  * yourself (`yours`) is not filmed while you say it.
  */
 export function withPair(p, narration, said, yours = null) {
-  const sides = p && screenPair(narration);
-  const slot = sides ? sides.findIndex((s) => s.id === said) : -1;
+  if (!p) return p;
+  let sides = screenPair(narration) ?? [];
+  if (!sides.some((s) => s.id === said)) sides = onScreenVoices(narration).filter((s) => s.id === said && s.place);
+  const slot = sides.findIndex((s) => s.id === said);
   if (slot < 0) return p;
   return { ...p, pair: { slot, sides: sides.map((s) => (s.id === yours && s.kind === 'camera' ? { ...s, kind: 'nobody' } : s)) } };
 }
 
+/** Are the two given one corner? Then they take turns in it: whoever speaks is shown there. */
+export const shares = (wanted) => !!wanted[0]?.at && wanted[0].at === wanted[1]?.at;
+
 /**
  * Where the two stand, as `[{ at, size }, …]`, before anything is measured.
  * `wanted` is what each was given (or null), `first` the corner the slide or
- * the deck gives the presenter. Two in one corner, the second moves across;
- * a size is held to what two can have one above the other.
+ * the deck gives the presenter. Of the two, one with no corner of its own
+ * keeps out of the other's; both given the same one share it (`shares`). A
+ * size is held to what two can have one above the other.
  */
 export function pairCorners(wanted, first, cfg) {
   const a = wanted[0]?.at ?? (wanted[1]?.at === first ? across(first) : first);
-  const b = wanted[1]?.at && wanted[1].at !== a ? wanted[1].at : across(a);
+  const b = wanted[1]?.at ?? across(a);
   const most = Math.floor((720 - 3 * cfg.margin) / 2);
   return [a, b].map((at, i) => ({ at, size: Math.min(wanted[i]?.size ?? cfg.size, most) }));
 }

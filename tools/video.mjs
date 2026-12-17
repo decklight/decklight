@@ -285,29 +285,32 @@ const beatOf = (p) => {
 };
 
 /**
- * The two presenters of a dialogue on one beat (SPEC DIALOGUE), when the deck
- * shows both there: `{ place, resting }`, where the one who speaks stands and
+ * Where the presenters of a dialogue are on one beat (SPEC DIALOGUE), when
+ * their voices have places: `{ place, resting }`, where the one who speaks stands and
  * who is drawn at rest as `{ slot, side, at, clip? }`: the other one, and a
- * filmed speaker whose beat has no film of its own. Null when whoever speaks
- * is alone. `pairs` is where the deck stands them, `clipOf(side, p)` the
+ * filmed speaker whose beat has no film of its own. Nobody rests
+ * when whoever speaks is alone there. Null when the slide places the speaker.
+ * `pairs` is where the deck stands each voice, `clipOf(side, p)` the
  * filmed frame a camera rests on.
  */
 export function pairOnBeat(p, presence, pairs, { clipOf, filmed = () => true }) {
   const steps = pairs?.[p.slide - 1];
   const places = presence?.pair && steps?.[Math.min(beatOf(p), steps.length) - 1];
-  if (!places) return null;
-  const { slot, sides } = presence.pair;
+  const { slot, sides } = presence?.pair ?? {};
+  const place = places?.[sides[slot].id];
+  if (!place) return null;
+  if (place.alone) return { place, resting: [] };
   const resting = [];
   for (const i of [0, 1]) {
     if (i === slot && (sides[i].kind !== 'camera' || filmed(p))) continue;
-    const rest = { slot: i, side: sides[i], at: places[i] };
+    const rest = { slot: i, side: sides[i], at: places[sides[i].id] };
     if (sides[i].kind === 'camera') {
       rest.clip = clipOf(sides[i], p);
       if (!rest.clip) continue;
     }
     resting.push(rest);
   }
-  return { place: places[slot], resting };
+  return { place, resting };
 }
 
 export function exportFaceLayout(p, faces, cornerZoom, resolved) {
@@ -1385,8 +1388,8 @@ const stepProbe = (width, height) => `<script>
       var slideCfg = planner.settings(i + 1);
       return framed(planner.resolve(i + 1, step + 1), i, slideCfg);
     }));
-    var pairs = planner?.pair && out.map((last, i) => Array.from({length: last + 1}, (_, step) =>
-      planner.pair(i + 1, step + 1)?.map((at) => framed(at, i, planner.settings(i + 1))) ?? null));
+    var pairs = planner?.places && out.map((last, i) => Array.from({length: last + 1}, (_, step) =>
+      Object.fromEntries(Object.entries(planner.places(i + 1, step + 1) ?? {}).map(([id, at]) => [id, framed(at, i, planner.settings(i + 1))]))));
     function framed(at, i, slideCfg) {
       if (at.kind !== 'corner') return at;
       var frame = document.createElement('div');
@@ -1590,8 +1593,8 @@ export async function dialoguePresence(html, narration) {
   const cfg = deckConfig(html)?.narration;
   const voices = deckVoices(cfg);
   if (!voices) return () => null;
-  // only for a deck that asks for two presenters somewhere
-  const both = cfg.together === true || /\sdata-together\b/.test(html);
+  // only for a deck that shows two presenters somewhere, or gives one a place
+  const both = cfg.together === true || Object.values(cfg.voices).some((v) => v?.place) || /\sdata-together\b/.test(html);
   const presence = (said) => (both ? withPair(beatPresence(voices, said), cfg, said) : beatPresence(voices, said));
   return (p) => {
     if (!p.audio) return null;

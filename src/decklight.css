@@ -3975,6 +3975,8 @@
    set their own. */
 .decklight-character-rest:is(.rest-away, .rest-empty),
 .decklight:is(.decklight-solo, .decklight-face-full) > .decklight-character-rest { opacity: 0; }
+/* a clip fades in over the still it takes over from, which leaves once it is in */
+.decklight-character-rest.mode-video.rest-away { transition: opacity 0s .12s; }
 .decklight-character[data-viseme="A"] [data-mouth="A"],
 .decklight-character[data-viseme="B"] [data-mouth="B"],
 .decklight-character[data-viseme="C"] [data-mouth="C"],

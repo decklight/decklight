@@ -3,7 +3,7 @@
 // Two presenters on screen at once (SPEC DIALOGUE): who they are, where they stand, what the listener shows.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pairCorners, parsePlace, parseTogether, restingClip, screenPair, togetherMarkProblems, togetherProblems, withPair } from '../shared/together.mjs';
+import { pairCorners, parsePlace, parseTogether, restingClip, screenPair, shares, togetherMarkProblems, togetherProblems, withPair } from '../shared/together.mjs';
 import { beatPresence, deckVoices } from '../shared/voice-marks.mjs';
 import { createFacePlacement } from '../src/core/face-placement.js';
 import { byVoiceSaid, screenByVoice } from '../src/core/narration-together.js';
@@ -32,7 +32,9 @@ test('a beat carries the pair only when its voice is one of the two; what it sai
   assert.deepEqual({ ...withPair(p, narration, 'batchy'), pair: undefined }, { ...p, pair: undefined });
   assert.equal(withPair(p, narration, 'batchy').pair.slot, 1);
   const third = beatPresence(deckVoices(narration), 'extra');
-  assert.equal(withPair(third, narration, 'extra'), third);
+  assert.equal(withPair(third, narration, 'extra'), third, 'a third voice with no place of its own');
+  const placed = { voices: { ...voices, extra: { ...voices.extra, place: 'top-right' } } };
+  assert.deepEqual(withPair(third, placed, 'extra').pair.sides.map((s) => [s.id, s.place.at]), [['extra', 'tr']], 'one with a place stands there, alone');
   assert.equal(withPair(null, narration, 'batchy'), null);
   assert.equal(withPair(p, narration, 'batchy', 'presenter').pair.sides[0].kind, 'nobody', 'a line you say yourself is not filmed');
 });
@@ -47,7 +49,7 @@ test('data-together and place are read in the words of data-face', () => {
   for (const bad of ['full', 'middle', '', null, '2:top-left']) assert.equal(parsePlace(bad), null);
 });
 
-test('the two never share a corner, and never overlap however large', () => {
+test('two at once never overlap however large; the same corner given to both is shared', () => {
   const corners = ['tl', 'tr', 'bl', 'br'];
   const box = ({ at, size }) => {
     const left = at[1] === 'l' ? cfg.margin : 1280 - cfg.margin - size;
@@ -57,6 +59,7 @@ test('the two never share a corner, and never overlap however large', () => {
   for (const a of [null, ...corners]) for (const b of [null, ...corners]) for (const first of corners) {
     const [p, q] = pairCorners([a && { at: a, size: 700 }, b && { at: b, size: 700 }], first, cfg);
     if (a) assert.equal(p.at, a);
+    if (a && a === b) { assert.ok(shares([{ at: a }, { at: b }])); continue; }
     const x = box(p), y = box(q);
     assert.ok(x.right <= y.left || y.right <= x.left || x.bottom <= y.top || y.bottom <= x.top, `${a} ${b} ${first}`);
   }
@@ -95,19 +98,26 @@ test('the deck stands the two only where it is asked to, and full, over the slid
   const sections = [element(), element({ 'data-together': 'off' }), element({ 'data-face': 'full' }), element({ 'data-face': 'top-left 120px' })];
   const placement = (narration) => createFacePlacement({ root: { addEventListener() {} }, on() {}, _sections: sections, _records: sections.map(() => ({ groups: [] })) }, { narration });
   const on = placement({ voices, together: true, character: { position: 'br' } });
-  assert.deepEqual(on.pair(1, 1), [{ kind: 'corner', zoom: 1, at: 'br', size: 220 }, { kind: 'corner', zoom: 1, at: 'tl', size: 160 }]);
-  assert.equal(on.pair(2, 1), null);
-  assert.equal(on.pair(3, 1), null);
-  assert.deepEqual(on.pair(4, 1).map((p) => p.at), ['tl', 'tr'], 'the slide\'s corner is the first presenter\'s, and the second moves across');
-  assert.equal(placement({ voices, character: { position: 'br' } }).pair(1, 1), null, 'a deck that does not ask');
-  assert.equal(on.pairWarning(2), null);
+  const tl = { kind: 'corner', zoom: 1, at: 'tl', size: 160 };
+  assert.deepEqual(on.places(1, 1), { presenter: { kind: 'corner', zoom: 1, at: 'br', size: 220 }, batchy: tl });
+  assert.deepEqual(on.places(2, 1), { batchy: { ...tl, alone: true } }, 'one at a time: its own place, and the other where the slide puts it');
+  assert.equal(on.places(3, 1), null);
+  assert.deepEqual([on.places(4, 1).presenter.at, on.places(4, 1).batchy.at], ['tl', 'tr'], 'the slide\'s corner is the first one\'s, and the second, whose place in the deck it is, moves across');
+  assert.deepEqual(placement({ voices, character: { position: 'br' } }).places(1, 1), { batchy: { ...tl, alone: true } }, 'not asked for two, each still has its place');
+  const plain = { presenter: voices.presenter, batchy: { ...voices.batchy, place: undefined } };
+  assert.equal(placement({ voices: plain }).places(1, 1), null, 'a deck that gives no place');
+  assert.equal(placement({ voices: plain }).placesWarning(1), null);
+  const shared = placement({ together: true, voices: { presenter: { ...voices.presenter, place: 'top-left' }, batchy: voices.batchy } }).places(1, 1);
+  assert.equal(placement({ voices: { presenter: { ...voices.presenter, place: 'bottom-left' }, batchy: voices.batchy } }).places(4, 1).presenter.at, 'tl', 'a corner the slide names wins over the deck\'s');
+  assert.deepEqual(shared, { presenter: { ...tl, size: 220, alone: true }, batchy: { ...tl, alone: true } }, 'one placement for both: whoever speaks is shown there');
 });
 
 test('the video draws the one who listens, and a filmed speaker whose beat has no film', async () => {
   const html = `<script type="application/json" data-decklight-config>${JSON.stringify({ narration: { voices, together: true } })}</script>`;
   const narration = { recorder: 'dialogue', slides: [{ segments: [{ file: 'slide-01-01.wav' }, { file: 'slide-01-02.wav' }], voices: [{ said: 'presenter' }, { said: 'batchy' }] }] };
   const of = await dialoguePresence(html, narration);
-  const pairs = [[[{ at: 'br' }, { at: 'tl' }], [{ at: 'br' }, { at: 'bl' }]]];
+  const pairs = [[{ presenter: { at: 'br' }, batchy: { at: 'tl' } }, { presenter: { at: 'br' }, batchy: { at: 'bl' } }]];
+  const alone = [[{ presenter: { at: 'br', alone: true } }, {}]];
   const clipOf = () => ({ file: 'x.mp4', end: true });
   const one = { slide: 1, step: 0, audio: 'slide-01-01.wav' }, two = { slide: 1, step: 1, audio: 'slide-01-02.wav' };
   assert.deepEqual(pairOnBeat(one, of(one), pairs, { clipOf }).resting.map((r) => [r.side.id, r.at.at]), [['batchy', 'tl']]);
@@ -116,7 +126,8 @@ test('the video draws the one who listens, and a filmed speaker whose beat has n
   assert.deepEqual(second.resting.map((r) => [r.side.id, r.clip.end]), [['presenter', true]]);
   assert.deepEqual(pairOnBeat(one, of(one), pairs, { clipOf, filmed: () => false }).resting.map((r) => r.side.id), ['presenter', 'batchy']);
   assert.deepEqual(pairOnBeat(two, of(two), pairs, { clipOf: () => null }).resting, []);
-  assert.equal(pairOnBeat(one, of(one), [[null, null]], { clipOf }), null);
+  assert.deepEqual(pairOnBeat(one, of(one), alone, { clipOf }), { place: { at: 'br', alone: true }, resting: [] });
+  assert.equal(pairOnBeat(two, of(two), alone, { clipOf }), null, 'where the slide puts it');
   assert.equal(pairOnBeat(one, of(one), undefined, { clipOf }), null, 'a deck built with an older runtime');
 });
 
@@ -126,6 +137,7 @@ test('the panel says who is on screen, voice by voice', () => {
   assert.equal(screenByVoice(undefined), false);
   assert.equal(byVoiceSaid({ voices, together: true }), 'Gilles and Batchy');
   assert.equal(byVoiceSaid({ voices }), 'Whoever speaks');
+  assert.equal(byVoiceSaid({ together: true, voices: { ...voices, presenter: { ...voices.presenter, place: 'top-left' } } }), 'Whoever speaks', 'sharing one placement');
 });
 
 test('the panel may write the setting', () => {
