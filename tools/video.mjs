@@ -43,6 +43,7 @@ import { createEngine, engineStatus, engineBlocker, ENGINES, piperModelDir } fro
 import { loadTtsConfig } from './tts-setup.mjs';
 import { createTtsCache } from './tts-cache.mjs';
 import { faceLayout } from '../shared/face-layout.mjs';
+import { restingClip, withPair } from '../shared/together.mjs';
 import { faceKeyParams, validFaceCrop } from '../shared/face-key.mjs';
 import { videoCache, videoDigest, videoMarkup } from './video-cache.mjs';
 import { COUNT_MS } from '../shared/figure-count.mjs';
@@ -262,11 +263,12 @@ export const FACE_CORNER_PX = { size: 220, margin: 28 };
  * (slide-NN-KK.mp4 beside slide-NN-KK.wav), on a slide whose manifest entry
  * says it was filmed, placed as the slide's `data-face` says for that beat.
  */
-export function faceFor(p, { narration, faces, defaultCorner, resolved, exists = existsSync }) {
+export function faceFor(p, { narration, faces, defaultCorner, resolved, place = null, exists = existsSync }) {
   if (!p.audio || !narration?.slides?.[p.slide - 1]?.face) return null;
   const clip = join(narration.dir, p.audio.replace(/\.[^.]+$/, '.mp4'));
   if (!exists(clip)) return null;
-  const at = exportFaceLayout(p, faces, narration.faceZoom, resolved);
+  // beside another presenter (DIALOGUE), in its own place, cropped as any corner
+  const at = place ? { ...place, zoom: exportFaceLayout(p, null, narration.faceZoom).zoom } : exportFaceLayout(p, faces, narration.faceZoom, resolved);
   if (at.kind === 'hide') return null;
   const face = { clip, ...at };
   if (at.kind === 'corner' && !at.at && defaultCorner) face.at = defaultCorner;
@@ -276,9 +278,40 @@ export function faceFor(p, { narration, faces, defaultCorner, resolved, exists =
   return face;
 }
 
-export function exportFaceLayout(p, faces, cornerZoom, resolved) {
+/** The beat of its slide a plan entry says, from 1. */
+const beatOf = (p) => {
   const segment = /^slide-\d+-(\d+)\./.exec(basename(p.audio ?? ''));
-  const beat = segment ? Number(segment[1]) : (p.step ?? 0) + 1;
+  return segment ? Number(segment[1]) : (p.step ?? 0) + 1;
+};
+
+/**
+ * The two presenters of a dialogue on one beat (SPEC DIALOGUE), when the deck
+ * shows both there: `{ place, resting }`, where the one who speaks stands and
+ * who is drawn at rest as `{ slot, side, at, clip? }`: the other one, and a
+ * filmed speaker whose beat has no film of its own. Null when whoever speaks
+ * is alone. `pairs` is where the deck stands them, `clipOf(side, p)` the
+ * filmed frame a camera rests on.
+ */
+export function pairOnBeat(p, presence, pairs, { clipOf, filmed = () => true }) {
+  const steps = pairs?.[p.slide - 1];
+  const places = presence?.pair && steps?.[Math.min(beatOf(p), steps.length) - 1];
+  if (!places) return null;
+  const { slot, sides } = presence.pair;
+  const resting = [];
+  for (const i of [0, 1]) {
+    if (i === slot && (sides[i].kind !== 'camera' || filmed(p))) continue;
+    const rest = { slot: i, side: sides[i], at: places[i] };
+    if (sides[i].kind === 'camera') {
+      rest.clip = clipOf(sides[i], p);
+      if (!rest.clip) continue;
+    }
+    resting.push(rest);
+  }
+  return { place: places[slot], resting };
+}
+
+export function exportFaceLayout(p, faces, cornerZoom, resolved) {
+  const beat = beatOf(p);
   const steps = resolved?.[p.slide - 1];
   const choice = steps?.[Math.min(beat, steps.length) - 1];
   const rule = faceLayout(faces?.[p.slide - 1], beat, cornerZoom);
@@ -1350,7 +1383,11 @@ const stepProbe = (width, height) => `<script>
     var faces = d?._sections?.map(s => planner ? planner.attribute(s) : s.getAttribute('data-face'));
     var placements = planner && out.map((last, i) => Array.from({length: last + 1}, (_, step) => {
       var slideCfg = planner.settings(i + 1);
-      var at = planner.resolve(i + 1, step + 1);
+      return framed(planner.resolve(i + 1, step + 1), i, slideCfg);
+    }));
+    var pairs = planner?.pair && out.map((last, i) => Array.from({length: last + 1}, (_, step) =>
+      planner.pair(i + 1, step + 1)?.map((at) => framed(at, i, planner.settings(i + 1))) ?? null));
+    function framed(at, i, slideCfg) {
       if (at.kind !== 'corner') return at;
       var frame = document.createElement('div');
       frame.className = 'decklight-character show mode-video';
@@ -1363,9 +1400,9 @@ const stepProbe = (width, height) => `<script>
       return {...at, at: at.at ?? (cfg.position === 'auto' ? cfg.order[0] : cfg.position),
         frame: {x: Math.round(box.x), y: Math.round(box.y), diameter,
           radius: diameter * (slideCfg.shape === 'square' ? 0 : slideCfg.shape === 'rounded' ? 0.15 : 0.5)}};
-    }));
+    }
     var ch = document.createElement('pre');
-    ch.textContent = 'DECKLIGHT-CHARACTER ' + JSON.stringify({ mode: d?.character?.mode ?? d?.config?.narration?.character?.mode, position: cfg?.position ?? d?.config?.narration?.character?.position, faces, placements,
+    ch.textContent = 'DECKLIGHT-CHARACTER ' + JSON.stringify({ mode: d?.character?.mode ?? d?.config?.narration?.character?.mode, position: cfg?.position ?? d?.config?.narration?.character?.position, faces, placements, pairs,
       keep: d?._sections?.map(s => !s.matches('[data-face-keep="none"]') && !!s.querySelector('[data-face-keep]')) });
     document.body.appendChild(ch);
   }
@@ -1470,7 +1507,7 @@ async function loadBeat(page, url, slide, step) {
   // A hash-only navigation doesn't fire load. Start each beat fresh.
   await page.navigate('about:blank');
   await page.navigate(`${url}#/${slide}/${step}`);
-  await page.evaluate('(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => new Promise((r) => setTimeout(r, 400)))');
+  await page.evaluate('(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => window.__decklightResting).then(() => new Promise((r) => setTimeout(r, 400)))');
 }
 
 /**
@@ -1550,17 +1587,21 @@ export async function dialoguePresence(html, narration) {
   if (narration?.recorder !== 'dialogue') return () => null;
   const { deckConfig } = await import('../cli/runtime-link.mjs');
   const { deckVoices, beatPresence } = await import('../shared/voice-marks.mjs');
-  const voices = deckVoices(deckConfig(html)?.narration);
+  const cfg = deckConfig(html)?.narration;
+  const voices = deckVoices(cfg);
   if (!voices) return () => null;
+  // only for a deck that asks for two presenters somewhere
+  const both = cfg.together === true || /\sdata-together\b/.test(html);
+  const presence = (said) => (both ? withPair(beatPresence(voices, said), cfg, said) : beatPresence(voices, said));
   return (p) => {
     if (!p.audio) return null;
     const entry = narration.slides?.[p.slide - 1];
     // a turn's own file: the voice that says that turn
     const turn = (entry?.voices ?? []).flatMap((v) => v?.turns ?? []).find((t) => t.file === basename(p.audio));
-    if (turn) return beatPresence(voices, turn.said ?? null);
+    if (turn) return presence(turn.said ?? null);
     const m = /^slide-\d+-(\d+)\./.exec(basename(p.audio));
     const said = entry?.voices?.[m ? Number(m[1]) - 1 : 0]?.said ?? null;
-    return beatPresence(voices, said);
+    return presence(said);
   };
 }
 /**
@@ -1622,6 +1663,7 @@ async function renderExact({ plan, kinds, chrome, url, settings, work, exec, sig
           beat, motion, beat.audio && digestFile(beat.audio), beat.face && digestFile(beat.face.clip),
           // a mouth read from the voice has no file (its poses, in `beat`, are the key)
           beat.visemeFile && existsSync(beat.visemeFile) && digestFile(beat.visemeFile),
+          beat.resting?.map((r) => r.clip && digestFile(r.clip.file)),
         ])]));
         const cached = !refresh && await cache.load(slide, key, work);
         if (cached) {
@@ -1655,6 +1697,7 @@ async function renderExact({ plan, kinds, chrome, url, settings, work, exec, sig
           if (beat.face?.kind === 'corner' && beat.face.frame) {
             beatUrl.searchParams.set('face-frame', JSON.stringify({ at: beat.face.at, size: beat.face.size }));
           }
+          if (beat.resting?.length) beatUrl.searchParams.set('resting', JSON.stringify(beat.resting.map(({ slot, side, at }) => ({ slot, side, at }))));
           if (needsBackground) beatUrl.searchParams.set('capture', 'face-background');
           const still = async (file) => {
             if (page) {
@@ -1961,13 +2004,20 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
       // a deck in several voices (DIALOGUE): who is on screen on each beat is
       // the voice that says it, read off the joined track's manifest
       const presenceOf = await dialoguePresence(html, narration);
+      const restClip = (side, p) => {
+        const at = restingClip(narration, side.id, p.slide, beatOf(p));
+        const file = at && join(narration.dir, at.stem + '.mp4');
+        return file && existsSync(file) ? { file, end: at.end } : null;
+      };
       const drafts = basePlan.map((p) => {
         const presence = presenceOf(p);
         const own = presence && presence.kind !== 'deck';
-        let face = faceOn && !characterForce ? faceFor(p, faceContext) : null;
+        const both = own && !characterForce ? pairOnBeat(p, presence, characterConfig.pairs, {
+          filmed: () => !!faceFor(p, faceContext), clipOf: (side) => (faceOn ? restClip(side, p) : null) }) : null;
+        let face = faceOn && !characterForce ? faceFor(p, { ...faceContext, place: both?.place }) : null;
         if (own && presence.kind !== 'camera') face = null;
         if (face?.kind === 'full' && characterConfig.keep?.[p.slide - 1]) face.keep = true;
-        const placement = exportFaceLayout(p, faces, 1, characterConfig.placements);
+        const placement = both?.place ?? exportFaceLayout(p, faces, 1, characterConfig.placements);
         const audio = p.audio ? join(narration.dir, p.audio) : null;
         // a voice's character is drawn on its beats whatever the deck's own
         // character is; a beat whose voice is the camera or nobody has none
@@ -1977,7 +2027,7 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
         const visemeFile = drawn && !listening && audio && !face && placement.kind !== 'hide'
           ? audio.replace(/\.[^.]+$/, '.visemes.json') : null;
         const rests = drawn && listening && !face && placement.kind !== 'hide';
-        return { p, audio, face, placement, visemeFile, rests, art: own && presence.kind === 'character' ? presence.art : undefined };
+        return { p, audio, face, placement, visemeFile, rests, resting: both?.resting, art: own && presence.kind === 'character' ? presence.art : undefined };
       });
       // Every sidecar is checked against the audio it will play beside before
       // a frame is drawn (#1244): one another recording left behind would have
@@ -1986,14 +2036,30 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
       const timelines = await visemesFor(drafts.filter((d) => d.visemeFile)
         .map((d) => ({ audio: d.audio, file: d.visemeFile, duration: durations[d.p.audio] })),
       { dir: narration?.dir, deck, log, skipBad: argv.includes('--no-remake-visemes') });
-      const plan = drafts.map(({ p, audio, face, placement, visemeFile, rests, art }) => {
+      // the frame a filmed presenter rests on, as a picture the page can draw
+      const stills = new Map();
+      for (const rest of drafts.flatMap((d) => d.resting ?? [])) {
+        if (!rest.clip) continue;
+        const id = `${rest.clip.file}|${rest.clip.end}`;
+        if (!stills.has(id)) {
+          const still = `/decklight-video/resting-${stills.size}.png`;
+          const file = join(work, basename(still));
+          await exec('ffmpeg', ['-y', ...(rest.clip.end ? ['-sseof', '-0.2'] : []), '-i', rest.clip.file,
+            ...(rest.clip.end ? ['-update', '1'] : ['-frames:v', '1']), file]);
+          media.set(still, file);
+          stills.set(id, still);
+        }
+        const { faceKey, faceCrop, faceSpill, faceZoom } = narration;
+        rest.side = { ...rest.side, face: { still: stills.get(id), settings: { faceKey, faceCrop, faceSpill, faceZoom } } };
+      }
+      const plan = drafts.map(({ p, audio, face, placement, visemeFile, rests, resting, art }) => {
         // the art's listening pose, which the page falls back from to the rest pose
         const poses = rests ? [{ ...p, placement, character: 'listening', audioOffset: 0, force: characterForce }]
           : visemeFile && timelines.has(visemeFile)
             ? characterFrames({ ...p, placement }, timelines.get(visemeFile)).filter((pose) => pose.character)
               .map((pose) => ({ ...pose, force: art !== undefined || characterForce, ...(art !== undefined ? { art } : {}) }))
             : [];
-        return { ...p, audio, face, poses, visemeFile };
+        return { ...p, audio, face, poses, visemeFile, ...(resting?.length ? { resting } : {}) };
       });
       if (!plan.length) throw new Error('the selected range has no visible slides');
       const slideCount = new Set(plan.map((p) => p.slide)).size;

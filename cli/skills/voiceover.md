@@ -354,6 +354,14 @@ and the deck's own character stays up, mouthing only the default voice and
 listening on the others: custom art can draw that pose as a
 `<g data-mouth="listening">` group beside its mouth shapes.
 
+To keep two presenters on screen while they take turns, set
+`"together": true` in `narration`: the first two voices with an `onScreen` each
+get a corner, and the one who is not speaking listens. Choose the corners with
+`"place": "bottom-left 160px"` on a voice, or for one slide with
+`<section data-together="batchy:top-left">`; `data-together="off"` shows
+whoever speaks, alone. Leave both corners free of content: `decklight check`
+names what a presenter covers.
+
 ## Review: read it as the viewer
 
 Three passes. First read the script straight through with the slides, at

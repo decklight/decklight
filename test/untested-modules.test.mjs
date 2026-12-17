@@ -34,6 +34,7 @@ const UNTESTED = {
   'src/core/block-resize.js': EDITOR,
   'src/core/brand-logo.js': PAGE,
   'src/core/build-edit.js': EDITOR,
+  'src/core/character-pair.js': 'drawn overlays in a browser: voices&together in test/narration-render.mjs',
   'src/core/choice.js': PAGE,
   'src/core/concept-analysis.js': PAGE,
   'src/core/concept-tools.js': EDITOR,

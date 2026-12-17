@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { FACE_CORNERS, faceLayout, faceValue, parseFaceLayout } from '../../shared/face-layout.mjs';
+import { pairCorners, parseTogether, screenPair } from '../../shared/together.mjs';
 import { finishAuthorAnimations } from './print-visibility.js';
 import { pageDesignSystems } from './design-system.js';
 
@@ -41,6 +42,13 @@ export function characterSettings(layers) {
     margin: Number.isFinite(cfg.margin) && cfg.margin >= 0 ? cfg.margin : 28,
     shape: cfg.shape, ringColor: cfg.ringColor, ringWidth: cfg.ringWidth, background: cfg.background, shadow: cfg.shadow };
 }
+
+/** The design-space box a medallion of `size` fills in corner `at`. */
+const boxAt = (at, size, cfg, gap = 0) => {
+  const left = at.endsWith('l') ? cfg.margin : 1280 - cfg.margin - size;
+  const top = at.startsWith('t') ? cfg.margin : 720 - cfg.margin - size;
+  return { left: left - gap, top: top - gap, right: left + size + gap, bottom: top + size + gap };
+};
 
 export function coveredAt(boxes, at, size, cfg) {
   const x = at.endsWith('l') ? cfg.margin : 1280 - cfg.margin - size;
@@ -200,6 +208,67 @@ export function createFacePlacement(instance, config) {
     }
     return previous;
   }
+  /**
+   * Where the deck's two presenters stand on `beat` of `slide` when the deck
+   * or the slide asks for both (SPEC DIALOGUE): one placement per voice of
+   * `screenPair`, or null when whoever speaks is shown alone. `full`,
+   * `overlay` and `hide` are for one presenter, so they win. Placed
+   * automatically, a voice with no corner of its own keeps clear of the
+   * slide's content and of the other one, from the slide's first beat on.
+   */
+  function pair(slide, beat = 1) {
+    const sides = screenPair(config.narration);
+    const sec = instance._sections?.[slide - 1];
+    if (!sides || !sec) return null;
+    const asked = parseTogether(sec.getAttribute('data-together'));
+    if (!(asked.on ?? config.narration.together === true)) return null;
+    const cfg = settings(slide);
+    const rule = authored(slide, beat, 1, cfg);
+    if (rule.kind !== 'corner' && rule.kind !== 'auto') return null;
+    const wanted = sides.map((s) => asked.places[s.id] ?? s.place);
+    const fixed = pairCorners(wanted[0] || rule.kind === 'auto' ? wanted : [{ at: rule.at ?? null, size: rule.size }, wanted[1]],
+      corner(cfg.position) ?? cfg.order[0], cfg);
+    const auto = wanted.map((w) => rule.kind === 'auto' && !w);
+    let placed;
+    for (let b = auto.some(Boolean) ? 1 : beat; b <= beat; b++) {
+      const before = placed;
+      placed = fixed.map((p, i) => (auto[i] ? null : { kind: 'corner', zoom: 1, ...p }));
+      for (const i of [0, 1]) {
+        if (!auto[i]) continue;
+        const other = placed[1 - i];
+        const boxes = measurement(slide - 1).boxes.filter((r) => r.beat <= b);
+        if (other) boxes.push({ ...boxAt(other.at, other.size, cfg, cfg.margin), what: 'the other presenter' });
+        const choice = chooseFace(boxes, { ...cfg, size: fixed[i].size, minSize: Math.min(cfg.minSize, fixed[i].size) }, before?.[i]);
+        if (choice.kind === 'hide') { placed = null; break; }
+        placed[i] = { ...choice, zoom: 1, auto: true };
+      }
+      if (!placed && b === beat) return null;
+    }
+    return placed;
+  }
+  /** What `decklight check` says of the two on one slide, or '' (null when it does not show both). */
+  function pairWarning(slide) {
+    const sides = screenPair(config.narration);
+    const asked = parseTogether(instance._sections[slide - 1].getAttribute('data-together'));
+    if (!sides || !(asked.on ?? config.narration.together === true)) return null;
+    const cfg = settings(slide);
+    const last = instance._records[slide - 1].groups.length + 1;
+    const out = [];
+    for (let b = 1; b <= last; b++) {
+      const places = pair(slide, b);
+      if (!places && authored(slide, b, 1, cfg).kind === 'auto') {
+        out.push(resolve(slide, b).kind === 'hide' ? `beat ${b}: there is no room for a presenter, so nobody is shown`
+          : `beat ${b}: there is room for one presenter only, so whoever speaks is shown alone`);
+      } else if (places && b === last) {
+        const content = measurement(slide - 1).boxes;
+        places.forEach((p, i) => {
+          const hit = !p.auto && coveredAt(content, p.at, p.size, cfg);
+          if (hit) out.push(`${sides[i].name} covers ${hit}; try another corner for ${sides[i].name} in data-together, or data-together="off"`);
+        });
+      }
+    }
+    return out.join('. ');
+  }
   function warning(slide, filmed = false) {
     const cfg = settings(slide);
     const last = instance._records[slide - 1].groups.length + 1;
@@ -229,5 +298,5 @@ export function createFacePlacement(instance, config) {
   }, true);
   instance.on('rescan', invalidate);
   document.fonts?.addEventListener('loadingdone', invalidate);
-  return { settings, attribute: faceAttribute, resolve, warning, systemCharacter: systems.some(Boolean) };
+  return { settings, attribute: faceAttribute, resolve, pair, pairWarning, warning, systemCharacter: systems.some(Boolean) };
 }

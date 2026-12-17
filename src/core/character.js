@@ -38,6 +38,7 @@ import { faceKeyParams, validFaceCrop } from '../../shared/face-key.mjs';
 import { timelineFits } from '../../shared/viseme-fit.mjs';
 import { mouthTimeline, wavSamples } from '../../shared/mouth.mjs';
 import { TOAST } from './durations.js';
+import { createPairRests } from './character-pair.js';
 
 // ── pure core (unit-tested; no DOM) ─────────────────────────────────────────
 
@@ -167,7 +168,7 @@ function keyVideo(video, key, settings) {
 }
 
 export function createCharacter({ root, config, debugLog, toast, faceOf = () => null, placement, currentBeat = () => ({}),
-  filmedSettingsFor = async () => null, showFilmed = () => true, onModeChange = () => {} }) {
+  filmedSettingsFor = async () => null, restingFace = async () => null, showFilmed = () => true, onModeChange = () => {} }) {
   const cfg = config.narration?.character ?? {};
   // Same origin by convention (#520), like the voice bridge: `open` proxies
   // `/deck/lipsync/*` to the lip-sync bridge it started. From disk, the bridge's
@@ -279,7 +280,40 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     if (changed) debugLog('lipsync', `face ${face.kind}${face.kind === 'full' && face.zoom !== 1 ? ` ×${face.zoom}` : ''}`);
   }
   function placeAt(slide, beat) {
-    setFace(layout(slide, beat, filmedZoom));
+    setFace(placeNow(slide, beat, filmedZoom));
+  }
+  // ── two presenters at once (DIALOGUE, character-pair.js) ────────────────
+  // `duo` is the pair the voice now speaking is one of, `duoAt` where the two
+  // stand. This overlay takes the speaker's place; the rests draw the other.
+  let duo = null, duoAt = null, duoBeat = null, inPlace = -1;   // `inPlace`: the slot this overlay has taken over
+  const rests = createPairRests({ root, mountArt: (o, current, art, own) => mountArt(o, current, art ?? null, own ? cfg.sprites ?? null : null),
+    placeOverlay, artMarkup: (ref) => artMarkup(ref ?? deckArt()), listenPose: (o) => listenPose(o), keyVideo, restingFace });
+  const isHere = () => !loading && !absent && !!el?.classList.contains('show')
+    && (mode !== 'video' || !!videoEl?.classList.contains('live'));
+  function placeNow(slide, beat, zoom = 1) {
+    duoAt = duo && !(solo && mode !== 'video') ? placement?.pair(slide, beat) ?? null : null;
+    if (!duoAt) { inPlace = -1; rests.hide(); return layout(slide, beat, zoom); }
+    duoBeat = { slide, beat };
+    if (!isHere()) inPlace = -1;
+    rests.speaking(inPlace);
+    // the speaker's own, unseen under this overlay, is already on the frame its beat ends on
+    duoAt.forEach((at, slot) => { rests.show(slot, duo.sides[slot], at, slide, slot === inPlace ? beat + 1 : beat); });
+    return { ...duoAt[duo.slot], zoom: mode === 'video' ? zoom : 1 };
+  }
+  // The speaker's own rest steps aside while the moving overlay is there, and
+  // comes back whenever it is not: between two clips, or while its art loads.
+  function handOver() {
+    if (!duoAt) return;
+    const slot = isHere() ? duo.slot : -1;
+    if (slot === inPlace) return;
+    inPlace = slot;
+    rests.speaking(slot);
+    if (slot < 0) return;
+    if (duo.sides[slot].kind === 'camera') rests.show(slot, duo.sides[slot], duoAt[slot], duoBeat.slide, duoBeat.beat + 1);
+    // blink and sway on one clock, so the hand-over does not jump
+    for (const a of root.getAnimations?.({ subtree: true }) ?? []) {
+      if (a.effect?.target?.closest?.('.decklight-character')) a.startTime = 0;
+    }
   }
   function warnOnce() {
     if (warned) return;
@@ -344,26 +378,26 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     }
   }
 
-  function mountArt(overlay, stillCurrent) {
+  function mountArt(overlay, stillCurrent, svg = cfg.svg, sprites = cfg.sprites) {
     overlay.replaceChildren();
-    if (cfg.sprites) {
+    if (sprites) {
       for (const v of [...VISEMES, LISTENING]) {
-        if (!cfg.sprites[v]) continue;
+        if (!sprites[v]) continue;
         const img = document.createElement('img');
-        img.src = cfg.sprites[v];
+        img.src = sprites[v];
         img.setAttribute('data-mouth', v);
         img.alt = '';
         overlay.appendChild(img);
       }
-    } else if (typeof cfg.svg === 'string' && cfg.svg.startsWith('#')) {
-      const src = document.querySelector(cfg.svg);
+    } else if (typeof svg === 'string' && svg.startsWith('#')) {
+      const src = document.querySelector(svg);
       if (src) overlay.appendChild(src.cloneNode(true));
-    } else if (typeof cfg.svg === 'string' && /^\s*</.test(cfg.svg)) {
-      overlay.innerHTML = cfg.svg;
+    } else if (typeof svg === 'string' && /^\s*</.test(svg)) {
+      overlay.innerHTML = svg;
     } else {
       overlay.innerHTML = DEFAULT_CHARACTER_SVG;
-      if (cfg.svg) {
-        deckFetch(cfg.svg).then((r) => r.ok ? r.text() : null).then((art) => {
+      if (svg) {
+        deckFetch(svg).then((r) => r.ok ? r.text() : null).then((art) => {
           if (art && stillCurrent()) overlay.innerHTML = art;
         }).catch(() => { /* keep default */ });
       }
@@ -441,7 +475,9 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     const rule = faceLayout(placement?.attribute(section) ?? section.getAttribute('data-face'), beat);
     if (placement && rule.kind !== 'full' && rule.kind !== 'overlay' && document.fonts.status === 'loading') await document.fonts.ready;
     const at = placement ? layout(slide, beat, filmed?.faceZoom) : faceLayout(section.getAttribute('data-face'), beat);
-    if (placement && (camera || mode !== 'off') && !solo) {
+    const both = placement?.pairWarning(slide) ?? null;   // null: this slide does not show two
+    if (both) section.dataset.faceWarning = both;
+    if (both === null && placement && (camera || mode !== 'off') && !solo) {
       const warning = placement.warning(slide, !!camera || mode === 'video');
       if (warning) section.dataset.faceWarning = warning;
     }
@@ -628,6 +664,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   }
   function tick() {
     if (!el?.classList.contains('show')) return;
+    handOver();
     if (mode === 'video') { syncVideo(); return; }
     // another voice of a dialogue is speaking (DIALOGUE): this one listens
     if (listening) { setViseme(listenPose()); return; }
@@ -714,7 +751,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     if (mode === 'off') return;
     show();
     currentKey = key;
-    setFace(at?.slide ? layout(at.slide, at.beat ?? 1) : FACE_CORNER);
+    setFace(at?.slide ? placeNow(at.slide, at.beat ?? 1) : FACE_CORNER);
     if (videoEl) delete videoEl.dataset.filmed;
     if (videoEl) keyVideo(videoEl, null);
     if (mode === 'viseme') {
@@ -898,7 +935,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // art, the camera) is put back when narration stops: presence(null).
   const paint = () => { el?.classList.toggle('voice-absent', absent); el?.classList.toggle('voice-loading', loading); };
   // the art's listening pose, else the rest pose
-  const listenPose = () => (el?.querySelector(`[data-mouth="${LISTENING}"]`) ? LISTENING : 'X');
+  const listenPose = (overlay = el) => (overlay?.querySelector(`[data-mouth="${LISTENING}"]`) ? LISTENING : 'X');
+  const deckArt = () => (shown ? shown.svg : cfg.svg);
   let shown = null;           // what the deck showed before a voice's presence changed it
   let presenceRun = 0;
   const artCache = new Map(); // a voice's art by its reference: its markup, fetched once
@@ -912,6 +950,17 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   }
   /** Show `p` (voice-marks `beatPresence`) for the beat now said; resolves once its art is in. */
   function presence(p) {
+    const was = duo;
+    duo = p?.pair ?? null;
+    if (was && was.slot !== duo?.slot) inPlace = -1;
+    const ready = showPresence(p);
+    if (duo || was) {
+      const { slide, step } = currentBeat();
+      setFace(slide && p ? placeNow(slide, step + 1, filmedZoom) : (rests.hide(), duoAt = null, inPlace = -1, face));
+    }
+    return ready;
+  }
+  function showPresence(p) {
     listening = !!p?.listening;
     if (!p || p.kind === 'deck') { restorePresence(); return Promise.resolve(); }
     shown ??= { svg: cfg.svg, mode: beforeCamera ?? mode, camera: beforeCamera !== null };
@@ -1035,6 +1084,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       applyFace();
     },
     presence,
+    /** Draw these voices at rest in their places, and no others, for an export: resolves once they are there. */
+    resting(list) { return rests.only(list, currentBeat().slide); },
     /** Is the mouth resting while another voice of a dialogue speaks? */
     get listening() { return listening; },
     placement, placeOverlay, placeAt, showWritePreview, printFace, setMode, setSolo, prefetchSentence, beginSentence, beginSlide, prefetchFiles,

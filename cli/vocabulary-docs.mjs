@@ -44,6 +44,7 @@ export const ATTRIBUTE_DOCS = {
   'data-narration-sentence-pause': { on: 'section', desc: 'Seconds between two sentences of one beat.' },
   'data-video-hold': { on: 'section', desc: 'Seconds this slide holds in a video export.' },
   'data-voice': { on: 'p in aside.notes', desc: 'The voice that says this paragraph and the next ones, up to the next mark: an id from narration.voices.' },
+  'data-together': { on: 'section', desc: 'Both presenters of a deck with several voices on screen at once. off shows whoever speaks, alone; batchy:top-left 160px places one of them.' },
   'data-build': { desc: 'Reveal in steps: on a container each child is a step, on a leaf the element is one. The value is the entrance.' },
   'data-build-order': { desc: 'The click this step comes on, over document order; equal numbers arrive together.' },
   'data-build-stay': { on: 'child of a data-build container', desc: 'This child is not a step: it is there from the start.' },

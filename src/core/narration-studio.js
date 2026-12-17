@@ -19,6 +19,7 @@ import {
 } from './narration-workspace.js';
 import { notesWithBeat, recordPlan } from './narration.js';
 import { notesTurnsOf } from './narration-notes.js';
+import { renderOnScreenVoices, screenByVoice } from './narration-together.js';
 import { createVoicesView } from './narration-voices-view.js';
 import { readJson, writeJson, writePref } from './prefs.js';
 import { deckFetch } from './session.js';
@@ -727,6 +728,10 @@ export function createStudio(nx) {
       } else if (value !== 'camera') character.setMode(value === 'cartoon' ? 'viseme' : 'off');
       switchWorkspace('Presenter');
     };
+    renderOnScreenVoices(body, {
+      config, readOnly: voicesView.readOnly(), settings: () => character.placement.settings(slide), save: voicesView.save,
+      rerender: () => { if (nx.workspaceTab === 'Presenter' && nx.narrView === 'face') renderNarr('face'); },
+    });
     const who = document.createElement('div');
     who.className = 'nw-choices';
     who.setAttribute('role', 'radiogroup');
@@ -751,7 +756,7 @@ export function createStudio(nx) {
         name: 'A talking head of me', line: engines.length ? 'Made from a portrait' : 'Needs the lip-sync bridge',
         checked: source === 'head', pick: () => choose('head'), unavailable: !engines.length && 'Needs the lip-sync bridge',
       }));
-    body.append(who);
+    if (!screenByVoice(config.narration)) body.append(who);
     if (character.solo && (source === 'cartoon' || source === 'head')) {
       body.append(workspaceButton('Use slide placement instead of full-screen solo', () => { character.setSolo(false); renderNarr('face'); }));
     }

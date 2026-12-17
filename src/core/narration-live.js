@@ -14,6 +14,7 @@ import { TONES, cutNote } from '../../shared/tone-cue.mjs';
 import { beatPerformers, beatPresence, deckVoices, performedBy, trackCues, voiceLabel, voiceStyle, wantsLabels } from '../../shared/voice-marks.mjs';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
 import { createCharacter } from './character.js';
+import { withPair } from '../../shared/together.mjs';
 import { TIMER, TOAST } from './durations.js';
 import { createFacePlacement } from './face-placement.js';
 import { createFilmRecorder } from './film.js';
@@ -344,6 +345,13 @@ export function createLiveVoice(nx) {
       const m = await nx.loadManifest(track.dir + '/manifest.json').catch(() => null);
       return m?.slides?.[slide - 1]?.face === true ? m : null;
     },
+    // the frame a filmed voice rests on while the other presenter speaks
+    async restingFace({ id, dir }, slide, beat) {
+      if (!showMyFace) return null;
+      await savedLines.load();
+      const at = savedLines.restOf(id, dir, slide, beat);
+      return at && { src: `${at.dir}/${at.stem}.mp4`, end: at.end, settings: at.manifest };
+    },
   });
   // Make my portrait (V → Who is on screen): a few seconds from the camera become the
   // talking head's portrait, prepared and kept by the lip-sync bridge.
@@ -549,12 +557,14 @@ export function createLiveVoice(nx) {
   }
   /** Is sentence `i` of a step's plan (stepAudio) one of your lines? */
   const isYours = (plan, i) => { const me = yourVoice(); return !!me && plan.whoOf?.[i] === me; };
+  /** Who is on screen while voice `said` speaks, with the other presenter when the deck shows two (DIALOGUE). */
+  const presenceFor = (said) => withPair(beatPresence(voicesOfDeck(), said), config.narration, said, yourVoice());
   /** Who is on screen while you say your line: the deck's character listens, your camera is not filmed. */
   function yourPresence(id = yourVoice()) {
-    const p = beatPresence(voicesOfDeck(), id);
+    const p = presenceFor(id);
     if (!p) return null;
     if (p.kind === 'deck') return { kind: 'deck', listening: true };
-    return p.kind === 'camera' ? { kind: 'nobody' } : p;
+    return p.kind === 'camera' ? { ...p, kind: 'nobody' } : p;
   }
   /** Who speaks after sentence `j - 1` of step `step`: later in the step, else at the next step or slide. */
   function voiceAfter(sl, step, plan, j) {
@@ -668,14 +678,14 @@ export function createLiveVoice(nx) {
       // the speaker changes inside the file at each turn (and, for a whole
       // slide's file, each beat): followed by the time the audio is at
       const cues = trackCues(m.slides?.[beat.slide - 1], Number(beat.segment) || null, m.gap);
-      if (!cues.length) { character.presence(beatPresence(voices, null)); return; }
+      if (!cues.length) { character.presence(presenceFor(null)); return; }
       let shown = -1;
       const follow = () => {
         if (recordedBeat !== beat) { cueOff?.(); return; }
         const t = narrAudio?.currentTime ?? 0;
         let k = 0;
         while (k + 1 < cues.length && cues[k + 1].at <= t) k++;
-        if (k !== shown) { shown = k; character.presence(beatPresence(voices, cues[k].said)); }
+        if (k !== shown) { shown = k; character.presence(presenceFor(cues[k].said)); }
       };
       follow();
       if (cues.length > 1 && narrAudio) {
@@ -1359,7 +1369,7 @@ export function createLiveVoice(nx) {
           // and the fallback animates until it does.
           // a deck in several voices: who is on screen while this sentence is said (DIALOGUE)
           const by = performersOf(sl) ? plan.saidOf?.[i] : undefined;
-          if (by !== undefined) character.presence(beatPresence(voicesOfDeck(), by));
+          if (by !== undefined) character.presence(presenceFor(by));
           // a talking head rests while another voice speaks: it is not handed that voice's line
           if (character.mode !== 'off' && !(character.listening && character.mode === 'video')) {
             character.attachAudio(narrAudio);

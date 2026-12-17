@@ -92,6 +92,7 @@ export function faceLayout(attr, beat = 1, cornerZoom = 1, defaultKind = 'corner
  * One placement for a whole slide, written back as `data-face` (the V panel’s
  * placement controls): '' for the default corner, which is no attribute at all.
  * The inverse of faceLayout for a slide-wide value.
+ * @param {{ kind?: string, zoom?: number, at?: string, size?: number, explicitZoom?: boolean }} [rule]
  */
 export function faceValue({ kind, zoom = 1, at, size, explicitZoom = false } = {}) {
   if (kind === 'hide' || kind === 'auto') return kind;

@@ -313,6 +313,41 @@ try {
     const edge = rgb(.40, .63);
     assert.ok(edge[0] > 50 && Math.max(...edge) - Math.min(...edge) < 8, `${mode}: green spill cleared from grey edge (${edge})`);
   }
+  // Two presenters at once (DIALOGUE): a filmed one, green then blue, and a
+  // drawn one, yellow, in two recorded voices taking turns. Both stay in their
+  // corners on both beats; the filmed one rests on the last frame it spoke.
+  const pairDeck = join(dir, 'pair.html');
+  writeFileSync(pairDeck, `<!doctype html><html><head><link rel="stylesheet" href="../dist/decklight.css"></head><body>
+    <div class="decklight"><section><h2>Both</h2><p data-build>Two</p><aside class="notes"><p>I start.</p>[click]<p data-voice="batchy">I answer.</p></aside></section>
+    <section data-together="off"><h2>One</h2><aside class="notes"><p data-voice="batchy">Alone.</p></aside></section></div>
+    <script type="application/json" data-decklight-config>${JSON.stringify({ transition: 'none', narration: { together: true, voices: {
+      presenter: { dir: 'voices/me', onScreen: 'camera', place: 'top-left' },
+      batchy: { dir: 'voices/batchy', place: 'bottom-right 160px', onScreen: {
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="yellow"/></svg>' } } } } })}</script>
+    <script src="../dist/decklight.js"></script></body></html>`);
+  for (const [who, files] of [['me', ['slide-01-01']], ['batchy', ['slide-01-02', 'slide-02']]]) {
+    const voice = join(dir, 'voices', who);
+    mkdirSync(voice, { recursive: true });
+    for (const f of files) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=1.5', '-ar', '24000', '-ac', '1', join(voice, f + '.wav')]);
+    writeFileSync(join(voice, 'manifest.json'), JSON.stringify({ recorder: 'mic', slides: [
+      { file: 'slide-01.wav', face: who === 'me', segments: [{ file: 'slide-01-01.wav' }, { file: 'slide-01-02.wav' }], beats: ['I start.', 'I answer.'] },
+      { file: 'slide-02.wav', beats: ['Alone.'] }] }));
+  }
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=lime:s=320x180:d=1:r=25', '-f', 'lavfi', '-i', 'color=blue:s=320x180:d=0.5:r=25',
+    '-filter_complex', '[0][1]concat=n=2,format=yuv420p', join(dir, 'voices', 'me', 'slide-01-01.mp4')]);
+  for (const mode of ['exact', 'live']) {
+    const file = join(dir, 'pair-' + mode + '.mp4');
+    execFileSync(process.execPath, [join(root, 'cli', 'decklight.mjs'), 'video', pairDeck, '-o', file, '--render', mode, '--quality', 'draft'], { cwd: root, stdio: 'pipe' });
+    const filmed = (t) => pixel(file, 138 / 1280, 138 / 720, t), drawn = (t) => pixel(file, 1172 / 1280, 612 / 720, t);
+    const yellow = (c) => c[0] > 180 && c[1] > 180 && c[2] < 80;
+    assert.ok(filmed('0.5')[1] > 180 && filmed('0.5')[2] < 80, `${mode}: the filmed presenter speaks (${filmed('0.5')})`);
+    assert.ok(yellow(drawn('0.5')), `${mode}: the drawn one is there, listening (${drawn('0.5')})`);
+    assert.ok(yellow(drawn('2.4')), `${mode}: the drawn one speaks (${drawn('2.4')})`);
+    assert.ok(filmed('2.4')[2] > 180 && filmed('2.4')[1] < 80, `${mode}: the filmed one rests on its last frame (${filmed('2.4')})`);
+    const seconds = Number(execFileSync('ffprobe', ffprobeArgs(file), { encoding: 'utf8' }).trim());
+    assert.ok(filmed(String(seconds - 0.6)).every((v) => v < 60), `${mode}: a slide that asks for one shows one`);
+  }
+  console.log('video-e2e: OK — a filmed and a drawn presenter both on screen while they take turns');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

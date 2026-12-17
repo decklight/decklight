@@ -727,6 +727,17 @@
       }
       // voices&camera: the presenter is seen by the camera
       if (params.has('camera')) cfg.narration.voices.presenter.onScreen = 'camera';
+      // voices&together: both are characters of their own, on screen at once;
+      // Batchy's art has the same mask name as the presenter's
+      if (params.has('together')) {
+        const art = (who, poses) => `<svg ${who} viewBox="0 0 10 10"><clipPath id="same-name"><rect width="9" height="9"/></clipPath><g clip-path="url(#same-name)">`
+          + poses.map((v) => `<g data-mouth="${v}"><rect width="1" height="1"/></g>`).join('') + '</g></svg>';
+        const all = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'X'];
+        cfg.narration.together = true;
+        cfg.narration.voices.presenter.onScreen = { svg: art('data-me', all) };
+        cfg.narration.voices.batchy.onScreen = { svg: 'data:image/svg+xml,' + encodeURIComponent(art('data-batchy', [...all, 'listening'])) };
+        cfg.narration.voices.batchy.place = 'top-left 160px';
+      }
       // voices&redo: the joined track, a voice's own folder and a recording of the whole deck in one voice, to choose from
       if (params.has('redo')) {
         cfg.narration.files = [['Joined', 'voices/dialogue'], ['Mine', 'voices/me'], ['Whole deck', 'voices/alnilam']]
@@ -2771,6 +2782,20 @@
                 bust: !!el.querySelector('svg[aria-label="Narrator"]'), camera: character.camera });
             }, 10);
           }
+          // both on screen (voices&together): what is seen, every 10 ms
+          const pairSeen = [];
+          let pairWatch = null;
+          if (params.has('together')) {
+            pairWatch = setInterval(() => {
+              const shown = [...document.querySelectorAll('.decklight > .decklight-character:not(.decklight-character-preview)')].map((el) => {
+                const css = getComputedStyle(el);
+                const art = el.querySelector('[data-me]') ? 'me' : el.querySelector('[data-batchy]') ? 'batchy' : null;
+                return art && css.display !== 'none' && css.visibility !== 'hidden' && +css.opacity > 0
+                  && { art, rest: el.classList.contains('decklight-character-rest'), viseme: el.getAttribute('data-viseme'), box: el.getBoundingClientRect() };
+              }).filter(Boolean);
+              if (shown.length || pairSeen.length) pairSeen.push(shown);
+            }, 10);
+          }
           const poses = new Set();
           let listenWatch = null;
           if (params.has('listen')) {
@@ -2825,6 +2850,37 @@
               r.presenceFollowsTurns = /nobody,character,nobody/.test(kinds.join(','));
             }
           }
+          if (pairWatch) {
+            await until(() => pairSeen.some((s) => s.some((x) => x.art === 'batchy' && !x.rest)), 6000);
+            await new Promise((ok) => setTimeout(ok, 300));
+            clearInterval(pairWatch);
+            // from the moment both are in: one of each, always, whoever speaks
+            const arts = (s) => new Set(s.map((x) => x.art)).size;
+            const from = pairSeen.findIndex((s) => arts(s) === 2);
+            const both = pairSeen.slice(from);
+            r.pairGaps = both.filter((s) => arts(s) !== 2).length;
+            r.pairSamples = both.length;
+            r.bothAlways = from >= 0 && both.length > 10 && !r.pairGaps;
+            r.eachSpoke = ['me', 'batchy'].every((art) => both.some((s) => s.some((x) => x.art === art && !x.rest)));
+            r.oneMouth = both.every((s) => s.filter((x) => !x.rest).length <= 1
+              && s.filter((x) => x.rest).every((x) => x.viseme === (x.art === 'batchy' ? 'listening' : 'X')));
+            r.apart = both.every((s) => {
+              const me = s.find((x) => x.art === 'me')?.box, it = s.find((x) => x.art === 'batchy')?.box;
+              return !me || !it || me.right <= it.left || it.right <= me.left || me.bottom <= it.top || it.bottom <= me.top;
+            });
+            const ids = [...document.querySelectorAll('.decklight-character-rest [id]')].map((n) => n.id);
+            r.ownMasks = ids.length === 2 && new Set(ids).size === 2 && !ids.includes('same-name')
+              && [...document.querySelectorAll('.decklight-character-rest [clip-path]')].every((g) => ids.includes(/#([^)"]+)/.exec(g.getAttribute('clip-path'))?.[1]));
+            // a slide that asks for one shows one
+            const sec = deck._sections[deck.state.slide - 1];
+            sec.setAttribute('data-together', 'off');
+            r.offIsAlone = character.placement.pair(deck.state.slide, 1) === null;
+            sec.removeAttribute('data-together');
+            deck.toggleNarration();
+            await new Promise((ok) => setTimeout(ok, 100));
+            r.bothGone = !document.querySelector('.decklight-character-rest.show');
+            deck.toggleNarration();
+          }
           if (listenWatch) {
             await new Promise((ok) => setTimeout(ok, 800));
             clearInterval(listenWatch);
@@ -2870,7 +2926,8 @@
           r.PASS = r.presenterByPicker && r.batchyByItsVoice && r.markNeverSaid && r.headerSaysTwo && r.rowsInOrder && r.saysPerformers
             && (!params.has('turns') || (r.turnsSplit && r.captionsLabelled && r.transcriptLabelled && (!params.has('screen') || r.presenceFollowsTurns)))
             && (!(params.has('screen') || params.has('camera')) || (r.nobodyForPresenter && r.batchyCharacter && r.absentThenShown && r.noFlash && r.handedBack))
-            && (!params.has('listen') || r.listened);
+            && (!params.has('listen') || r.listened)
+            && (!params.has('together') || (r.bothAlways && r.eachSpoke && r.oneMouth && r.apart && r.ownMasks && r.offIsAlone && r.bothGone));
           if (params.has('redo')) {
             // each row redoes its line by who says it, whichever track is chosen (#1391)
             const W = '.decklight-narr-workspace';

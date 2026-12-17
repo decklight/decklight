@@ -28,6 +28,7 @@ async function playTalk(beats, fps, fault) {
   const state = window.__dlLive = { tick: wall(), time: 0, index: -1, changedAt: 0, dropped: 0, error: null, errorAt: null, events: [] };
   let index = -1;
   let pose = -1;
+  let drawn = false;   // is a voice's own art in place of the deck's?
   let shown = null;
   let overlay;
   let video;
@@ -67,10 +68,13 @@ async function playTalk(beats, fps, fault) {
       if (at !== shown) { shown = at; state.changedAt = wall(); }
       deck.goto(beat.slide, beat.step);
       deck.character?.stop();
+      if (drawn && beat.poses[0]?.art === undefined) { drawn = false; deck.character.presence(null); }   // the deck's own again
       if (video) {
         video.pause();
         deck.character.keyVideo(video, null);
       }
+      // the presenter who listens while the other speaks (DIALOGUE)
+      deck.character?.resting?.(beat.resting).catch(() => {});
       if (!beat.face) { overlay?.remove(); overlay = null; }
       root.classList.remove('decklight-face-full');
       video = null;
@@ -108,7 +112,10 @@ async function playTalk(beats, fps, fault) {
     const shape = beat.poses[current];
     if (shape && current !== pose) {
       pose = current;
-      deck.character?.capture(shape.character, shape.placement, shape.force);
+      const draw = () => deck.character?.capture(shape.character, shape.placement, shape.force);
+      // a voice's own art, loaded once; a beat that is over by then is not drawn
+      if (shape.art === undefined || current > 0) draw();
+      else { drawn = true; deck.character.presence({ kind: 'character', art: shape.art }).then(() => { if (index === next && pose === current) draw(); }); }
     }
   }
   show(0);
@@ -214,8 +221,9 @@ export async function captureLive({ plan, chrome, url, settings, work, exec, sig
     const face = beat.face && { kind: beat.face.kind, at: beat.face.at, size: beat.face.size, auto: beat.face.auto, zoom: beat.face.zoom, key: beat.face.key,
       faceCrop: beat.face.faceCrop, faceSpill: beat.face.faceSpill, url: '/decklight-live/face-' + i + '.mp4' };
     if (face) media.set(face.url, beat.face.clip);
-    const poses = beat.poses.map(({ character, placement, audioOffset, force }) => ({ character, placement, audioOffset, force }));
-    beats.push({ slide: beat.slide, step: beat.step, start: duration, end: duration + beat.duration, face, poses });
+    const poses = beat.poses.map(({ character, placement, audioOffset, force, art }) => ({ character, placement, audioOffset, force, art }));
+    beats.push({ slide: beat.slide, step: beat.step, start: duration, end: duration + beat.duration, face, poses,
+      resting: (beat.resting ?? []).map(({ slot, side, at }) => ({ slot, side, at })) });
     duration += beat.duration;
   }
   const list = join(work, 'live-audio.txt');

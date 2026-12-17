@@ -33,6 +33,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { PKG, THEMES_DIR } from './pkg.mjs';
 import { decodeNoteEntities } from '../tools/deck-html.mjs';
+import { parsePlace } from '../shared/together.mjs';
 
 export const DEFAULT_THEME = 'aurora';
 export const CONFIG_ATTR = 'data-decklight-config';
@@ -400,6 +401,8 @@ export const DECK_SETTINGS = {
   'narration.sentencePause': { ok: pause, dflt: 0.25 },
   // speaker labels in captions, subtitles and the transcript (DIALOGUE)
   'narration.labels': { ok: (v) => typeof v === 'boolean', dflt: false },
+  // the deck's two presenters on screen at once (DIALOGUE)
+  'narration.together': { ok: (v) => typeof v === 'boolean', dflt: false },
 };
 
 /**
@@ -412,9 +415,10 @@ const VOICE_FIELDS = ['name', 'dir', 'engine', 'voice', 'voiceId', 'model', 'sty
 const voiceText = (v) => typeof v === 'string' && v.length <= 200 && !/[<>]/.test(v);
 const VOICE_SETTING = {
   ok: (v) => !!v && typeof v === 'object' && !Array.isArray(v)
-    && Object.keys(v).every((k) => VOICE_FIELDS.includes(k) || k === 'onScreen')
+    && Object.keys(v).every((k) => VOICE_FIELDS.includes(k) || k === 'onScreen' || k === 'place')
     && VOICE_FIELDS.every((k) => v[k] === undefined || voiceText(v[k]))
     && (v.dir === undefined || relPath(v.dir))
+    && (v.place === undefined || !!parsePlace(v.place))
     && (v.onScreen === undefined || v.onScreen === 'camera' || (typeof v.onScreen === 'object' && v.onScreen && !Array.isArray(v.onScreen)
       && JSON.stringify(v.onScreen).length <= 2000)),
   dflt: undefined,
