@@ -32,6 +32,7 @@
  *   config-json       the configuration block is not JSON (an error: the deck booted on defaults)
  *   config-key        a configuration key Decklight does not read; config-value, a value it does not take
  *                     (narration.voices included: a voice nobody performs, a voice id that is not one)
+ *   together          data-together naming a voice that is not one of the two on screen, or a word it does not read
  *   unknown-voice     a voice the notes name that narration.voices does not list, or a data-voice that is not an id
  *
  * INVISIBLE IN PRINT is the one the live page cannot measure on itself: an
@@ -89,6 +90,7 @@ import { slideClickMatch } from './narration.js';
 import { clickMismatchText } from '../../shared/click-match.mjs';
 import { attributeFindings, configFindings } from '../../shared/vocabulary.mjs';
 import { fence } from '../../shared/agent-fence.mjs';
+import { togetherMarkProblems } from '../../shared/together.mjs';
 import { voiceMarkProblems } from '../../shared/voice-marks.mjs';
 import { injectedIn, createSpotlight } from './pick.js';
 import { fileElementAt } from './element-path.js';
@@ -369,6 +371,7 @@ export function createDeckCheck({
       for (const problem of voiceMarkProblems(sec.querySelector('aside.notes')?.innerHTML, inst.config?.narration?.voices ?? null)) {
         add('warn', problem.rule, problem.text);
       }
+      for (const text of togetherMarkProblems(sec.getAttribute('data-together'), inst.config?.narration)) add('warn', 'together', text);
       // built is what the engine built: a step on the svg, or on anything in it
       if (!sec.hasAttribute('data-static-ok')) {
         const built = (inst._records?.[i]?.steps ?? []).map((st) => st.el).filter(Boolean);

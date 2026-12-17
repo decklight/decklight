@@ -11,6 +11,7 @@ import { FACE_ZOOM_MAX, FACE_ZOOM_MIN, faceValue } from '../../shared/face-layou
 import { TONES } from '../../shared/tone-cue.mjs';
 import { TOAST } from './durations.js';
 import { slideBody, slideTitle } from './finder.js';
+import { screenByVoice, byVoiceSaid } from './narration-together.js';
 import { workspaceButton, workspaceHeader, workspaceSelect } from './narration-workspace.js';
 import { ELEVENLABS_LANGS, langName, liveLangNote, parseVoiceQuery, voiceMatches } from './narration.js';
 import { closeOnBackdrop, isImeKey } from './overlay.js';
@@ -248,7 +249,7 @@ export function createPanel(nx) {
         slide, total, slideName, open: nx.workspaceTab, choose: switchWorkspace,
         speaks: studio.voicesView.active() ? studio.voicesView.said() + (nx.narrSet ? '' : ' · sound off')
           : nx.narrSet ? (nx.narrSet.live ? nx.liveCfg.voice ?? 'AI voice' : voiceName(nx.narrSet)) : 'Nobody',
-        onScreen: SCREEN_SAID[view === 'face' && facePlacing.narrFace?.track ? 'camera' : onScreen()] ?? 'Nobody',
+        onScreen: screenByVoice(instance.config?.narration) ? byVoiceSaid(instance.config.narration) : SCREEN_SAID[view === 'face' && facePlacing.narrFace?.track ? 'camera' : onScreen()] ?? 'Nobody',
         goto: (n) => instance.goto(n, 0), controls: workspaceDock.controls(donePanel), extra,
       });
       workspaceDock.wireHeader(header);

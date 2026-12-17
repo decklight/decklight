@@ -1752,6 +1752,10 @@ export function init(userConfig = {}) {
       root.append(frame);
     } catch { /* ignore an invalid capture URL */ }
   }
+  if (params.has('resting')) {
+    // the presenter who listens while the other speaks (DIALOGUE), in an exact export's frames
+    try { window.__decklightResting = character.resting(JSON.parse(params.get('resting'))).catch(() => {}); } catch { /* ignore an invalid capture URL */ }
+  }
   if (params.get('capture') === 'face-background') {
     root.classList.add('decklight-face-background');
   } else if (params.get('capture') === 'face-layer') {

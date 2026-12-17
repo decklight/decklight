@@ -19,6 +19,7 @@ import {
 } from './narration-workspace.js';
 import { notesWithBeat, recordPlan } from './narration.js';
 import { notesTurnsOf } from './narration-notes.js';
+import { renderOnScreenVoices, screenByVoice } from './narration-together.js';
 import { createVoicesView } from './narration-voices-view.js';
 import { readJson, writeJson, writePref } from './prefs.js';
 import { deckFetch } from './session.js';
@@ -181,7 +182,9 @@ export function createStudio(nx) {
     nx.workspaceTab = tab;
     if (tab === 'Presenter') {
       const camera = workspaceCamera();
-      openFacePlacement('studio', 'slide', nx.showMyFace && (!nx.narrSet || nx.narrSet === camera) ? camera : null);
+      // a voice of the deck that the camera shows has its footage to place and clean up, whatever track is chosen
+      const filmedVoice = deckVoices(config.narration)?.some((v) => v.onScreen === 'camera');
+      openFacePlacement('studio', 'slide', filmedVoice || (nx.showMyFace && (!nx.narrSet || nx.narrSet === camera)) ? camera : null);
     } else renderNarr('studio');
   }
 
@@ -712,7 +715,8 @@ export function createStudio(nx) {
     const t = workspaceCamera();
     const camera = !!t;
     const draft = facePlacing.narrFace;
-    const source = draft?.track ? 'camera' : onScreen();
+    const voiced = screenByVoice(config.narration);
+    const source = draft?.track ? 'camera' : voiced ? (deckVoices(config.narration).some((v) => v.onScreen && typeof v.onScreen === 'object') ? 'cartoon' : 'nobody') : onScreen();
     const bridge = character.bridgeInfo;
     const engines = bridge?.engines?.video ?? [];
     const choose = (value) => {
@@ -727,6 +731,11 @@ export function createStudio(nx) {
       } else if (value !== 'camera') character.setMode(value === 'cartoon' ? 'viseme' : 'off');
       switchWorkspace('Presenter');
     };
+    renderOnScreenVoices(body, {
+      config, readOnly: voicesView.readOnly(), settings: () => character.placement.settings(slide), save: voicesView.save,
+      showCamera: () => { nx.showMyFace = true; writePref(showFaceKey, null); syncCamera(); },
+      rerender: () => { if (nx.workspaceTab === 'Presenter' && nx.narrView === 'face') renderNarr('face'); },
+    });
     const who = document.createElement('div');
     who.className = 'nw-choices';
     who.setAttribute('role', 'radiogroup');
@@ -751,7 +760,7 @@ export function createStudio(nx) {
         name: 'A talking head of me', line: engines.length ? 'Made from a portrait' : 'Needs the lip-sync bridge',
         checked: source === 'head', pick: () => choose('head'), unavailable: !engines.length && 'Needs the lip-sync bridge',
       }));
-    body.append(who);
+    if (!voiced) body.append(who);
     if (character.solo && (source === 'cartoon' || source === 'head')) {
       body.append(workspaceButton('Use slide placement instead of full-screen solo', () => { character.setSolo(false); renderNarr('face'); }));
     }

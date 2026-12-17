@@ -32,6 +32,7 @@ import { createRecorder } from './narration-recorder.js';
 import { createSynthRecorder } from './narration-synth-recorder.js';
 import { createFacePlacing } from './narration-face.js';
 import { createStudio } from './narration-studio.js';
+import { viewAfterReload } from './narration-together.js';
 import { createPanel } from './narration-panel.js';
 import { createOnScreen } from './narration-on-screen.js';
 import { createTracks } from './narration-tracks.js';
@@ -570,7 +571,7 @@ export function createNarration({
   const footageEdits = new Map();
   const workspaceDock = createDock({
     root, getEl: () => workspaceTab ? narrEl : null, reflow: () => runtime.reflow?.(),
-    name: 'Narration', narrowBottom: true, open: () => openNarrPicker('workspace'), close: () => closeNarrPicker(), tab: false,
+    name: 'Narration', narrowBottom: true, open: () => openNarrPicker(viewAfterReload('workspace')), close: () => closeNarrPicker(), tab: false,
   });
   const resizeWorkspace = () => workspaceDock.reserveGutter();
   // the row a route opens the home view on (openNarrPicker), until a key or the pointer chooses another

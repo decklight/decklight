@@ -64,6 +64,7 @@ import { serveForRender } from './serve.mjs';
 import { printUrl, invisibleSaid } from './pdf.mjs';
 import { invisibleMessage } from '../shared/invisible-in-print.mjs';
 import { configBlock, hasDoctype, isDeck } from './runtime-link.mjs';
+import { togetherMarkProblems } from '../shared/together.mjs';
 import { voiceMarkProblems } from '../shared/voice-marks.mjs';
 import { attributeFindings, configFindings } from '../shared/vocabulary.mjs';
 import { stepRuns } from '../shared/steps.mjs';
@@ -626,7 +627,8 @@ export function staticFindings(html, { dir = '.', exists = existsSync, designSys
     out.push(finding('error', 'empty-deck', null, 'head', 'This deck has no slides yet. Add a section to the deck.'));
   }
   const ranges = rangesFromSections(src, slides);
-  const deckVoices = configBlock(src)?.config?.narration?.voices ?? null;
+  const narration = configBlock(src)?.config?.narration;
+  const deckVoices = narration?.voices ?? null;
   for (const { start } of parked) {
     const line = src.slice(0, start).split('\n').length;
     out.push(finding('warn', 'parked-slide', null, 'head', 'parked slide: not shown, not numbered (line ' + line + ')'));
@@ -915,6 +917,7 @@ export function staticFindings(html, { dir = '.', exists = existsSync, designSys
       if (m) out.push(finding('warn', 'clicks-vs-builds', slide, head, clickMismatchText(m, { steps: buildSteps(tree) })));
     }
     for (const problem of voiceMarkProblems(notesHtml, deckVoices)) out.push(finding('warn', problem.rule, slide, head, problem.text));
+    for (const text of togetherMarkProblems(attrs['data-together'], narration)) out.push(finding('warn', 'together', slide, head, text));
 
 
     // A diagram that lands all at once (SVG_DIAGRAMS, BUILDS): a HINT per

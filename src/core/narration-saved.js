@@ -9,6 +9,7 @@
 // be listed in `narration.files`. A deck with no voices never loads any of it.
 
 import { joinedBeat, ownTake } from '../../shared/saved-lines.mjs';
+import { restingClip } from '../../shared/together.mjs';
 import { performedBy } from '../../shared/voice-marks.mjs';
 import { deckFetch } from './session.js';
 
@@ -96,9 +97,20 @@ export function createSavedLines({ voices, tracks, loadManifest, audioUrl }) {
     return { from: 'take', dir, file, url: url(dir, file), seg: beat.parts.length > 1 ? undefined : beat.count > 1 ? beat.k : null };
   }
 
+  /** The clip voice `id` (recorded in `own`) rests on as of `beat` of `slide`: `{ dir, manifest, stem, end }`, or null. */
+  function restOf(id, own, slide, beat) {
+    const from = [joined, own && { dir: dirKey(own), manifest: takes.get(dirKey(own)) }];
+    for (const t of from) {
+      const at = t && restingClip(t.manifest, id, slide, beat);
+      if (at) return { ...t, ...at };
+    }
+    return null;
+  }
+
   return {
     load,
     fileOf,
+    restOf,
     /** Files changed under the page (a build, a kept take): read them again at the next `load()`. */
     refresh() { asked = null; stamp = Date.now(); },
     /** Moves whenever `fileOf` may answer differently: what a reader caches its answers under. */

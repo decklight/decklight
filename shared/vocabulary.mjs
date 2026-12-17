@@ -1,6 +1,7 @@
 // Copyright 2026 Gilles Philippart
 // SPDX-License-Identifier: Apache-2.0
 
+import { togetherProblems } from './together.mjs';
 import { voicesConfigProblems } from './voice-marks.mjs';
 
 /**
@@ -65,6 +66,7 @@ export const ATTRIBUTES = [
   { name: 'data-narration-sentence-pause', number: true },
   { name: 'data-video-hold', number: true },
   { name: 'data-voice' },
+  { name: 'data-together' },
 
   // ── builds ────────────────────────────────────────────────────────────────
   { name: 'data-build', kind: 'build effect', values: ['fade', 'fade-up', 'fade-down', 'zoom', 'pop', 'draw', 'highlight', 'travel', 'none'], bare: true },
@@ -399,7 +401,7 @@ export function configFindings(text, { line = null } = {}) {
   }
   // the voices of a dialogue (SPEC DIALOGUE): a voice nobody performs is read by the default voice
   if (parsed.narration && typeof parsed.narration === 'object') {
-    for (const problem of voicesConfigProblems(parsed.narration)) head('warn', 'config-value', problem);
+    for (const problem of [...voicesConfigProblems(parsed.narration), ...togetherProblems(parsed.narration)]) head('warn', 'config-value', problem);
   }
   return out;
 }

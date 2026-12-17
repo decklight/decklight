@@ -2496,6 +2496,12 @@
 .decklight-narr-workspace .nw-row > .nw-row-main { flex: 1; min-width: 0; padding: 7px 8px; }
 .decklight-narr-workspace .nw-row > button { flex: none; font-size: 12.5px; padding: 2px 8px; }
 /* how many lines are saved with the deck, and Save all */
+/* who is on screen, voice by voice, and whether both are (SPEC DIALOGUE) */
+.decklight-narr-workspace .nw-onscreen-row { display: flex; flex-wrap: wrap; align-items: end; gap: 4px 10px; padding: 4px 0; }
+.decklight-narr-workspace .nw-body .nw-onscreen-row > label { display: block; flex: 1 1 9em; min-width: 0; }
+.decklight-narr-workspace .nw-onscreen-row select { display: block; width: 100%; margin: 4px 0 0; }
+.decklight-narr-workspace .nw-together { display: flex; align-items: center; gap: 8px; padding: 6px 0 2px; }
+.decklight-narr-workspace .nw-together input { width: auto; margin: 0; }
 .decklight-narr-workspace .nw-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px; margin-top: 6px; border-top: 1px solid #2e3138; }
 .decklight-narr-workspace .nw-saved p { flex: 1; min-width: 12em; margin: 0; font: 400 13px/1.45 system-ui, sans-serif; }
 .decklight-narr-workspace .nw-saved small { flex-basis: 100%; font-size: 12px; color: #9aa1ab; }
@@ -3964,6 +3970,13 @@
 .decklight-character.voice-absent,
 .decklight-character.voice-loading { visibility: hidden; }
 .decklight-character [data-mouth] { visibility: hidden; }
+/* two presenters at once (DIALOGUE): the one at rest, out of the way while the
+   moving overlay is in its place. Opacity, not visibility: the mouth shapes
+   set their own. */
+.decklight-character-rest:is(.rest-away, .rest-empty),
+.decklight:is(.decklight-solo, .decklight-face-full) > .decklight-character-rest { opacity: 0; }
+/* a clip fades in over the still it takes over from, which leaves once it is in */
+.decklight-character-rest.mode-video.rest-away { transition: opacity 0s .12s; }
 .decklight-character[data-viseme="A"] [data-mouth="A"],
 .decklight-character[data-viseme="B"] [data-mouth="B"],
 .decklight-character[data-viseme="C"] [data-mouth="C"],

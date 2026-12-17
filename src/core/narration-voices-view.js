@@ -99,7 +99,11 @@ export function createVoicesView(ctx) {
       const next = { ...(config.narration?.voices ?? {}) };
       config.narration = { ...(config.narration ?? {}) };
       for (const [key, value] of Object.entries(set)) {
-        if (key === 'narration.labels') { if (value) config.narration.labels = true; else delete config.narration.labels; continue; }
+        if (key === 'narration.labels' || key === 'narration.together') {
+          const field = key.slice('narration.'.length);
+          if (value) config.narration[field] = true; else delete config.narration[field];
+          continue;
+        }
         if (key === 'narration.voices') { for (const id of Object.keys(next)) delete next[id]; continue; }
         const id = key.slice('narration.voices.'.length);
         if (value === null) delete next[id]; else next[id] = value;
@@ -120,6 +124,7 @@ export function createVoicesView(ctx) {
     const keep = {};
     if (was.name) keep.name = was.name;
     if (was.onScreen != null) keep.onScreen = was.onScreen;
+    if (was.place != null) keep.place = was.place;
     return { ...keep, ...performer };
   }
 
@@ -365,6 +370,8 @@ export function createVoicesView(ctx) {
   return {
     render,
     give,
+    save,
+    readOnly,
     /** Is one voice's performer being chosen, which is all the view shows? */
     choosing: () => choosing != null,
     /** Does the deck have voices, so Who speaks is this view? */
