@@ -50,7 +50,7 @@ export const ALL = [
   'render', 'player-render',
   'narration-render:live', 'narration-render:picker', 'narration-render:recorded', 'narration-render:segments', 'narration-render:record',
   'record-render', 'review-render',
-  'character-render', 'engine-render:themes', 'engine-render:palette', 'engine-render:narration', 'engine-render:navigation', 'engine-render:handover', 'engine-render:sources', 'engine-render:typing', 'engine-render:blocks', 'engine-render:diagrams', 'engine-render:builds', 'pin-render', 'overflow-render', 'split-render', 'fit-render', 'lines-render', 'figure-render', 'steps-render', 'travel-render', 'conversation-render', 'print-visibility-render',
+  'character-render', 'engine-render:themes', 'engine-render:palette', 'engine-render:narration', 'engine-render:navigation', 'engine-render:handover', 'engine-render:sources', 'engine-render:typing', 'engine-render:blocks', 'engine-render:diagrams', 'engine-render:builds', 'pin-render', 'overflow-render', 'split-render', 'fit-render', 'lines-render', 'figure-render', 'steps-render', 'travel-render', 'conversation-render', 'print-visibility-render', 'drawing-rules-render',
   'strict-render', 'shot-render', 'plugin-render', 'extension-check-render',
   'deckfile-render', 'pdf-render', 'pptx-render', 'import-render', 'starter-render', 'theme-config-render', 'perf-render', 'edit-e2e', 'contrast', 'palette-rules',
 ];
@@ -96,6 +96,8 @@ const RULES = [
   [/^src\/core\/review\.js$/, ['review-render'], 'the review overlay and its anchor resolver'],
   [/^src\/core\/print-visibility\.js$/, ['print-visibility-render', 'pdf-render', 'pptx-render', 'engine-render:builds'],
     'a still finishes the deck\'s own CSS entrances and names what print still does not show: the PDF, the pptx pictures, and the engine\'s loops left alone'],
+  [/^src\/core\/drawing-rules\.js$|^shared\/design-system-rules\.mjs$|^cli\/drawing-fixes\.mjs$/, ['drawing-rules-render', 'edit-e2e'],
+    'a design system\'s drawing rules: each slide measured, what check reads off the print view, and the quick fixes\' edits'],
   [/^src\/core\/overflow\.js$/, ['overflow-render', 'pin-render', 'engine-render:typing', 'engine-render:sources'], 'the overflow guardrail, the pinned-title case, and what clipped says: write mode\'s badge (clipbadge) and the inspector\'s fit row'],
   [/^src\/core\/fit-visual\.js$/, ['overflow-render', 'split-render', 'pin-render', 'pdf-render'], 'a wrapped or split-column diagram shrinking under a long title: the guardrail it answers to, the split and pinned layouts it fits in, and the printed page'],
   [/^src\/core\/(builds-panel|buildlist|build-edit)\.js$/, ['engine-render:builds', 'engine-render:sources', 'engine-render:blocks'], 'the inspector\'s Builds tab and what it writes (buildpanel, buildsettings, buildorder, drawstages, buildselect, contextmenu) and the tab bar it sits in (inspector, inspectortabs)'],

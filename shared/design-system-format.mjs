@@ -29,6 +29,7 @@ import { decodeHtmlEntities } from './html-entities.mjs';
 import { FACE_CORNERS, parseFaceLayout } from './face-layout.mjs';
 import { SEMVER_RE } from './semver.mjs';
 import { migrationShapeProblems, migrationNameProblems, migrationsOf, RENAME_KINDS } from './design-system-migrations.mjs';
+import { rulesOf, rulesPackageProblems, rulesShapeProblems } from './design-system-rules.mjs';
 import { readScales, expandThemes, paletteEntries, offPaletteTokens, offRoleColours, nearestRole, roleToken, COLOUR_TOKENS, WEIGHTS } from './brand-palette.mjs';
 
 /**
@@ -238,6 +239,8 @@ export function readManifest(raw) {
   if (m.recommendedFonts !== undefined && (!Array.isArray(m.recommendedFonts) || !m.recommendedFonts.every((t) => typeof t === 'string'))) {
     at('manifest-field', 'recommendedFonts', 'recommendedFonts must be an array of font names — a font package (name or name@marketplace) or a font-picker stack');
   }
+  // its drawing rules (SPEC DESIGN_SYSTEM_RULES): their shape here, the package held to them in checkPackage
+  for (const msg of rulesShapeProblems(m)) at('manifest-field', 'rules', msg);
   // what a major version renamed (SPEC DESIGN_SYSTEM_MIGRATIONS): its shape here, its names in checkPackage
   for (const p of migrationShapeProblems(m)) at('migration', 'migrations', p.msg);
   return { manifest: m, problems };
@@ -682,6 +685,7 @@ export function checkPackage(pkg) {
 
   // ── a palette of scales, and the themes drawn from it (SPEC BRAND_PALETTE)
   const notes = [];
+  let drawnThemes = [];   // each brand theme's block, for the drawing rules below
   const scaled = manifest.palette && typeof manifest.palette === 'object' && !Array.isArray(manifest.palette);
   if (scaled && prefix && !mp.some((p) => p.rule === 'api-too-new')) {
     const read = readScales(manifest.palette);
@@ -710,6 +714,7 @@ export function checkPackage(pkg) {
       const ex = expandThemes(read, Array.isArray(manifest.themes) ? manifest.themes : [], prefix, { roles, contract });
       problems.push(...ex.problems.map(atKey('themes')));
       notes.push(...ex.notes.map(atKey('themes')));
+      drawnThemes = ex.themes.map((t) => ({ name: t.name, css: t.css }));
       for (const t of ex.themes) {
         if (shipped.has(t.name)) problems.push({ file: 'design-system.json', line: keyLine(pkg.manifest, 'themes'), rule: 'theme-name', msg: `themes: "${t.name}" is a theme decklight ships — a brand theme takes a name of its own` });
       }
@@ -765,6 +770,19 @@ export function checkPackage(pkg) {
         }
       }
     }
+  }
+  // ── its drawing rules: the package keeps to what it holds decks to (SPEC DESIGN_SYSTEM_RULES)
+  const rules = rulesOf(manifest);
+  summary.rules = rules;
+  if (rules) {
+    const tf = templatesPath && files.get(templatesPath);
+    problems.push(...rulesPackageProblems(rules, {
+      who: manifest.name ?? 'the design system',
+      styles: stylesRead ? { file: stylesPath, text: files.get(stylesPath).text ?? '' } : null,
+      templates: tf ? { file: templatesPath, text: tf.text ?? '' } : null,
+      themes: drawnThemes,
+      manifestLine: (key) => keyLine(pkg.manifest, key),
+    }));
   }
   notes.push(...conventionNotes);
   summary.notes = notes;

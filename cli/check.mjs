@@ -57,6 +57,7 @@ import {
   designSystemRefs, packageVerdict, resolveDesignSystemRef, deckDesignSystemVersions, linkedStylesheets, migrationStatus, behindMessage,
 } from './design-system-refs.mjs';
 import { composeRenames, migrationsOf } from '../shared/design-system-migrations.mjs';
+import { readDrawing } from '../shared/design-system-rules.mjs';
 import { markedSources } from './theme-refs.mjs';
 import { parseColor, toOklab } from '../shared/color.mjs';
 import { ON_PALETTE_DISTANCE, offRoleColours, nearestRole, resolveTokenColours } from '../shared/brand-palette.mjs';
@@ -438,6 +439,8 @@ export function checkEntry(ref, verdict) {
     ...(m?.version ? { migrationManifest: { name: m.name, version: m.version, tokenPrefix: m.tokenPrefix, migrations: m.migrations } } : {}),
     // component classes its base styles also give a plain element (SPEC DESIGN_SYSTEMS)
     components: verdict?.summary?.baseStyles?.components ?? {},
+    // its drawing rules (SPEC DESIGN_SYSTEM_RULES): measured by the runtime on the render, so only named here
+    ...(verdict?.summary?.rules ? { rules: verdict.summary.rules } : {}),
     // a palette of scales and its own themes (SPEC BRAND_PALETTE): what off-palette-literal holds slides to
     ...(brand ? { palette: brand.palette.map((e) => ({ ref: e.ref, hex: e.hex, token: e.token })), themes: brand.themes.length, themeNames: brand.themes.map((t) => t.name) } : {}),
     // its roles (SPEC DESIGN_SYSTEM_ROLES): what off-role holds slides to, with each theme's values to name the nearest
@@ -1078,6 +1081,9 @@ export function renderFindings(domHtml, { slides = 0 } = {}) {
     // content the print render does not show, once builds are complete and the
     // deck's own animations finished (src/core/print-visibility.js, #1184): a
     // hole in the PDF. A warning, not an error: the runtime cannot read intent.
+    // drawn outside its design system's rules: the runtime measured each slide where it
+    // is laid out and says each finding on the section (src/core/drawing-rules.js, DESIGN_SYSTEM_RULES)
+    for (const d of readDrawing(attrs['data-drawing'])) out.push(finding(d.level, d.rule, slide, head, d.message));
     const invisible = invisibleSaid(dom.slice(m.start, m.openEnd));
     if (invisible) {
       out.push(finding('warn', 'invisible-in-print', slide, head, invisibleMessage(invisible)));
@@ -1169,6 +1175,12 @@ const USAGE = `usage: decklight check <deck.html> [--no-render] [--json] [--wait
                       stepping and terminals included; from the file alone
                       under --no-render, which skips those), and a deck whose
                       runtime never mounted
+    its design system on a deck whose design system states drawing rules
+                      (weights, corners, borders, shadows), what a slide
+                      itself draws outside them, measured on the render at the
+                      size it reaches on the slide: type-weight, box-radius,
+                      box-stroke and box-shadow (warnings), box-align and
+                      box-component (hints)
     hints             the same words on boxes on several slides in different
                       colours: one idea, worth one concept (SVG_DIAGRAMS) · an
                       SVG diagram with no build, landing all at once
@@ -1227,7 +1239,12 @@ export async function checkOnce(src, deck, { render, wait }) {
         `the deck could not be rendered — ${String(e.message ?? e).split('\n')[0]}`));
     }
   }
-  return { findings: sortFindings(findings), slides };
+  // drawing rules are measured, never read off the file: without a render they are not checked, and that is said
+  let unmeasured = [];
+  if (!render) {
+    try { unmeasured = [...deckDesignSystems(html)].filter(([, sys]) => sys.rules).map(([name]) => name); } catch { /* an unreadable design system says so itself */ }
+  }
+  return { findings: sortFindings(findings), slides, unmeasured };
 }
 
 /** A one-shot Chrome per render: `--dump-dom` under a virtual-time budget. */
@@ -1277,6 +1294,7 @@ export async function checkMain(args = [], { watchOpts = {} } = {}) {
   const once = await checkOnce(src, deck, { render: bin ? oneShot(bin) : null, wait });
   if (!once) { console.error(`decklight check: could not read ${deck}`); return 1; }
   const { findings: ordered, slides } = once;
+  for (const name of once.unmeasured ?? []) notes.push(`check: ${name}'s drawing rules were not measured — weights, corners, borders and shadows need a render`);
   const errors = ordered.filter((f) => f.level === 'error').length;
   if (json) {
     console.log(JSON.stringify(ordered, null, 2));

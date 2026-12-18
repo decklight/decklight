@@ -19,6 +19,8 @@
  *
  *   overflow          content clipped (measured now, every slide)
  *   dense             crowded past SLIDE_DENSITY (density.js, the same count)
+ *   type-weight, box-radius, box-stroke, box-shadow, box-align, box-component
+ *                     drawn outside its design system's rules (drawing-rules.js, DESIGN_SYSTEM_RULES)
  *   split-conflict    data-layout="split" fighting a flex shell
  *   clicks-vs-builds  [click] markers that do not match the build clicks (the engine's count)
  *   missing-media     an image or a video that did not load
@@ -73,7 +75,9 @@
  * finding does. Both are REVIEWED first (#907, fixreview.js): the fix is held
  * as a candidate, shown beside the deck as it is, and lands only as far as
  * the author approves it; Settings → Review quick fixes turns that off. ⌘⇧⏎ fixes every row of a rule whose fix is safe to batch
- * (renamed roles). A row with neither says so.
+ * (renamed roles, and a design system's weights, corners and borders, whose
+ * edits the PAGE sends: it measured the scale each value is drawn at). A row
+ * with neither says so.
  *
  * The panel DOCKS like the others (dock.js: float, left, right, bottom, one
  * slot per deck), stays open across the reload an edit causes, refreshes
@@ -98,6 +102,7 @@ import { aiIcon } from './aiicon.js';
 import { IS_MAC } from './undo-chord.js';
 import { deckFetch } from './session.js';
 import { finishAuthorAnimations, invisibleContent } from './print-visibility.js';
+import { drawingEdits } from './drawing-rules.js';
 import { invisibleMessage, invisibleSaidOf } from '../../shared/invisible-in-print.mjs';
 import { TOAST } from './durations.js';
 
@@ -106,6 +111,8 @@ const FIX_ALL_CHORD = IS_MAC ? '⌘⇧⏎' : 'Ctrl+⇧Enter';
 
 /** One finding, shaped like the CLI's (`--json`), so the two read alike. */
 const finding = (level, rule, slide, title, message) => ({ level, rule, slide, title, message });
+/** What the quick fix of a drawing rule is called on its row (DESIGN_SYSTEM_RULES). */
+const DRAWING_FIX_LABEL = { 'type-weight': 'Use the brand\'s weight', 'box-radius': 'Use the brand\'s corner', 'box-stroke': 'Use the brand\'s border' };
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -188,6 +195,8 @@ const fixSubject = (f) => `fix: ${f.rule}${f.slide ? ` on ${slideCalled(f)}` : '
 
 export function createDeckCheck({
   root, overlays, toast = () => {}, instance, runtime, goto, measureOverflow, labelOverflows = () => [], slideTitle,
+  // what a slide draws outside its design system's rules (drawing-rules.js): `[{ rule, level, message, items }]`
+  drawing = () => [],
   suggestions = () => [], accept = () => null,
   agentFindings = () => [],
   // the deck's own print view (`?print`, in the theme on screen), loaded off-screen for invisible-in-print
@@ -353,6 +362,11 @@ export function createDeckCheck({
       // what the print view does not show (read off-screen, readPrint): the element named, as check says it
       const hole = printed?.get(n);
       if (hole) out.push({ ...finding('warn', 'invisible-in-print', n, title, hole.message), ...(hole.node ? { node: hole.node } : {}) });
+      // off its design system's drawing rules (DESIGN_SYSTEM_RULES), measured now; what a quick fix can rewrite rides on the row
+      for (const d of drawing(sec)) {
+        const edits = drawingEdits(sec, n, d);
+        out.push({ ...finding(d.level, d.rule, n, title, d.message), ...(d.items[0]?.el ? { node: d.items[0].el } : {}), ...(edits.length ? { drawingEdits: edits } : {}) });
+      }
       const dense = slideDensity(sec);
       if (dense.length) add('warn', 'dense', `crowded: ${dense.join(', ')}. Split it rather than shrink it`);
       if (sec.hasAttribute('data-split-conflict')) {
@@ -436,6 +450,16 @@ export function createDeckCheck({
    */
   function fixOf(f) {
     const quick = quickFix();
+    // a drawing rule's fix is the page's to say: it measured the scale each value is written at (DESIGN_SYSTEM_RULES)
+    if (f.drawingEdits && quick) {
+      return {
+        label: DRAWING_FIX_LABEL[f.rule] ?? 'Use the brand\'s value', batch: true, agent: false,
+        run: (all = false) => quick({
+          rule: f.rule, slide: f.slide, all, review: true,
+          edits: all ? rows.filter((r) => r.rule === f.rule && r.drawingEdits).flatMap((r) => r.drawingEdits) : f.drawingEdits,
+        }),
+      };
+    }
     if (f.fix && quick) {
       const ref = f.fix.ref ?? f.fix.name ?? null;
       return {

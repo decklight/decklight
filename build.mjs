@@ -218,7 +218,13 @@ if (leaked.length) throw new Error('editor modules in presenter: ' + leaked.join
 // listens, where the two stand, and the choice in the Narration panel. A viewer
 // sees both, so it ships with the rest of the narration. About 14 KB, with 860
 // bytes left before it.
-const PRESENTER_MAX_BYTES = 996_000;
+// Raised from 996 KB for a design system's drawing rules (#1403): each slide
+// measured against the weights, corners, borders and shadows its design system
+// states. `decklight check` reads the result off the presenter's own print
+// view, and Check deck… lists it with no edit server, so the measuring cannot
+// live in the editor. About 11 KB, and it runs only on a deck whose design
+// system states rules.
+const PRESENTER_MAX_BYTES = 1_008_000;
 const presenterBytes = statSync(presenter).size;
 if (presenterBytes > PRESENTER_MAX_BYTES) {
   throw new Error(`dist/decklight.js is ${presenterBytes} bytes, over its ${PRESENTER_MAX_BYTES}-byte ceiling:`

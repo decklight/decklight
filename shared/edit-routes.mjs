@@ -45,7 +45,7 @@ export const EDIT_ROUTES = Object.freeze({
   }),
   postCheckFix: route('POST', 'check/fix', {
     rule: 'string', 'slide?': 'integer', 'all?': 'boolean', 'ref?': 'string', 'agent?': 'string',
-    'review?': 'boolean',
+    'review?': 'boolean', 'edits?': 'array',
   }),
   postAgentStop: route('POST', 'agent/stop'),
   postAgentPrefer: route('POST', 'agent/prefer', { agent: 'string' }),

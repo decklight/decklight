@@ -38,6 +38,7 @@ import { escapeHtml } from '../shared/escape.mjs';
 import { SVG_PICTURE_HEADERS } from './svg-picture.mjs';
 import { DESIGN_SYSTEM_API_VERSION, ASSET_EXTENSIONS, tokenPrefixOf } from '../shared/design-system-format.mjs';
 import { pendingMigrations, composeRenames, findRenamed, majorOf, applyRenames, RENAME_KINDS } from '../shared/design-system-migrations.mjs';
+import { rulesOf } from '../shared/design-system-rules.mjs';
 import { configBlock, isDeck } from './runtime-link.mjs';
 import { configHome, loadRegistry, loadCatalog, MarketplaceError, NAME_RE } from './marketplace.mjs';
 import {
@@ -382,6 +383,8 @@ export function designSystemMeta(verdict) {
     // …and the fonts (SPEC FONTS) — the font picker lists them first
     recommendedFonts: Array.isArray(m.recommendedFonts) ? m.recommendedFonts.filter((t) => typeof t === 'string') : [],
     templates: (verdict.summary?.templates ?? []).map(({ id, title, slots }) => ({ id, title, slots })),
+    // its drawing rules (SPEC DESIGN_SYSTEM_RULES): what the page measures each slide against, and decklight check reads
+    ...(rulesOf(m) ? { rules: rulesOf(m) } : {}),
   };
 }
 

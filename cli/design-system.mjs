@@ -185,6 +185,17 @@ export function reportLines(dir, r) {
       out.push(`  theme                ${t.name} (${t.mode}) — ${t.stated.length} token${t.stated.length === 1 ? '' : 's'} stated${via ? ` (${via} through roles)` : ''}, ${t.chosen.length} chosen from the palette`
         + `${roles.length ? `, every role set` : ''}`);
     }
+    // its drawing rules (SPEC DESIGN_SYSTEM_RULES): what decklight check holds a deck on it to
+    if (s.rules) {
+      const said = [
+        s.rules.weights ? `weights ${s.rules.weights.join(', ')}` : null,
+        s.rules.radius !== null ? `corner ≤ ${s.rules.radius} px` : null,
+        s.rules.stroke !== null ? `border ≤ ${s.rules.stroke} px` : null,
+        s.rules.shadow ? 'no shadows' : null,
+        s.rules.box ? `box .${s.rules.box}` : null,
+      ].filter(Boolean);
+      out.push(`  rules                ${said.join(' · ')}${s.rules.radius !== null || s.rules.stroke !== null ? ` (of a ${s.rules.frameWidth} px frame)` : ''}`);
+    }
     for (const m of s.migrations ?? []) {
       out.push(`  migration            ${m.version} — ${m.renames} rename${m.renames === 1 ? '' : 's'}${m.skill ? ` · skill ${m.skill}` : ''}`);
     }
