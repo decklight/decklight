@@ -2072,9 +2072,17 @@ test('a turn of a dialogue: its take is slide-NN-KK-tT.wav, its words the notes\
   assert.equal((await manifest({ 1: { segments: [], turns: ['slide-01-01-t1.wav', 'slide-01-01-t3.wav', '../x.wav'] } })).ok, true);
   const read = () => JSON.parse(readFileSync(path.join(me, 'manifest.json'), 'utf8')).slides[0].turns;
   assert.deepEqual(read(), [{ file: 'slide-01-01-t1.wav', words: 'Ask this.' }, { file: 'slide-01-01-t3.wav', words: 'Close it.' }]);
+  for (const n of [1, 3]) writeFileSync(path.join(me, `slide-01-01-t${n}.mp4`), 'film');
+  await manifest({ 1: { segments: [], turns: ['slide-01-01-t1.wav', 'slide-01-01-t3.wav'] } });
+  assert.deepEqual(read().map((t) => t.face), [true, true]);
+  const { tracks } = await (await fetch(`${base}/deck/edit/narration/tracks`)).json();
+  assert.deepEqual(tracks.find((t) => t.dir === 'voices/me')?.faces, [1]);
   // the first turn taken again alone: the third stands
+  await record('kind=wav&seg=1&turn=1', 'new audio');
   assert.equal((await manifest({ 1: { segments: [], turns: ['slide-01-01-t1.wav'] } })).ok, true);
-  assert.deepEqual(read(), [{ file: 'slide-01-01-t1.wav', words: 'Ask this.' }, { file: 'slide-01-01-t3.wav', words: 'Close it.' }]);
+  assert.deepEqual(read(), [{ file: 'slide-01-01-t1.wav', words: 'Ask this.' }, { file: 'slide-01-01-t3.wav', face: true, words: 'Close it.' }]);
+  assert.ok(!existsSync(path.join(me, 'slide-01-01-t1.mp4')));
+  assert.ok(existsSync(path.join(me, 'slide-01-01-t3.mp4')));
 });
 
 // #1392: the joined track is ready to play with the character once it is built

@@ -11,7 +11,7 @@
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { CLICK_MARK, hasWords, spoken, stripAudioTags, voicedPauses } from '../../shared/sentences.mjs';
 import { TONES, cutNote } from '../../shared/tone-cue.mjs';
-import { beatPerformers, beatPresence, deckVoices, performedBy, trackCues, voiceLabel, voiceStyle, wantsLabels } from '../../shared/voice-marks.mjs';
+import { beatPerformers, beatPresence, deckVoices, hasAi, trackCues, voiceLabel, voiceStyle, wantsLabels } from '../../shared/voice-marks.mjs';
 import { BROWSER_ENGINE, browserPing, speakSentence } from './browser-voice.js';
 import { createCharacter } from './character.js';
 import { withPair } from '../../shared/together.mjs';
@@ -346,10 +346,10 @@ export function createLiveVoice(nx) {
       return m?.slides?.[slide - 1]?.face === true ? m : null;
     },
     // the frame a filmed voice rests on while the other presenter speaks
-    async restingFace({ id, dir }, slide, beat) {
+    async restingFace({ id, dir, turn }, slide, beat) {
       if (!showMyFace) return null;
       await savedLines.load();
-      const at = savedLines.restOf(id, dir, slide, beat);
+      const at = savedLines.restOf(id, dir, slide, beat, turn);
       return at && { src: `${at.dir}/${at.stem}.mp4`, end: at.end, settings: at.manifest };
     },
   });
@@ -417,9 +417,7 @@ export function createLiveVoice(nx) {
   // A deck with `narration.voices` sends each beat to the voice its notes name.
   // A deck without them never reaches any of this: `performersOf` is null and
   // every request is `liveVoiceRequest()`, as it always was, so its clips keep
-  // their keys. What the live voice cannot perform yet (a recorded voice's
-  // take, which the joined track brings, or any AI voice when only the
-  // browser speaks) is said by the voice chosen in the picker.
+  // their keys.
   // read again when the panel writes a voice (it replaces `narration.voices`)
   let voicesSeen, voicesRead = null;
   let performersMemo = new WeakMap();
@@ -439,7 +437,7 @@ export function createLiveVoice(nx) {
   function probeVoiceEngines() {
     const voices = voicesOfDeck();
     if (!voices || onBrowser()) return;
-    for (const e of new Set(voices.filter((v) => performedBy(v) === 'ai').map((v) => v.engine))) {
+    for (const e of new Set(voices.filter(hasAi).map((v) => v.engine))) {
       if (e === liveEngine || engineCaps.has(e)) continue;
       engineCaps.set(e, null);
       deckFetch(forEngine(PING_URL, e)).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((p) => {
@@ -473,9 +471,8 @@ export function createLiveVoice(nx) {
   const turnsOf = (sl) => notesTurnsOf(instance._sections?.[sl - 1]?.querySelector('aside.notes'), voicesOfDeck());
   // ── the lines saved with the deck (SPEC DIALOGUE) ────────────────────────
   // A deck with voices plays each line from the audio saved for it when that
-  // is in step with the notes (the joined track's, else the take in its
-  // voice's own folder), and generates the rest as it is said. A recorded
-  // voice with no take of a line is read by nobody: the narration holds there.
+  // is in step with the notes. Only a recording-only voice with no take
+  // has to wait for the presenter. Other missing lines use their own AI.
   const savedLines = createSavedLines({
     voices: () => voicesOfDeck(), tracks: () => narrSets,
     loadManifest: (url) => nx.loadManifest(url), audioUrl: (url) => nx.bundledAudio?.(url) ?? url,
@@ -511,9 +508,9 @@ export function createLiveVoice(nx) {
       const parts = turns?.[seg] ?? [{ text, ...(who[seg] ?? performerOfDefault(voices)) }];
       const beat = { n: sl, k, count, text, voice: who[seg]?.id ?? voices[0].id, parts };
       return parts.map((p, i) => {
-        const file = savedLines.fileOf(beat, i);
-        const lack = file ? null : performedBy(p.entry) === 'recorded' ? 'take' : canGenerate() ? null : 'bridge';
-        return { text: p.text, id: p.id, said: p.said, entry: p.entry, file, lack };
+        const line = savedLines.lineOf(beat, i);
+        const lack = line.file ? null : p.entry?.dir && !hasAi(p.entry) ? 'take' : canGenerate() ? null : 'bridge';
+        return { text: p.text, id: p.id, said: p.said, entry: p.entry, ...line, lack };
       });
     });
     linesMemo.set(aside, { html, voices, tag, lines });
@@ -558,7 +555,12 @@ export function createLiveVoice(nx) {
   /** Is sentence `i` of a step's plan (stepAudio) one of your lines? */
   const isYours = (plan, i) => { const me = yourVoice(); return !!me && plan.whoOf?.[i] === me; };
   /** Who is on screen while voice `said` speaks, with the other presenter when the deck shows two (DIALOGUE). */
-  const presenceFor = (said) => withPair(beatPresence(voicesOfDeck(), said), config.narration, said, yourVoice());
+  const presenceFor = (said, file = null, turn = 0) => {
+    const { slide } = instance.state;
+    const p = beatPresence(voicesOfDeck(), said, showMyFace && !!file?.film);
+    return withPair(p, config.narration, said, yourVoice(), turn, (side) => showMyFace
+      && !!slideLines(slide)?.some((b) => b?.some((l) => l.said === side.id && l.filmed)));
+  };
   /** Who is on screen while you say your line: the deck's character listens, your camera is not filmed. */
   function yourPresence(id = yourVoice()) {
     const p = presenceFor(id);
@@ -677,7 +679,7 @@ export function createLiveVoice(nx) {
       if (m?.recorder !== 'dialogue') { character.presence(null); return; }
       // the speaker changes inside the file at each turn (and, for a whole
       // slide's file, each beat): followed by the time the audio is at
-      const cues = trackCues(m.slides?.[beat.slide - 1], Number(beat.segment) || null, m.gap);
+      const cues = trackCues(m.slides?.[beat.slide - 1], Number(beat.segment) || null, m.gap, true);
       if (!cues.length) { character.presence(presenceFor(null)); return; }
       let shown = -1;
       const follow = () => {
@@ -685,7 +687,17 @@ export function createLiveVoice(nx) {
         const t = narrAudio?.currentTime ?? 0;
         let k = 0;
         while (k + 1 < cues.length && cues[k + 1].at <= t) k++;
-        if (k !== shown) { shown = k; character.presence(presenceFor(cues[k].said)); }
+        if (k === shown) return;
+        shown = k;
+        const cue = cues[k];
+        const dir = beat.track.dir;
+        const film = cue.face && cue.file ? `${dir}/${cue.file.replace(/\.\w+$/, '.mp4')}` : null;
+        const file = { dir, file: cue.file, film, settings: film ? m : null, clipStart: cue.at };
+        character.presence(presenceFor(cue.said, file, cue.turn));
+        if (cue.file && character.mode !== 'off') {
+          character.attachAudio(narrAudio);
+          character.beginSlide(file, beat.slide, null, `${dir}/${cue.file}`, beat.beat);
+        }
       };
       follow();
       if (cues.length > 1 && narrAudio) {
@@ -703,7 +715,7 @@ export function createLiveVoice(nx) {
   const beatRequest = (sl, seg) => voiceRequest(beatVoice(sl, seg)?.entry);
   /** The request a voice of the deck is sent with (its config `entry`), as `beatRequest`. */
   function voiceRequest(entry) {
-    if (performedBy(entry) !== 'ai' || !liveFound || onBrowser()) return liveVoiceRequest();
+    if (!hasAi(entry) || !liveFound || onBrowser()) return liveVoiceRequest();
     // Another engine than the bridge's own is asked for by name, as the
     // bridge allows; once it has said it cannot speak it (probeVoiceEngines),
     // the picker's voice says the beat. Until it has said whether that engine
@@ -1369,19 +1381,13 @@ export function createLiveVoice(nx) {
           // and the fallback animates until it does.
           // a deck in several voices: who is on screen while this sentence is said (DIALOGUE)
           const by = performersOf(sl) ? plan.saidOf?.[i] : undefined;
-          if (by !== undefined) character.presence(presenceFor(by));
+          if (by !== undefined) character.presence(presenceFor(by, file, plan.turnOf[i]));
           // a talking head rests while another voice speaks: it is not handed that voice's line
           if (character.mode !== 'off' && !(character.listening && character.mode === 'video')) {
             character.attachAudio(narrAudio);
             if (!file) character.beginSentence(key, clip, said, { slide: sl, beat: step + 1 });
             // a saved beat brings its own lip-sync and its filmed face, read beside its file
-            else if (file.seg !== undefined) character.beginSlide({ dir: file.dir }, sl, file.seg, file.url, step + 1);
-            // a saved turn has neither beside it: its mouth is read from its audio
-            else {
-              deckFetch(file.url).then((r) => (r.ok ? r.blob() : null)).then((blob) => {
-                if (blob && !stale() && narrAudio?.src && releaseLiveClip === release) character.beginSentence(key, { url: file.url, blob }, said, { slide: sl, beat: step + 1 });
-              }).catch(() => { /* the audio plays without a mouth */ });
-            }
+            else character.beginSlide(file, sl, file.seg, file.url, step + 1);
           }
           // Both handlers cleared BEFORE the src moves: narrAudio is one shared
           // element across live and recorded playback, and a handler left behind
@@ -1425,6 +1431,12 @@ export function createLiveVoice(nx) {
         release();
         if (releaseLiveClip === release) releaseLiveClip = null;
         if (stale()) return;
+        if (failed && file.from === 'take' && canGenerate() && hasAi(voicesOfDeck()?.find((v) => v.id === plan.saidOf[i]))) {
+          // A WAV can be removed between reading the manifest and playback.
+          for (let j = i; j <= end; j++) plan.fileOf[j] = null;
+          i--;
+          continue;
+        }
         if (failed) {
           nx.stopNarration(`🔇 ${file.dir}/${file.file} would not load — auto-advance stopped · press the tilde key for messages`);
           return;

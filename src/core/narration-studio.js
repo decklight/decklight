@@ -12,7 +12,8 @@ import {
 } from '../../shared/face-layout.mjs';
 import { CLICK_MARK, canonMarks, hasWords, stripPauses, writtenMarks } from '../../shared/sentences.mjs';
 import { TONES } from '../../shared/tone-cue.mjs';
-import { beatPerformers, deckVoices, performedBy } from '../../shared/voice-marks.mjs';
+import { lineSaid } from '../../shared/saved-lines.mjs';
+import { beatPerformers, deckVoices, hasAi } from '../../shared/voice-marks.mjs';
 import { TOAST } from './durations.js';
 import {
   workspaceButton, workspaceChoice, workspaceGroup, workspaceSegments, workspaceSelect,
@@ -137,15 +138,17 @@ export function createStudio(nx) {
     // what is saved with the deck, as the deck in the browser plays it: asked for, then shown
     lines: () => {
       if (!savedSeen()) return null;
+      const parts = [];
       let saved = 0, total = 0;
       for (let sl = 1; sl <= instance.state.totalSlides; sl++) {
         for (const beat of nx.slideLines(sl) ?? []) {
           if (!beat) continue;
+          parts.push(...beat);
           total++;
           if (beat.every((line) => line.file?.from === 'joined')) saved++;
         }
       }
-      return { saved, total };
+      return { saved, total, parts };
     },
     myDir: () => (nx.savedLines.joinedDir ?? 'voices/dialogue').replace(/dialogue$/, 'me'),
     refreshSaved: () => nx.savedLines.refresh(),
@@ -174,7 +177,16 @@ export function createStudio(nx) {
   }
 
   // The Record button's own choices: open or not, and how much of the deck a take covers.
-  let recordMenu = false, recordScope = 'this';
+  let recordMenu = false, recordScope = 'this', recordVoice = null;
+  const recordingVoice = (list) => list?.find((v) => v.id === recordVoice) ?? list?.find((v) => v.dir) ?? list?.[0];
+  function recordingFolder(v) {
+    if (v.dir) return v.dir;
+    const root = (nx.savedLines.joinedDir ?? 'voices/dialogue').replace(/dialogue$/, '');
+    const taken = (dir) => deckVoices(config.narration).some((other) => sameDir(other.dir, dir)) || narrKnown.has(dir);
+    let dir = root + 'me';
+    for (let i = 1; taken(dir); i++) dir = root + 'me-' + v.id + (i > 1 ? '-' + i : '');
+    return dir;
+  }
   const SCREEN_SAID = { camera: 'My camera', cartoon: 'Cartoon character', head: 'Talking head', nobody: 'Nobody' };
 
   function switchWorkspace(tab) {
@@ -183,7 +195,7 @@ export function createStudio(nx) {
     if (tab === 'Presenter') {
       const camera = workspaceCamera();
       // a voice of the deck that the camera shows has its footage to place and clean up, whatever track is chosen
-      const filmedVoice = deckVoices(config.narration)?.some((v) => v.onScreen === 'camera');
+      const filmedVoice = deckVoices(config.narration)?.some((v) => v.onScreen === 'camera' || (v.dir && camera && sameDir(v.dir, camera.dir)));
       openFacePlacement('studio', 'slide', filmedVoice || (nx.showMyFace && (!nx.narrSet || nx.narrSet === camera)) ? camera : null);
     } else renderNarr('studio');
   }
@@ -201,15 +213,8 @@ export function createStudio(nx) {
     rememberTracks(await nx.knownTracks());
     if (panel !== nx.narrEl || nx.workspaceTab !== back || sl !== instance.state.slide) return;
     const voice = workspaceTrack();
-    const t = into ?? (isMine(voice) ? voice : narrSets.find(isMine));
-    // a line of one voice's part is recorded around that voice's other beats
-    // on the slide; with one of them missing, all of its lines here are read
-    if (into && beat != null) {
-      const others = nx.recorder.partPlan(sl, into.dir).filter((b, i) => !b.partner && !b.turn && i !== beat);
-      const held = await Promise.all(others.map((b) => deckFetch(savedBeatUrl(sl, into, b.file ?? 1, 'wav')).then((r) => r.ok, () => false)));
-      if (panel !== nx.narrEl || sl !== instance.state.slide) return;
-      if (held.includes(false)) { beat = null; toast(`Slide ${sl} has no take of ${into.label}'s other lines yet: read them all.`, TOAST.read); }
-    }
+    const part = into?.voice ?? recordingVoice(deckVoices(config.narration));
+    const t = into ?? (part ? { dir: recordingFolder(part), label: part.name } : isMine(voice) ? voice : narrSets.find(isMine));
     recordMenu = false;
     renderNarr(nx.narrView);
     nx.recorder.priorWorkspaceRange = nx.synthRecorder.recRange;
@@ -217,7 +222,7 @@ export function createStudio(nx) {
     nx.synthRecorder.recRange = scope === 'all' ? null : scope === 'rest' && sl < last ? `${sl}-${last}` : String(sl);
     nx.recorder.micRedo = beat == null ? null : { sl, i: beat };
     nx.openMicRecorder({
-      dir: t?.dir, label: t?.label, only: scope === 'this' ? [sl] : null, workspace: back, autostart: !setup,
+      dir: t?.dir, label: t?.label, voice: part?.id, only: scope === 'this' ? [sl] : null, workspace: back, autostart: !setup,
       again: !!knownOf(t)?.slides?.includes(sl),
     });
   }
@@ -334,14 +339,19 @@ export function createStudio(nx) {
       b.setAttribute('aria-label', `${label.split(/[ …]/)[0]} ${said} (${name})`);
       return b;
     };
-    if (performedBy(entry) === 'ai') {
+    const line = nx.slideLines(slide)?.[i]?.[(turn ?? 1) - 1];
+    if (hasAi(entry) && !line?.recorded) {
       // a beat with a turn nobody has recorded cannot be put together yet
       const gap = turn && nx.synthRecorder.dialogueOut.find((d) => d.slide === slide && d.beat === beat && d.why === 'missing' && !d.said);
       const alone = joinedTrack()?.slides?.includes(slide) ?? false;
-      return button(`Regenerate${of}…`, () => {
+      const regenerate = button(`Regenerate${of}…`, () => {
         nx.narrConfirm = { slides: [slide], line: { slide, beat, turn, said, name, voice: entry.voice ?? entry.voiceId, engine: engineName(entry.engine), chars: stripPauses(text ?? '').length, alone } };
         renderNarr('card');
       }, offline || (gap ? `Record ${deckVoices(config.narration).find((v) => v.id === gap.voice)?.name ?? gap.voice}'s turn first` : ''));
+      if (!entry.dir) return regenerate;
+      const at = nx.recorder.partPlan(slide, entry.dir).findIndex((b) => b.seg === i && !b.partner && (b.turn ?? null) === turn);
+      return [regenerate, at >= 0 && button('Record' + of,
+        () => workspaceRecord({ beat: at, into: { dir: entry.dir, label: name, voice: entry } }), offline || nx.micUnavailable())];
     }
     if (!entry.dir) return null;   // nobody performs it
     const t = narrSets.find((x) => sameDir(x.dir, entry.dir)) ?? { dir: entry.dir, label: name, ext: 'wav', segments: true };
@@ -355,8 +365,8 @@ export function createStudio(nx) {
     }
     const at = nx.recorder.partPlan(slide, entry.dir).findIndex((b) => b.seg === i && !b.partner && (b.turn ?? null) === turn);
     if (at < 0) return null;
-    return button((known?.slides?.includes(slide) ? 'Retake' : 'Record') + of,
-      () => workspaceRecord({ beat: at, into: { ...t, label: name } }), offline || nx.micUnavailable());
+    return button((line?.recorded || known?.slides?.includes(slide) ? 'Retake' : 'Record') + of,
+      () => workspaceRecord({ beat: at, into: { ...t, label: name, voice: entry } }), offline || nx.micUnavailable());
   }
   /** The joined track, as the edit server listed it, or null before one is built. */
   const joinedTrack = () => [...narrKnown.values()].find((k) => k.joined) ?? null;
@@ -487,6 +497,12 @@ export function createStudio(nx) {
         const who = Object.assign(document.createElement('small'), { className: 'nw-beat-voice', textContent: 'said by ' + said });
         if (speaker.id !== speaker.said) who.title = `Nobody performs ${speaker.id}: V → Who speaks → Choose…`;
         meta.append(who);
+        const lines = own && savedSeen() && nx.slideLines(slide)?.[i];
+        if (lines) {
+          const status = (l) => l.id === nx.yourVoice?.() ? 'you say it live' : lineSaid(l);
+          who.textContent = lines.map((l, j) => (lines.length > 1 ? `Turn ${j + 1} · ${name(l.said)}` : 'said by ' + said)
+            + ' · ' + status(l)).join(' / ');
+        }
       }
       const rule = rules.find((r) => r.from === i + 1);
       if (rule) meta.append(Object.assign(document.createElement('small'), { textContent: 'on screen · ' + (faceValue(rule) || 'corner') }));
@@ -497,7 +513,7 @@ export function createStudio(nx) {
           meta.append(listenButton('Listen to beat ' + (i + 1), () => savedBeatUrl(slide, t, file, ext)));
         } else if (plan.length === 1) meta.append(listenButton('Listen to this slide', () => savedSlideUrl(slide, t)));
       }
-      if (own && take >= 0 && speaker) meta.append(...lineActions(slide, i, plan[take], speaker, deckVoiceList).filter(Boolean));
+      if (own && take >= 0 && speaker) meta.append(...lineActions(slide, i, plan[take], speaker, deckVoiceList).flat().filter(Boolean));
       if (!own && canRetake && take >= 0 && !isMine(t) && recorded?.engine && ext === 'wav' && notesSegs(slide).every(hasWords)) {
         meta.append(workspaceButton('Regenerate…', () => armRevoice(t, [slide], { file: plan[take].file, seg: i }), revoiceWhy(t)));
       }
@@ -673,6 +689,9 @@ export function createStudio(nx) {
       writeJson(nx.MIC_PREFS, { ...readJson(nx.MIC_PREFS, {}), face: on });
       renderNarr(nx.narrView);
     };
+    const voices = deckVoices(config.narration);
+    if (voices) menu.append(workspaceSelect('Record the part of', voices.map((v) => [v.id, v.name]),
+      recordingVoice(voices).id, (id) => { recordVoice = id; }));
     const how = document.createElement('div');
     how.className = 'nw-choices';
     how.setAttribute('role', 'radiogroup');

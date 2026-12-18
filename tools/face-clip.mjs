@@ -51,9 +51,12 @@ export async function updateTrackFace(dir, { key, zoom, crop, spill }) {
 
 export async function sampleTrackScreen(dir, manifest, crop = manifest?.faceCrop) {
   for (const [i, slide] of (manifest?.slides ?? []).entries()) {
-    if (!slide?.face) continue;
+    if (!slide) continue;
     const stem = 'slide-' + String(i + 1).padStart(2, '0');
-    const clips = [stem, ...(slide.segments ?? []).map((_, j) => stem + '-' + String(j + 1).padStart(2, '0'))];
+    const parts = [...(slide.segments ?? []), ...(slide.turns ?? []), ...(slide.voices ?? []).flatMap((v) => v.turns ?? [])];
+    const clips = parts.filter((p) => p?.face ?? slide.face).map((p) => p.file?.replace(/\.\w+$/, ''))
+      .filter((name) => /^slide-\d+-\d+(?:-t\d+)?$/.test(name));
+    if (slide.face) clips.unshift(stem);
     const file = clips.map((name) => join(dir, name + '.mp4')).find(existsSync);
     if (!file) continue;
     const rgba = await runAsync('ffmpeg', ['-v', 'error', '-i', file, '-frames:v', '1', '-vf',

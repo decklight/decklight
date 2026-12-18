@@ -172,8 +172,11 @@ export function deckVoices(narration) {
   return out.length ? out : null;
 }
 
+/** A recording folder and an AI performer may coexist. */
+export const hasAi = (entry) => !!(entry?.engine && (entry.voice || entry.voiceId));
+
 /** Who performs a voice: `recorded` (a track of its own), `ai` (an engine's voice), or null for nobody. */
-export const performedBy = (entry) => (entry?.dir ? 'recorded' : entry?.engine && (entry.voice || entry.voiceId) ? 'ai' : null);
+export const performedBy = (entry) => (entry?.dir ? 'recorded' : hasAi(entry) ? 'ai' : null);
 
 /**
  * The voice that says each beat of a slide, as the deck can perform it: the
@@ -212,14 +215,20 @@ export function performerOf(voices, id) {
  * A beat in turns changes at each turn; a whole slide at each beat, as far as
  * the beats' lengths (`dur`) are written, and `gap` apart.
  */
-export function trackCues(entry, segment = null, gap = 0.35) {
+export function trackCues(entry, segment = null, gap = 0.35, details = false) {
   const beats = entry?.voices ?? [];
   const out = [];
   let t = 0;
-  for (const b of segment ? [beats[segment - 1]] : beats) {
+  for (const [j, b] of (segment ? [beats[segment - 1]] : beats).entries()) {
     if (!b) break;
-    if (b.turns?.length) for (const x of b.turns) out.push({ at: Math.round((t + x.at) * 1000) / 1000, said: x.said ?? null });
-    else out.push({ at: Math.round(t * 1000) / 1000, said: b.said ?? null });
+    const k = segment || j + 1;
+    const lines = b.turns?.length ? b.turns : [b];
+    for (const [i, line] of lines.entries()) {
+      const cue = { at: Math.round((t + (line.at ?? 0)) * 1000) / 1000, said: line.said ?? null };
+      if (details) Object.assign(cue, { beat: k, turn: lines.length > 1 ? i + 1 : null, face: line.face,
+        file: line.file ?? entry.segments?.[k - 1]?.file ?? entry.file });
+      out.push(cue);
+    }
     if (!(b.dur > 0)) break;
     t += b.dur + gap;
   }
@@ -237,8 +246,9 @@ export function trackCues(entry, segment = null, gap = 0.35) {
  *   { kind: 'deck', listening }         the deck as it is (a deck with no presence per voice)
  * and null for a deck with no voices, which is shown exactly as before.
  */
-export function beatPresence(voices, said) {
+export function beatPresence(voices, said, filmed = false) {
   if (!voices?.length) return null;
+  if (filmed) return { kind: 'camera' };
   if (!voices.some((v) => v.onScreen != null)) return { kind: 'deck', listening: said != null && said !== voices[0].id };
   const on = voices.find((v) => v.id === said)?.onScreen;
   if (on === 'camera') return { kind: 'camera' };
@@ -274,8 +284,7 @@ export function voicesConfigProblems(narration) {
     if (!v || typeof v !== 'object' || Array.isArray(v)) { out.push(`"narration.voices.${id}" is not an object ({ "dir": … } or { "engine": …, "voice": … }): it is ignored`); continue; }
     const recorded = typeof v.dir === 'string' && v.dir.trim();
     const ai = typeof v.engine === 'string' && v.engine.trim();
-    if (recorded && ai) out.push(`"narration.voices.${id}" has both a recording ("dir") and an AI voice ("engine"): the recording performs it`);
-    else if (ai && !(v.voice || v.voiceId)) out.push(`"narration.voices.${id}" names the engine "${v.engine}" but no "voice": nobody performs it, so the default voice says its beats`);
+    if (ai && !(v.voice || v.voiceId)) out.push(`"narration.voices.${id}" names the engine "${v.engine}" but no "voice": ${recorded ? 'only its recording performs it' : 'nobody performs it, so the default voice says its beats'}`);
     else if (!recorded && !ai) out.push(`"narration.voices.${id}" has no "dir" and no "engine": nobody performs it, so the default voice says its beats`);
   }
   return out;

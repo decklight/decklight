@@ -17,6 +17,7 @@ import { dirname, resolve, basename, join } from 'node:path';
 import { homedir } from 'node:os';
 import { deckConfig } from './runtime-link.mjs';
 import { deckVoices, notesVoices } from '../shared/voice-marks.mjs';
+import { lineSaid, recordedCount } from '../shared/saved-lines.mjs';
 import { deckLang, sectionBodies } from '../tools/deck-html.mjs';
 import { slideNotes } from '../tools/narration-manifest.mjs';
 import { buildDialogueTrack, dialogueDrift, dialogueDir, readTrackFile, isDialogueTrack } from '../tools/dialogue-track.mjs';
@@ -34,7 +35,10 @@ const opt = (argv, flag, fallback = null) => {
 
 /** Who performs a voice, as a line of `--check` says it. `track` is its recorded track's manifest. */
 export function performerLine(v, track = null) {
-  if (v.dir) return `${v.id} · ${track && track.recorder !== 'mic' ? 'recorded' : 'your voice'} (${v.dir})`;
+  if (v.dir) {
+    const ai = v.engine && (v.voice || v.voiceId) ? ` · ${v.voice ?? v.voiceId} · ${v.engine}` : '';
+    return `${v.id} · ${track && track.recorder !== 'mic' ? 'recorded' : 'your voice'} (${v.dir})${ai}`;
+  }
   if (v.engine && (v.voice || v.voiceId)) return `${v.id} · ${[v.voice ?? v.voiceId, v.engine].join(' · ')}`;
   return `${v.id} · performed by nobody`;
 }
@@ -55,9 +59,9 @@ export function driftLines(d, { deck, voices }) {
       }
       return [`${where}: not in the joined track yet`, rebuild];
     case 'take': return [`${where}: the notes changed since it was recorded`, record(by)];
-    case 'text': return [`${where}: the notes changed since it was ${by?.dir ? 'copied' : 'voiced'}`, rebuild];
+    case 'text': return [`${where}: the notes changed since it was ${d.source?.dir ? 'copied' : 'voiced'}`, rebuild];
     case 'voice': return [`${where}: the voice changed (${d.was} → ${d.now}), the words did not`, rebuild];
-    case 'source': return [`${where}: ${by?.dir ? 'recorded again' : 'given another AI voice'} since it was built`, rebuild];
+    case 'source': return [`${where}: ${d.source?.dir ? 'recorded again' : 'performer or film changed'} since it was built`, rebuild];
     default: return [`${where}: out of date`, rebuild];
   }
 }
@@ -75,7 +79,8 @@ export function checkDialogue({ deckPath, html, argv = [], log = console.log }) 
   const only = opt(argv, '--only');
   const manifest = readTrackFile(dir);
   const deck = deckPath;
-  let drift = dialogueDrift({ manifest: isDialogueTrack(manifest) ? manifest : null, html, voices, deckDir, readTrackAt: readTrackFile });
+  const lines = [];
+  let drift = dialogueDrift({ onLine: (line) => lines.push(line), manifest: isDialogueTrack(manifest) ? manifest : null, html, voices, deckDir, readTrackAt: readTrackFile });
   if (only) drift = drift.filter((d) => (d.said ?? d.voice) === only);
   // voices written in the notes and missing from narration.voices
   const listed = new Set(voices.map((v) => v.id));
@@ -93,7 +98,12 @@ export function checkDialogue({ deckPath, html, argv = [], log = console.log }) 
   for (const v of voices) {
     if (only && v.id !== only) continue;
     const mine = drift.filter((d) => (d.said ?? d.voice) === v.id);
-    log(`  ${performerLine(v, v.dir ? readTrackFile(resolve(deckDir, v.dir)) : null)}`);
+    const parts = lines.filter((l) => l.said === v.id);
+    const who = performerLine(v, v.dir ? readTrackFile(resolve(deckDir, v.dir)) : null);
+    log(`  ${who} · ${recordedCount(parts)}`);
+    for (const l of parts) {
+      log(`    slide ${l.slide}, beat ${l.beat}${l.turn ? ', turn ' + l.turn : ''}: ${lineSaid(l)}`);
+    }
     for (const d of mine) {
       const [what, fix] = driftLines(d, { deck, voices });
       log(`    ${what}`);

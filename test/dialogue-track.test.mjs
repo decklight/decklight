@@ -242,9 +242,9 @@ test('narrate --check reports by voice: who performs each, what is out of date a
   const out = lines.join('\n');
   assert.equal(code, 1);
   assert.match(out, /^voices\/dialogue\/ {2}2 voices: 3 beats to re-voice, 1 beat to record/);
-  assert.match(out, /presenter · your voice \(voices\/me\)\n {4}slide 1, beat 1: not in the joined track yet/);
+  assert.match(out, /presenter · your voice \(voices\/me\) · 1 of 3 lines recorded, 0 filmed\n {4}slide 1, beat 1: your take, voice only/);
   assert.match(out, /slide 3, beat 1: not recorded\n {6}decklight narrate \S+talk\.html --mic --dir voices\/me --slides 3/);
-  assert.match(out, /batchy · Puck · gemini\n {4}slide 1, beat 2: not in the joined track yet\n {6}decklight narrate \S+ --only batchy --slides 1/);
+  assert.match(out, /batchy · Puck · gemini · 0 of 2 lines recorded, 0 filmed[\s\S]*?slide 1, beat 2: not in the joined track yet\n {6}decklight narrate \S+ --only batchy --slides 1/);
   assert.match(out, /hugo: written in the notes of slide 3, performed by nobody \(presenter reads it\)/);
   assert.doesNotMatch(out, /said by two voices/, 'a beat in two voices is two turns, not a problem');
   assert.match(out, /add "voices\/dialogue" to narration.files/);
@@ -561,4 +561,83 @@ test('a line beside a turn nobody recorded is refused, and what was built stays 
   await assert.rejects(buildDialogueTrack({ ...args, html: turned, range: { from: 2, to: 2 }, redo: { slide: 2, beat: 1, turn: 2 } }), /nobody has recorded yet/);
   assert.ok(existsSync(join(dir, 'slide-02.wav')));
   rmSync(root, { recursive: true, force: true });
+});
+
+test('a take replaces only its own line and removal or changed words return it to its AI voice (#1407)', async (t) => {
+  const root = setup();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const me = join(root, 'voices/me');
+  const cfg = { voices: { a: { engine: 'say', voice: 'Alex', onScreen: {} }, b: { engine: 'say', voice: 'Sam' } } };
+  const notes = ['Welcome to the talk. [click] <p data-voice="b">Hi.</p>', 'Two.', 'Three.'];
+  const html = () => `<script type="application/json" data-decklight-config>${JSON.stringify({ narration: cfg })}</script>${deck(notes)}`;
+  const dir = join(root, 'voices/dialogue'), deckPath = join(root, 'talk.html');
+  const calls = [];
+  const build = () => buildDialogueTrack({ html: html(), deckPath, voices: deckVoices(cfg), dir, voicerFor: fakeVoicer(calls), log: () => {} });
+  await build();
+  calls.length = 0;
+  cfg.voices.a.dir = 'voices/me';
+  const { manifest, built, kept } = await build();
+  assert.deepEqual([built, kept, calls.length], [1, 3, 0]);
+  assert.deepEqual(manifest.slides.map((s) => s.voices[0].source.voice ?? 'me'), ['me', 'Alex', 'Alex']);
+  assert.deepEqual(readFileSync(join(dir, 'slide-01-01.wav')), wav(480, 7));
+  notes[0] = notes[0].replace('Welcome to the talk.', 'New words.');
+  assert.equal((await build()).built, 1);
+  assert.deepEqual(calls.map((x) => [x.voice, x.text]), [['Alex', 'New words.']]);
+  const { checkDialogue } = await import('../cli/narrate-dialogue.mjs');
+  const log = [];
+  assert.equal(checkDialogue({ html: html(), deckPath, log: (s) => log.push(s) }).code, 0);
+  assert.match(log.join('\n'), /your take, out of date: the AI voice says it · character/);
+  notes[0] = notes[0].replace('New words.', 'Welcome to the talk.');
+  await build();
+  rmSync(join(me, 'slide-01-01.wav'));
+  assert.equal((await build()).built, 1);
+  assert.equal(calls.at(-1).voice, 'Alex');
+});
+
+test('two filmed turns alternate with a partner, and a later AI line shows the character (#1407)', async (t) => {
+  const { dialoguePresence, faceFor } = await import('../tools/video.mjs');
+  const { restingClip } = await import('../shared/together.mjs');
+  const root = setup({ presenterBeats: {} });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const me = join(root, 'voices/me'), dir = join(root, 'voices/dialogue');
+  const cfg = { together: true, voices: { a: { dir: 'voices/me', engine: 'say', voice: 'Alex', onScreen: { svg: '#a' } },
+    b: { engine: 'say', voice: 'Sam', onScreen: {} } } };
+  const html = `<script type="application/json" data-decklight-config>${JSON.stringify({ narration: cfg })}</script>`
+    + deck(['<p>One.</p><p data-voice="b">Two.</p><p data-voice="a">Three.</p><p data-voice="b">Four.</p>', 'Five.']);
+  const turns = [1, 3].map((n) => {
+    const stem = `slide-01-01-t${n}`;
+    writeFileSync(join(me, stem + '.wav'), wav(240, n));
+    writeFileSync(join(me, stem + '.mp4'), 'film ' + n);
+    return { file: stem + '.wav', words: n === 1 ? 'One.' : 'Three.', face: true };
+  });
+  const save = () => writeFileSync(join(me, 'manifest.json'), JSON.stringify({ recorder: 'mic', slides: [{ turns }] }));
+  save();
+  const calls = [];
+  const deckPath = join(root, 'talk.html');
+  const build = () => buildDialogueTrack({ html, deckPath, voices: deckVoices(cfg), dir, voicerFor: fakeVoicer(calls), log: () => {} });
+  const { manifest } = await build();
+  assert.deepEqual(calls.map((x) => x.text), ['Two.', 'Four.', 'Five.']);
+  const presence = await dialoguePresence(html, manifest);
+  const frames = manifest.slides[0].voices[0].turns.map((line) => ({ slide: 1, audio: line.file }));
+  assert.deepEqual(frames.map((p) => presence(p).kind), ['camera', 'character', 'camera', 'character']);
+  for (const i of [0, 2]) {
+    const face = faceFor(frames[i], { narration: { ...manifest, dir }, faces: [] });
+    assert.equal(readFileSync(face.clip, 'utf8'), 'film ' + (i + 1));
+    const side = presence(frames[i + 1]).pair.sides[0];
+    assert.equal(side.kind, 'camera');
+    assert.deepEqual(restingClip(manifest, 'a', 1, 1, side.turn), { stem: 'slide-01-01-t' + (i + 1), end: true });
+  }
+  assert.equal(presence({ slide: 2, audio: 'slide-02.wav' }).art, '#a');
+  const { checkDialogue } = await import('../cli/narrate-dialogue.mjs');
+  const log = [];
+  assert.equal(checkDialogue({ html, deckPath, log: (s) => log.push(s) }).code, 0);
+  assert.match(log.join('\n'), /2 of 3 lines recorded, 2 filmed/);
+  assert.match(log.join('\n'), /slide 1, beat 1, turn 3: your take, filmed/);
+  delete turns[1].face;
+  save();
+  const retake = await build();
+  assert.equal(retake.built, 1);
+  assert.equal(calls.length, 3, "the partner’s saved turns still play without its engine");
+  assert.ok(!existsSync(join(dir, 'slide-01-01-t3.mp4')));
+  assert.equal((await dialoguePresence(html, retake.manifest))(frames[2]).art, '#a');
 });

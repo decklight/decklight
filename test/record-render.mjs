@@ -152,7 +152,7 @@ const DECK = `<!doctype html>
   if (params.has('dialogue')) {
     document.querySelector('.decklight > section aside.notes').innerHTML = params.has('onlyturns')
       // &onlyturns: slide 1 is one beat, in turns: no whole beat of yours on it
-      ? '<p>Ask this.</p><p data-voice="batchy">The answer.</p><p data-voice="presenter">Close it.</p>'
+      ? '<p>Ask this.</p><p data-voice="batchy">The answer.</p><p data-voice="presenter">Close it.</p><p data-voice="batchy">Bye.</p>'
       : params.has('turns')
       // &turns: beat two is a turn each, the presenter's, Batchy's, the presenter's
       ? '<p>Beat one. [click]</p><p>Ask this.</p><p data-voice="batchy">The answer.</p><p data-voice="presenter">Close it. [click]</p><p>Beat three.</p>'
@@ -227,7 +227,12 @@ const DECK = `<!doctype html>
       if (params.has('retake')) {
         await wait(1500);
         press('v');
-        const rows = await until(() => document.querySelector('.nw-beats button[aria-label^="Retake"], .nw-beats button[aria-label^="Record"]') && document.querySelectorAll('.nw-beats .nw-beat'));
+        // The panel draws once before the saved manifests arrive, then shows
+        // which lines have a take and which of those have film.
+        const rows = await until(() => document.querySelector('.nw-beats button[aria-label^="Retake"]')
+          && [...document.querySelectorAll('.nw-beat-voice')].some((el) => el.textContent.includes('AI voice'))
+          && document.querySelectorAll('.nw-beats .nw-beat'));
+        r.lineStatus = [...document.querySelectorAll('.nw-beat-voice')].map((el) => el.textContent).join(' / ');
         const redo = () => [...document.querySelectorAll('.nw-beats button')].filter((b) => /^(Retake|Record|Regenerate)/.test(b.textContent));
         r.rowButtons = [...(rows ?? [])].map((li) => [...li.querySelectorAll('button')].map((b) => b.textContent).filter((x) => /^(Retake|Record|Regenerate)/.test(x)));
         redo().filter((b) => /^(Retake|Record)/.test(b.textContent))[Number(params.get('retake'))].click();
@@ -462,7 +467,7 @@ const DECK = `<!doctype html>
         r.doneBeatRows = [...(card()?.querySelectorAll('.rec-take-beat:not([hidden])') ?? [])]
           .map((e) => e.textContent.replace(/\\s+/g, ' ').trim());
         r.doneBeatPlays = card()?.querySelectorAll('.rec-take-beat .rec-play').length ?? 0;
-        if (r.faceRows) {
+        if (r.faceRows && !params.has('dialogue')) {
           press('Escape');
           if (!document.querySelector('.decklight-editbar')) press('e');
           deck.goto(3, 0);
@@ -1109,9 +1114,16 @@ if (!FFMPEG || !FFPROBE) {
   // a slide that is turns alone holds no whole beat to take a rate from: its
   // turn is recorded all the same, and no slide file is made of nothing
   rmSync(pDir, { recursive: true, force: true });
-  await run('tone', '', 'keys', '&dialogue&onlyturns&slides=1&countdown=0');
+  await run('tone', '', 'keys', '&dialogue&onlyturns&slides=1&countdown=0' + (FFMPEG ? '&cam&camera' : ''));
+  const turnFilms = () => JSON.parse(readFileSync(path.join(pDir, 'manifest.json'), 'utf8')).slides[0].turns
+    .filter((t) => t.face && existsSync(path.join(pDir, t.file.replace(/\.wav$/, '.mp4')))).map((t) => t.file);
+  if (FFMPEG) check('filmed turns', turnFilms().join() === 'slide-01-01-t1.wav,slide-01-01-t3.wav', 'both camera clips saved beside their WAVs');
   const oStood = ['slide-01-01-t1.wav', 'slide-01-01-t3.wav'].map((f) => existsSync(path.join(pDir, f)) && stamp(f));
   const only = await run('tone', '', 'keys', '&dialogue&onlyturns&retake=1&countdown=0');
+  if (FFMPEG) check('filmed turn labels', (only.lineStatus.match(/your take, filmed/g) ?? []).length === 2
+    && (only.lineStatus.match(/AI voice/g) ?? []).length === 2, only.lineStatus);
+  if (FFMPEG) check('voice-only retake', turnFilms().join() === 'slide-01-01-t1.wav'
+    && !existsSync(path.join(pDir, 'slide-01-01-t3.mp4')), 'only the third turn loses its film');
   const oAfter = ['slide-01-01-t1.wav', 'slide-01-01-t3.wav'].map((f) => existsSync(path.join(pDir, f)) && stamp(f));
   check('a slide of turns', only.partLine === 'Close it.' && only.returned === true && oStood[0] && oAfter[0] === oStood[0] && oAfter[1] > oStood[1]
     && !wavs(pDir).includes('slide-01.wav'),

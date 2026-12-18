@@ -30,8 +30,8 @@ import { readWav, joinWav } from './narration-synth.mjs';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { run as runBounded, CODEC_MS } from './exec.mjs';
 import { CLICK_MARK, hasWords, writtenMarks } from '../shared/sentences.mjs';
-import { notesVoices, performedBy, segmentTurns, voiceTags } from '../shared/voice-marks.mjs';
-import { aiSource, recordedBeat, recordedTurn } from '../shared/saved-lines.mjs';
+import { notesVoices, hasAi, performerOf, segmentTurns, voiceTags } from '../shared/voice-marks.mjs';
+import { aiSource, recordedBeat, recordedTurn, takeOf } from '../shared/saved-lines.mjs';
 import { deckFamily, tracksRoot } from './deck-family.mjs';
 
 /** Seconds between two beats in a slide file: the gap the browser's recorder already leaves. */
@@ -88,61 +88,33 @@ export { recordedBeat, recordedTurn };
 /** The file of turn t of beat k of slide n (DIALOGUE), in a voice's own folder. */
 export const turnFile = (n, k, t, ext = 'wav') => `slide-${nn(n)}-${nn(k)}-t${t}.${ext}`;
 
-/**
- * Who says one beat and from what, before anything is built: `{ said, source }`
- * where `source` is `{ dir, file, take }` for a recording (take: a hash of the
- * audio, so a new take of the same words is a new source) or `{ engine,
- * voice, voiceId?, model?, style }` for an AI voice; null source when nobody
- * can say it. A voice with no performer is read by the default voice
- * (voices[0]); a recorded voice with no take of this beat is read by nobody.
- */
-export function beatSource({ beat, n, k, count, voices, deckDir, readTrackAt }) {
-  const byId = new Map(voices.map((v) => [v.id, v]));
-  // a beat in turns: each turn from its own voice, else the default voice's;
-  // one that nobody can say leaves the beat unsaid, and names whose it is
-  if (beat.turns?.length > 1) {
-    const parts = beat.turns.map((turn, ti) => {
-      const t = ti + 1;
-      const tryTurn = (entry) => {
-        const how = performedBy(entry);
-        if (how === 'ai') return { said: entry.id, source: aiSource(entry) };
-        if (how !== 'recorded') return null;
-        const abs = resolve(deckDir, entry.dir);
-        const at = recordedTurn(readTrackAt(abs), n, k, t);
-        if (!at || !existsSync(join(abs, at.file))) return null;
-        return { said: entry.id, source: { dir: entry.dir, file: at.file, take: sha16(readFileSync(join(abs, at.file))) }, words: at.words };
-      };
-      const own = byId.get(turn.voice);
-      return tryTurn(own) || (performedBy(own) === 'recorded' ? null : tryTurn(voices[0])) || { missing: turn.voice };
-    });
-    const gap = parts.find((x) => x.missing !== undefined);
-    if (gap) return { said: null, source: null, missingVoice: gap.missing };
-    // a take that reads other words than its turn now: re-recorded, never joined
-    const stale = parts.findIndex((x, ti) => x.source.dir && x.words != null && x.words !== beat.turns[ti].text);
-    return {
-      said: parts[0].said,
-      source: { turns: parts.map((x) => ({ said: x.said, ...x.source })) },
-      ...(stale >= 0 ? { staleTurn: stale + 1, words: '' } : {}),
-    };
-  }
-  const tryVoice = (entry) => {
-    const how = performedBy(entry);
-    if (how === 'ai') return { said: entry.id, source: aiSource(entry) };
-    if (how === 'recorded') {
-      const abs = resolve(deckDir, entry.dir);
-      const at = recordedBeat(readTrackAt(abs), n, k, count);
-      if (!at || !existsSync(join(abs, at.file))) return null;
-      return {
-        said: entry.id,
-        source: { dir: entry.dir, file: at.file, take: sha16(readFileSync(join(abs, at.file))) },
-        words: at.words,
-      };
-    }
-    return null;
-  };
-  const own = byId.get(beat.voice);
-  // a recorded voice with no take of this beat is nobody else's to read
-  return (own && tryVoice(own)) || (performedBy(own) === 'recorded' ? null : tryVoice(voices[0])) || { said: null, source: null };
+/** Resolve one line for the builder, --check and the editor's Regenerate action. */
+export function lineSource({ line, n, k, count, turn = null, voices, deckDir, readTrackAt = readTrackFile }) {
+  const { entry, said } = performerOf(voices, line.voice);
+  const dir = entry.dir && resolve(deckDir, entry.dir);
+  const { take, stale } = takeOf(dir && readTrackAt(dir), { n, k, count, text: line.text, turn }, (file) => existsSync(join(dir, file)));
+  let source = null;
+  if (take) {
+    const file = join(dir, take.file);
+    source = { dir: entry.dir, file: take.file, take: sha16(readFileSync(file)) };
+    // A retake can change just the film. Old beat recordings predate face flags.
+    const clip = file.replace(/\.\w+$/, '.mp4');
+    if ((!turn || take.face) && existsSync(clip)) source.film = sha16(readFileSync(clip));
+  } else if (hasAi(entry)) source = aiSource(entry);
+  return { entry, said, source, stale, recorded: !!source?.dir, filmed: !!source?.film, slide: n, beat: k, turn };
+}
+
+/** A missing or stale recording blocks only a line with no AI performer of its own. */
+export function beatSource({ beat, onLine, ...context }) {
+  const parts = (beat.turns ?? [beat]).map((line, i) => {
+    const part = lineSource({ ...context, line, turn: beat.turns ? i + 1 : null });
+    onLine?.(part);
+    return part;
+  });
+  const gap = parts.find((p) => !p.source);
+  if (gap) return { said: null, source: null, missingVoice: gap.said, stale: gap.stale, turn: gap.turn };
+  const source = beat.turns ? { turns: parts.map((p) => ({ said: p.said, ...p.source })) } : parts[0].source;
+  return { said: parts[0].said, source };
 }
 
 /** The key one beat is built under: its words, who says it, and from what. */
@@ -172,7 +144,7 @@ export const dialogueSlideHash = (text) => manifestHash(HEADER, text);
  * Each also says `said` (who performs it now), `source`, and `mixed` (the
  * voices of a beat that two voices speak in, else null).
  */
-export function dialogueDrift({ manifest, html, voices, deckDir, readTrackAt, range = null }) {
+export function dialogueDrift({ manifest, html, voices, deckDir, readTrackAt, range = null, onLine = null }) {
   const beats = dialogueBeats(html, voices[0].id);
   const texts = slideTexts(html);
   const out = [];
@@ -182,14 +154,11 @@ export function dialogueDrift({ manifest, html, voices, deckDir, readTrackAt, ra
     const entry = manifest?.slides?.[i] ?? null;
     list.forEach((beat, j) => {
       const k = j + 1;
-      const { said, source, words, missingVoice, staleTurn } = beatSource({ beat, n, k, count: list.length, voices, deckDir, readTrackAt });
+      const { said, source, missingVoice, stale, turn } = beatSource({ beat, n, k, count: list.length, voices, deckDir, readTrackAt, onLine });
       const at = entry?.voices?.[j];
       const base = { slide: n, beat: k, count: list.length, voice: missingVoice ?? beat.voice, said, source, turns: beat.turns?.length ?? 0 };
+      if (stale) { out.push({ ...base, why: 'take', turn, said: missingVoice }); return; }
       if (!source) { out.push({ ...base, why: 'missing' }); return; }
-      // a recording that reads other words than the notes now: only the
-      // microphone fixes it, whatever the joined track holds
-      if (staleTurn) { out.push({ ...base, why: 'take', turn: staleTurn, said: source.turns[staleTurn - 1].said }); return; }
-      if (source.dir && words != null && words !== beat.text) { out.push({ ...base, why: 'take' }); return; }
       if (!entry || !at || at.missing) { out.push({ ...base, why: 'missing' }); return; }
       if (entry.beats?.[j] !== beat.text) { out.push({ ...base, why: 'text' }); return; }
       if (at.voice !== beat.voice) { out.push({ ...base, why: 'voice', was: at.voice, now: beat.voice }); return; }
@@ -293,6 +262,13 @@ export async function buildDialogueTrack({
   });
   const save = () => writeFileAtomic(join(dir, 'manifest.json'), JSON.stringify(manifestOf(), null, 1));
 
+  function copyFilm(source, file) {
+    const to = join(dir, file.replace(/\.wav$/, '.mp4'));
+    if (source.film) copyFileSync(join(resolve(deckDir, source.dir), source.file.replace(/\.\w+$/, '.mp4')), to);
+    else rmSync(to, { force: true });
+    return !!source.film;
+  }
+
   let built = 0;
   let kept = 0;
   const missing = [];
@@ -316,7 +292,7 @@ export async function buildDialogueTrack({
       const k = j + 1;
       const beat = list[j];
       const file = beatFile(n, k, list.length);
-      const { said, source } = beatSource({ beat, n, k, count: list.length, voices, deckDir, readTrackAt });
+      const { said, source, missingVoice } = beatSource({ beat, n, k, count: list.length, voices, deckDir, readTrackAt });
       const key = source ? beatKey(beat.text, said, source) : null;
       const before = sameShape ? was.voices[j] : null;
       const onDisk = existsSync(join(dir, file));
@@ -341,8 +317,9 @@ export async function buildDialogueTrack({
       if (!source || notMine) {
         rmSync(join(dir, file), { force: true });
         rmSync(join(dir, file.replace(/\.wav$/, '.visemes.json')), { force: true });
+        rmSync(join(dir, file.replace(/\.wav$/, '.mp4')), { force: true });
         records.push({ voice: beat.voice, said, missing: true });
-        missing.push({ slide: n, beat: k, voice: beat.voice });
+        missing.push({ slide: n, beat: k, voice: missingVoice ?? beat.voice });
         wavs.push(null);
         continue;
       }
@@ -352,12 +329,18 @@ export async function buildDialogueTrack({
       if (source.turns) {
         // its turns, each its voice's, a sentence pause apart (DIALOGUE)
         const parts = [];
-        // one turn done again: the others are the files the beat was made of
-        const stand = again && redo.turn && before?.key === key;
+        // A kept take can change just one turn. Reuse the other voices' saved
+        // turns even on a machine without their engines or speech cache.
+        const reused = new Set();
         for (const [ti, turn] of source.turns.entries()) {
           const own = join(dir, turnFile(n, k, ti + 1));
-          if (stand && redo.turn !== ti + 1 && existsSync(own)) parts.push(readFileSync(own));
-          else if (turn.dir) {
+          const script = own.replace(/\.wav$/, '.txt');
+          const fresh = again && (!redo.turn || redo.turn === ti + 1);
+          if (!force && !fresh && JSON.stringify(before?.source?.turns?.[ti]) === JSON.stringify(turn)
+            && existsSync(own) && existsSync(script) && readFileSync(script, 'utf8') === writtenMarks(beat.turns[ti].text)) {
+            parts.push(readFileSync(own));
+            reused.add(ti);
+          } else if (turn.dir) {
             const audio = readFileSync(join(resolve(deckDir, turn.dir), turn.file));
             const ext = extname(turn.file).slice(1).toLowerCase();
             if (ext === 'wav') parts.push(audio);
@@ -365,7 +348,7 @@ export async function buildDialogueTrack({
             else throw new Error(`${turn.dir}/${turn.file} is ${ext}; copying it into the joined track needs ffmpeg (brew install ffmpeg)`);
           } else {
             const { said: _said, ...asked } = turn;
-            const voicer = await voicerFor(asked, { fresh: again && (!redo.turn || redo.turn === ti + 1) });
+            const voicer = await voicerFor(asked, { fresh });
             const out = await voicer.voiceText(beat.turns[ti].text, holds[i], `slide ${n} beat ${k} turn ${ti + 1}`);
             parts.push(out.ext === 'wav' ? out.wav
               : haveFfmpeg ? toWav(out.wav, out.ext, { run, dir })
@@ -380,9 +363,12 @@ export async function buildDialogueTrack({
         turnTimes = parts.map((w, ti) => {
           const dur = wavSeconds(w);
           const out = { voice: beat.turns[ti].voice, said: source.turns[ti].said, at: round3(at), dur: round3(dur), file: turnFile(n, k, ti + 1) };
-          writeFileSync(join(dir, out.file), w);
-          writeFileSync(join(dir, out.file.replace(/\.wav$/, '.txt')), writtenMarks(beat.turns[ti].text));
-          rmSync(join(dir, out.file.replace(/\.wav$/, '.visemes.json')), { force: true });
+          if (copyFilm(source.turns[ti], out.file)) out.face = true;
+          if (!reused.has(ti)) {
+            writeFileSync(join(dir, out.file), w);
+            writeFileSync(join(dir, out.file.replace(/\.wav$/, '.txt')), writtenMarks(beat.turns[ti].text));
+            rmSync(join(dir, out.file.replace(/\.wav$/, '.visemes.json')), { force: true });
+          }
           at += dur + turnGaps[i];
           return out;
         });
@@ -400,13 +386,7 @@ export async function buildDialogueTrack({
         const to = join(dir, file.replace(/\.wav$/, '.visemes.json'));
         if (ext === 'wav' && existsSync(sidecar)) copyFileSync(sidecar, to);
         else rmSync(to, { force: true });
-        // …and the face filmed with it (FACE_LAYOUT): the beat's own clip,
-        // which a voice whose presence is the camera shows on this beat
-        const clip = join(abs, source.file.replace(/\.\w+$/, '.mp4'));
-        const clipTo = join(dir, file.replace(/\.wav$/, '.mp4'));
-        filmed = existsSync(clip);
-        if (filmed) copyFileSync(clip, clipTo);
-        else rmSync(clipTo, { force: true });
+        filmed = copyFilm(source, file);
       } else {
         const voicer = await voicerFor(source, { fresh: again });
         const out = await voicer.voiceText(beat.text, holds[i], `slide ${n} beat ${k}`);
@@ -449,7 +429,7 @@ export async function buildDialogueTrack({
     // a slide with a filmed beat is a filmed slide, which the deck and the
     // video look for its beat clips on; no slide clip is made, since the
     // other voices' beats have no face to join
-    if (records.some((r) => r.face)) entry.face = true;
+    if (records.some((r) => r.face || r.turns?.some((t) => t.face))) entry.face = true;
     // beats a slide no longer has: a beat file past the end is not this slide
     for (const f of filesOf(was ?? {})) if (!filesOf(entry).includes(f)) rmSync(join(dir, f), { force: true });
     entries[i] = entry;
@@ -469,7 +449,7 @@ const filesOf = (entry) => [entry?.file, ...(entry?.segments ?? []).map((s) => s
   // a beat's turns, each its own file beside the beat (for the video, which
   // shows each turn's speaker), with the lip-sync made from it
   .concat((entry?.voices ?? []).flatMap((v) => (v?.turns ?? []).map((t) => t.file)).filter(Boolean)
-    .flatMap((f) => [f, f.replace(/\.wav$/, '.visemes.json'), f.replace(/\.wav$/, '.txt')]));
+    .flatMap((f) => [f, f.replace(/\.wav$/, '.mp4'), f.replace(/\.wav$/, '.visemes.json'), f.replace(/\.wav$/, '.txt')]));
 
 /** A track's manifest, or null. */
 export function readTrackFile(dir) {

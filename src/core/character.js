@@ -196,6 +196,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   let audioEl = null;
   let timeline = null;    // active viseme timeline for the playing clip
   let unchecked = null;   // the audio a recorded sidecar is yet to be measured against (#1244)
+  let clipStart = 0;   // a filmed turn's offset in a joined audio file
   let currentKey = null;  // guards late async results against navigation
   let lastV = null, timer = 0, warned = false;
   let bridgeInfo;         // last /ping result (undefined = never probed)
@@ -558,6 +559,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     videoEl?.classList.remove('live');
     timeline = null;
     currentKey = null;
+    clipStart = 0;
     filmedZoom = 1;
     face = FACE_CORNER;
     setViseme('X');
@@ -653,7 +655,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       return (latencyCtx.outputLatency || 0) + (latencyCtx.baseLatency || 0);
     } catch { return 0; }
   }
-  const lipTarget = () => Math.max(0, audioEl.currentTime - outputLatency() - LIP_OFFSET);
+  const lipTarget = () => Math.max(0, audioEl.currentTime - clipStart - outputLatency() - LIP_OFFSET);
   // A clip is corrected GENTLY: within 250 ms the video's rate is nudged
   // until it is within 15 ms (a seek on every tick would stutter the mouth),
   // and only a bigger gap — a clip that landed mid-sentence, a seek — jumps.
@@ -689,7 +691,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
         voiceFor(currentKey, fetchBytes(audioEl.src));
       }
     }
-    if (timeline) setViseme(cueAt(timeline, audioEl.currentTime));
+    if (timeline) setViseme(cueAt(timeline, audioEl.currentTime - clipStart));
     else if (FALLBACK === 'hide') setViseme('X');
     else if (ensureAnalyser()) setViseme(amplitudeViseme());
     else setViseme('X');
@@ -756,6 +758,7 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
   // build step + 1): the slide's data-face for that beat places the face.
   // Without it, the corner.
   function beginSentence(key, clip, text, at = null) {
+    clipStart = 0;
     if (mode === 'off') return;
     show();
     currentKey = key;
@@ -848,7 +851,8 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
     if (mode === 'off' || !set || set.live) return;
     show();
     const nn = String(slideNo).padStart(2, '0');
-    const stem = seg == null ? `slide-${nn}` : `slide-${nn}-${String(seg).padStart(2, '0')}`;
+    const stem = set.file?.replace(/\.\w+$/, '') ?? (seg == null ? `slide-${nn}` : `slide-${nn}-${String(seg).padStart(2, '0')}`);
+    clipStart = set.clipStart ?? 0;
     const key = `file|${set.dir}|${stem}`;
     if (currentKey === key) return;   // same beat re-armed — keep the timeline
     currentKey = key;
@@ -875,10 +879,14 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       // played per beat: slide-NN-KK.mp4 beside slide-NN-KK.wav, exactly as
       // long, so the face cannot drift from the voice across a slide.
       const slideSrc = `${set.dir}/slide-${nn}.mp4`;
-      const beatSrc = seg == null ? null : `${set.dir}/${stem}.mp4`;
-      const screen = filmedSettingsFor(set, slideNo);
+      const beatSrc = set.film ?? (seg == null ? null : `${set.dir}/${stem}.mp4`);
+      const screen = set.settings ?? filmedSettingsFor(set, slideNo);
       Promise.all([beatSrc ? hasSidecar(beatSrc) : false, screen]).then(async ([hasBeat, filmed]) => {
         const src = hasBeat ? beatSrc : slideSrc;
+        if (set.film && !hasBeat) {
+          if (currentKey === key) stop();
+          return;
+        }
         const hidden = filmed && !showFilmed();
         const ok = !hidden && (hasBeat || await hasSidecar(slideSrc));
         if (currentKey !== key || mode !== 'video') return;

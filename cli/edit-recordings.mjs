@@ -14,8 +14,8 @@ import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { sampleTrackScreen, updateTrackFace } from '../tools/face-clip.mjs';
 import { configuredTrackDirs, removeNarrationTrack, upsertNarrationTrack } from './edit.mjs';
 import { deckConfig } from './runtime-link.mjs';
-import { deckVoices, performedBy, performerOf } from '../shared/voice-marks.mjs';
-import { buildDialogueTrack, dialogueBeats, dialogueDir, dialogueDrift, isDialogueTrack, readTrackFile } from '../tools/dialogue-track.mjs';
+import { deckVoices } from '../shared/voice-marks.mjs';
+import { buildDialogueTrack, dialogueBeats, dialogueDir, dialogueDrift, isDialogueTrack, lineSource, readTrackFile } from '../tools/dialogue-track.mjs';
 
 export function createRecordings(srv) {
   const { applyEdit, deckPath, history, readDeck, root } = srv;
@@ -56,10 +56,10 @@ export function createRecordings(srv) {
     }
     // `turn`: a turn of a dialogue's beat (DIALOGUE), slide-NN-KK-tT.wav, a
     // take of one voice's words inside a beat others speak in too. Only with
-    // a beat, only audio, and bounded the same way.
+    // a beat, audio or its film, bounded the same way.
     const turnRaw = url.searchParams.get('turn');
     const turn = turnRaw == null ? null : Number(turnRaw);
-    if (turn !== null && (!Number.isInteger(turn) || turn < 1 || turn > 99 || seg === null || kind !== 'wav')) {
+    if (turn !== null && (!Number.isInteger(turn) || turn < 1 || turn > 99 || seg === null || !['wav', 'face'].includes(kind))) {
       return json(400, { ok: false, error: 'bad turn' });
     }
     // The player names the FOLDER (its own `narration.files`, so a recorded
@@ -165,6 +165,7 @@ export function createRecordings(srv) {
         const nn = String(n).padStart(2, '0');
         const turns = Array.isArray(v?.turns) ? v.turns.filter((f) => typeof f === 'string' && new RegExp(`^slide-${nn}-\\d{2}-t\\d{1,2}\\.wav$`).test(f)) : [];
         if (turns.length) recorded[n].turns = turns;
+        if (mine && Array.isArray(v?.redone)) recorded[n].redone = v.redone.map(Number);
       }
       if (!mine && Array.isArray(prev?.slides) && prev.engine === header.engine && header.voice
         && (prev.voiceId ? prev.voiceId === header.voiceId : prev.voice === header.voice
@@ -214,7 +215,8 @@ export function createRecordings(srv) {
           if (!entry) continue;
           const fresh = (r.turns ?? []).map((f) => {
             const [, k, t] = /-(\d+)-t(\d+)\.wav$/.exec(f);
-            return { file: f, words: beatsNow[n - 1]?.[k - 1]?.turns?.[t - 1]?.text ?? null };
+            const filmed = existsSync(resolve(dir, f.replace(/\.wav$/, '.mp4')));
+            return { file: f, ...(filmed ? { face: true } : {}), words: beatsNow[n - 1]?.[k - 1]?.turns?.[t - 1]?.text ?? null };
           });
           const kept = (prev?.slides?.[n - 1]?.turns ?? [])
             .filter((t) => t?.file && !fresh.some((x) => x.file === t.file) && existsSync(resolve(dir, t.file)));
@@ -226,11 +228,21 @@ export function createRecordings(srv) {
         let names = [];
         try { names = readdirSync(dir); } catch { /* no folder, nothing filmed */ }
         for (const n of Object.keys(recorded)) {
+          const entry = manifest.slides[n - 1];
+          const { redone } = recorded[n];
+          if (redone && entry) {
+            // A partial take does not update the script or film of any other line.
+            for (const seg of entry.segments ?? []) {
+              const k = Number(/-(\d+)\.wav$/.exec(seg.file)[1]);
+              if (!redone.includes(k)) entry.beats[k - 1] = prev?.slides?.[n - 1]?.beats?.[k - 1] ?? null;
+              if (existsSync(resolve(dir, seg.file.replace(/\.wav$/, '.mp4')))) seg.face = true;
+            }
+          }
           if (recorded[n].face) continue;
           const nn = String(n).padStart(2, '0');
           const filmed = !!prev?.slides?.[n - 1]?.face;
           for (const f of names) {
-            if (new RegExp(`^slide-${nn}-\\d+\\.mp4$`).test(f) || (filmed && f === `slide-${nn}.mp4`)) rmSync(resolve(dir, f), { force: true });
+            if ((!redone && new RegExp(`^slide-${nn}-\\d+\\.mp4$`).test(f)) || (filmed && f === `slide-${nn}.mp4`)) rmSync(resolve(dir, f), { force: true });
           }
         }
       }
@@ -276,7 +288,11 @@ export function createRecordings(srv) {
       // …and new audio takes the old sidecar away with it: when no new one
       // follows (the bridge was down), the character falls back to the voice's
       // loudness and the export remakes it, instead of mouthing the last take.
-      if (kind === 'wav') rmSync(resolve(dir, `${stem}.visemes.json`), { force: true });
+      if (kind === 'wav') {
+        rmSync(resolve(dir, `${stem}.visemes.json`), { force: true });
+        // A segment or turn clip belongs to this exact WAV. A fresh film follows the audio.
+        if (seg !== null) rmSync(resolve(dir, `${stem}.mp4`), { force: true });
+      }
     } catch (e) { return json(500, { ok: false, error: oneline(e) }); }
     console.log(`  recorded ${want}/${name} (${Math.round(size / 1024)} kB)`);
     return json(200, { ok: true, dir: want, file: name });
@@ -369,7 +385,7 @@ export function createRecordings(srv) {
     const look = (rel) => {
       let entries;
       try { entries = readdirSync(resolve(root2, rel), { withFileTypes: true }); } catch { return; }
-      const wav = entries.filter((e) => e.isFile() && /^slide-\d+(-\d+)?\.(wav|m4a|mp3)$/.test(e.name));
+      const wav = entries.filter((e) => e.isFile() && /^slide-\d+(-\d+(-t\d+)?)?\.(wav|m4a|mp3)$/.test(e.name));
       if (wav.length && mineToList(rel)) {
         let joined = false; let engine = null; let voice = null; let voiceId = null; let model = null; let style = null; let manifest = false; let stale = 0; let mine = false;
         let drift = [];
@@ -402,7 +418,7 @@ export function createRecordings(srv) {
             realign = realignMoves(m, deck, { scripts: trackScripts(resolve(root2, rel)) });
             // …and which slides were filmed with your face (FACE_LAYOUT), so
             // the panel offers to place it only where there is one
-            faces = m.slides.map((e, i) => (e?.face === true ? i + 1 : null)).filter(Boolean);
+            faces = m.slides.map((e, i) => (e?.face || e?.turns?.some((t) => t.face) || e?.segments?.some((s) => s.face) ? i + 1 : null)).filter(Boolean);
             if (faces.length) mine = !joined;
             // …and an engine's clips whose length does not fit their words
             // (#1005): a repeated or dropped phrase, worth a listen
@@ -439,7 +455,7 @@ export function createRecordings(srv) {
           // what `decklight video` can render from: a manifest, or a
           // whole-slide file to read off the disk, which is what your own
           // voice leaves (folderNarration). Beats alone render nothing.
-          renders: manifest || wav.some((e) => /^slide-\d+\./.test(e.name)),
+          renders: wav.some((e) => /^slide-\d+\./.test(e.name)) || (manifest && wav.some((e) => /^slide-\d+-\d+\./.test(e.name))),
           stale,
           // …and whether the 2D character's lip-sync is this audio's (#1244)
           ...(lips ? { lipsync: lipsyncOf(lips, rel) } : {}),
@@ -555,6 +571,7 @@ export function createRecordings(srv) {
   // One build at a time per deck, in the background: an AI voice's beats
   // take seconds each. Its progress is in the tracks answer, which the panel
   // polls, the way lip-sync's is.
+  let pendingTakes = null;   // slides saved while a previous take is still being joined
   let dialogueJob = null;   // { dir, running, built, missing, error, range }
   const voicesNow = (html) => deckVoices(deckConfig(html)?.narration);
   /** The beats of a joined track out of step with the deck now. */
@@ -617,6 +634,11 @@ export function createRecordings(srv) {
       } finally {
         job.running = false;
         close();
+        if (pendingTakes) {
+          const range = pendingTakes;
+          pendingTakes = null;
+          startDialogue({ range });
+        }
       }
     })();
     return job;
@@ -626,6 +648,10 @@ export function createRecordings(srv) {
     const voices = voicesNow(readDeck());
     const rel = String(want).replace(/^\.\//, '').replace(/\/+$/, '');
     if (!voices?.some((v) => v.dir && v.dir.replace(/^\.\//, '').replace(/\/+$/, '') === rel)) return null;
+    if (dialogueJob?.running) {
+      pendingTakes = pendingTakes ? { from: Math.min(pendingTakes.from, range.from), to: Math.max(pendingTakes.to, range.to) } : range;
+      return dialogueJob;
+    }
     return startDialogue({ range });
   }
   /**
@@ -643,10 +669,12 @@ export function createRecordings(srv) {
     if (slide !== undefined || beat !== undefined || turn !== undefined) {
       const html = readDeck();
       const voices = voicesNow(html);
-      const line = voices && dialogueBeats(html, voices[0].id)[slide - 1]?.[beat - 1];
+      const beats = voices && dialogueBeats(html, voices[0].id)[slide - 1];
+      const line = beats?.[beat - 1];
       if (!line || (turn !== undefined && !(line.turns?.[turn - 1]))) return json(409, { ok: false, error: 'the notes have no such line now: reopen Narration' });
       if (!turn && line.turns) return json(400, { ok: false, error: 'say which turn of the beat' });
-      if (performedBy(performerOf(voices, turn ? line.turns[turn - 1].voice : line.voice).entry) !== 'ai') return json(409, { ok: false, error: 'that line is recorded: record it again' });
+      const part = lineSource({ line: turn ? line.turns[turn - 1] : line, n: slide, k: beat, count: beats.length, turn, voices, deckDir: dirname(deckPath) });
+      if (!part.source?.engine) return json(409, { ok: false, error: 'that line is recorded: record it again' });
       if (dialogueJob?.running) return json(409, { ok: false, error: 'the joined track is being built: try again when it is done' });
       const job = startDialogue({ range: { from: slide, to: slide }, redo: { slide, beat, ...(turn ? { turn } : {}) } });
       return json(200, { ok: true, job: { ...job } });

@@ -155,3 +155,35 @@ test('the deck in the browser finds the joined track and each voice\'s takes, an
     globalThis.document = was.document;
   }
 });
+
+test('a mixed voice takes over live before the join, and leaves saved partner turns playable (#1407)', async (t) => {
+  const { createSavedLines } = await import('../src/core/narration-saved.js');
+  const voices = deckVoices({ voices: {
+    a: { dir: 'voices/me', engine: 'say', voice: 'Alex', onScreen: {} }, b: { engine: 'say', voice: 'Sam' },
+  } });
+  const parts = ['One.', 'Two.', 'Three.', 'Four.'].map((text, i) => ({ text, ...part(i % 2 ? 'b' : 'a', voices) }));
+  const files = parts.map((p, i) => ({ file: `slide-01-01-t${i + 1}.wav`, said: p.said }));
+  const sources = parts.map((p) => ({ said: p.said, engine: 'say', voice: p.entry.voice }));
+  const beat = { n: 1, k: 1, count: 1, voice: 'a', parts, text: parts.map((p) => p.text).join(' ') };
+  const joined = { recorder: 'dialogue', slides: [{ beats: [beat.text], voices: [{ voice: 'a', source: { turns: sources }, turns: files }] }] };
+  const turns = [0, 2].map((i) => ({ file: files[i].file, words: parts[i].text, face: true }));
+  const mine = { recorder: 'mic', slides: [{ turns }] };
+  const was = { location: globalThis.location, document: globalThis.document };
+  t.after(() => Object.assign(globalThis, was));
+  globalThis.location = { pathname: '/talk.html' };
+  globalThis.document = { documentElement: { lang: 'en' } };
+  const lines = createSavedLines({ voices: () => voices, tracks: () => [],
+    loadManifest: (url) => Promise.resolve(url.includes('dialogue') ? joined : mine), audioUrl: (url) => url });
+  await lines.load();
+  assert.deepEqual(parts.map((_, i) => lines.fileOf(beat, i).from), ['take', 'joined', 'take', 'joined']);
+  assert.equal(lines.fileOf(beat, 0).film, 'voices/me/slide-01-01-t1.mp4');
+  assert.equal(lines.fileOf(beat, 2).film, 'voices/me/slide-01-01-t3.mp4');
+  assert.equal(lines.restOf('a', 'voices/me', 1, 1, 4).stem, 'slide-01-01-t3');
+  turns[0].words = 'Old.';
+  assert.equal(lines.lineOf(beat, 0).stale, true);
+  assert.equal(lines.fileOf(beat, 0).from, 'joined', 'the saved AI performance is current');
+  sources[2] = { said: 'a', dir: 'voices/me', file: files[2].file };
+  turns.pop();
+  assert.equal(lines.fileOf(beat, 2), null, 'the removed take cannot come back from the joined copy');
+  assert.equal(lines.fileOf(beat, 3).from, 'joined');
+});
