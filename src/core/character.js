@@ -382,8 +382,16 @@ export function createCharacter({ root, config, debugLog, toast, faceOf = () => 
       videoEl.addEventListener('ended', () => { if (!videoEl?.dataset.filmed) videoEl?.classList.remove('live'); });
       for (const ev of ['emptied', 'error']) videoEl.addEventListener(ev, () => videoEl?.classList.remove('live'));
       el.appendChild(videoEl);
+    } else if (loading) {
+      // The line started before its voice's art arrived. Clear the film and
+      // let showPresence mount the art without first loading the deck's SVG.
+      el.replaceChildren();
+      artMode = null;
     } else {
-      mountArt(el, () => artMode === 'viseme');
+      // An earlier request can outlive a camera turn and return in viseme
+      // mode again, with a different speaker now on screen.
+      const svg = cfg.svg;
+      mountArt(el, () => artMode === 'viseme' && cfg.svg === svg, svg);
     }
   }
 
