@@ -940,7 +940,7 @@ export function createNarration({
     params, pendingUseTrack, persistNarr, printMode, rangePicker, recTop, rememberTracks, root,
     runtime, saveFootage, saveRecording, slidesWithNotes, startRecording, switchWorkspace,
     syncCamera, targetFor, toast, toggleNarration, useTrackRow, wireFolderRow, wireUseTrack,
-    fetchLiveSentence, stepAudio,
+    fetchLiveSentence, stepAudio, voicesView: studio.voicesView, savedLines: live.savedLines,
     get narrEl() { return narrEl; },
     get narrSet() { return live.narrSet; }, set narrSet(v) { live.narrSet = v; },
     get narrating() { return live.narrating; },
@@ -1173,8 +1173,8 @@ export function createNarration({
         preview: !silent && screen === 'head' ? () => ({ text: 'The exported video will show slides only', warn: true })
           : `slide ${instance.state.slide}, as the video will have it`,
         said: silent && who !== 'Nobody' && !live.narrSet ? who : `${who} · ${seen}`,
-        face: shown === 'camera' || shown === 'cartoon' ? 'on' : 'off',
-        character: shown === 'cartoon' ? 'viseme' : 'off',
+        face: own || shown === 'camera' || shown === 'cartoon' ? 'on' : 'off',
+        character: !own && shown === 'cartoon' ? 'viseme' : 'off',
       };
     },
     previewSlide,

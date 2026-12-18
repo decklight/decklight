@@ -2,15 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The lines of a dialogue saved with the deck (SPEC DIALOGUE), as the live
-// voice plays them: the joined track's file for a line when it is in step
-// with the notes, else the take in its voice's own folder. What is in step is
-// read off the manifests (shared/saved-lines.mjs), so a deck with no edit
+// voice plays them. The voice's current recording can supersede an earlier
+// joined file. Read both manifests (shared/saved-lines.mjs) so a deck with no edit
 // server behind it plays its saved lines too, and the joined track need not
 // be listed in `narration.files`. A deck with no voices never loads any of it.
 
-import { joinedBeat, ownTake } from '../../shared/saved-lines.mjs';
+import { joinedBeat, takeOf } from '../../shared/saved-lines.mjs';
 import { restingClip } from '../../shared/together.mjs';
-import { performedBy } from '../../shared/voice-marks.mjs';
+import { hasAi } from '../../shared/voice-marks.mjs';
 import { deckFetch } from './session.js';
 
 const dirKey = (dir) => String(dir ?? '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
@@ -61,7 +60,7 @@ export function createSavedLines({ voices, tracks, loadManifest, audioUrl }) {
       }
       const mine = new Map();
       for (const v of list) {
-        if (performedBy(v) !== 'recorded' || mine.has(dirKey(v.dir))) continue;
+        if (!v.dir || mine.has(dirKey(v.dir))) continue;
         mine.set(dirKey(v.dir), await read(`${dirKey(v.dir)}/manifest.json`));
       }
       joined = found;
@@ -78,30 +77,40 @@ export function createSavedLines({ voices, tracks, loadManifest, audioUrl }) {
   };
 
   /**
-   * The file that says one line now, or null. `beat` is `joinedBeat`'s
+   * The performer, film and file (if saved) for one line. `beat` is `joinedBeat`'s
    * (`{ n, k, count, text, voice, parts }`, each part with its own `text`),
-   * `turn` the line's index in `parts`.
+   * `index` the line's position in `parts`.
    */
-  function fileOf(beat, turn = 0) {
-    const files = joined && joinedBeat(joined.manifest, beat);
-    if (files?.[turn]) {
-      return { from: 'joined', dir: joined.dir, file: files[turn], url: url(joined.dir, files[turn]),
-        seg: beat.parts.length > 1 ? undefined : beat.count > 1 ? beat.k : null };
-    }
-    const part = beat.parts[turn];
-    if (performedBy(part?.entry) !== 'recorded') return null;
-    const dir = dirKey(part.entry.dir);
-    const file = ownTake(takes.get(dir), { n: beat.n, k: beat.k, count: beat.count, text: part.text,
-      turn: beat.parts.length > 1 ? turn + 1 : null });
-    if (!file) return null;
-    return { from: 'take', dir, file, url: url(dir, file), seg: beat.parts.length > 1 ? undefined : beat.count > 1 ? beat.k : null };
+  function lineOf(beat, index = 0) {
+    const { entry, text } = beat.parts[index];
+    const dir = dirKey(entry.dir);
+    const turn = beat.parts.length > 1 ? index + 1 : null;
+    const { take, stale } = takeOf(takes.get(dir), { ...beat, text, turn });
+    const files = joined && joinedBeat(joined.manifest, beat, index);
+    const rec = joined?.manifest.slides?.[beat.n - 1]?.voices?.[beat.k - 1];
+    const source = turn ? rec?.source?.turns?.[index] : rec?.source;
+    const line = turn ? rec?.turns?.[index] : rec;
+    // A mixed voice's own manifest decides which performer is current, even
+    // while the joined track still holds yesterday's take or AI voice.
+    const mixed = dir && hasAi(entry);
+    const useJoined = files?.[index] && !(mixed && (take || source?.dir));
+    const file = useJoined ? files[index] : take?.file;
+    const folder = useJoined ? joined.dir : dir;
+    const filmed = !!(useJoined ? line?.face : take?.face);
+    return {
+      recorded: useJoined ? !!source?.dir : !!take, filmed, stale,
+      file: file ? { from: useJoined ? 'joined' : 'take', dir: folder, file, url: url(folder, file),
+        seg: turn ? undefined : beat.count > 1 ? beat.k : null,
+        ...(filmed ? { film: url(folder, file.replace(/\.\w+$/, '.mp4')), settings: useJoined ? joined.manifest : takes.get(dir) } : {}) } : null,
+    };
   }
 
   /** The clip voice `id` (recorded in `own`) rests on as of `beat` of `slide`: `{ dir, manifest, stem, end }`, or null. */
-  function restOf(id, own, slide, beat) {
-    const from = [joined, own && { dir: dirKey(own), manifest: takes.get(dirKey(own)) }];
+  function restOf(id, own, slide, beat, turn = 0) {
+    const mine = own && { dir: dirKey(own), manifest: takes.get(dirKey(own)) };
+    const from = mine?.manifest ? [mine] : [joined];
     for (const t of from) {
-      const at = t && restingClip(t.manifest, id, slide, beat);
+      const at = t && restingClip(t.manifest, id, slide, beat, turn);
       if (at) return { ...t, ...at };
     }
     return null;
@@ -109,7 +118,8 @@ export function createSavedLines({ voices, tracks, loadManifest, audioUrl }) {
 
   return {
     load,
-    fileOf,
+    lineOf,
+    fileOf: (beat, index) => lineOf(beat, index).file,
     restOf,
     /** Files changed under the page (a build, a kept take): read them again at the next `load()`. */
     refresh() { asked = null; stamp = Date.now(); },

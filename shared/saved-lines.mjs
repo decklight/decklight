@@ -4,9 +4,8 @@
 /**
  * The lines of a dialogue that are saved with the deck (SPEC DIALOGUE): for
  * one line (a beat, or a turn of a beat in turns), the file that says it now.
- * First the joined track's, when it is in step with the deck; else the take
- * in its voice's own folder; else nothing, and the line is generated as it is
- * said, or waits for a recording.
+ * A voice with AI and a recording uses its own matching take first. Otherwise
+ * use a current joined file, a matching take or the voice's AI, in order.
  *
  * Read off manifests alone, with no hash of the audio and no file system, so
  * a deck opened with no edit server behind it (a static copy, a bundle) plays
@@ -15,7 +14,8 @@
  * same two functions.
  */
 
-import { performedBy, voiceStyle } from './voice-marks.mjs';
+import { decodeHtmlEntities, TEXT_ENTITIES } from './html-entities.mjs';
+import { hasAi, voiceStyle } from './voice-marks.mjs';
 
 const nn = (n) => String(n).padStart(2, '0');
 
@@ -26,7 +26,7 @@ const nn = (n) => String(n).padStart(2, '0');
  * white space, never in the words: those are left out before comparing.
  */
 const MARKS = /⟨[^⟩]*⟩|\[\/?(?:slow|pause|click)\]/gi;
-export const lineWords = (s) => String(s ?? '').replace(MARKS, ' ').replace(/\s+/g, ' ').trim();
+export const lineWords = (s) => decodeHtmlEntities(s, { named: TEXT_ENTITIES }).replace(MARKS, ' ').replace(/\s+/g, ' ').trim();
 const sameWords = (a, b) => lineWords(a) === lineWords(b);
 
 /**
@@ -41,13 +41,14 @@ export function recordedBeat(manifest, n, k, count) {
   if (!entry?.file) return null;
   const words = Array.isArray(entry.beats) ? entry.beats[k - 1] ?? null : null;
   if (count === 1) {
+    if (entry.turns?.length && !entry.segments?.length) return null;
     // a slide of one beat is its slide file, or its only segment
     if (entry.segments?.length > 1) return null;
-    return { file: entry.file, words };
+    return { file: entry.file, words, ...(entry.face ? { face: true } : {}) };
   }
   const want = new RegExp(`^slide-${nn(n)}-${nn(k)}\\.\\w+$`);
   const seg = (entry.segments ?? []).find((s) => want.test(s?.file ?? ''));
-  return seg ? { file: seg.file, words } : null;
+  return seg ? { file: seg.file, words, ...((seg.face ?? entry.face) ? { face: true } : {}) } : null;
 }
 
 /**
@@ -58,7 +59,7 @@ export function recordedTurn(manifest, n, k, t) {
   const entry = manifest?.slides?.[n - 1];
   const want = new RegExp(`^slide-${nn(n)}-${nn(k)}-t${t}\\.\\w+$`);
   const hit = (entry?.turns ?? []).find((x) => want.test(x?.file ?? ''));
-  return hit ? { file: hit.file, words: hit.words ?? null } : null;
+  return hit ? { file: hit.file, words: hit.words ?? null, ...(hit.face ? { face: true } : {}) } : null;
 }
 
 /** What an AI voice of the deck is asked for: its engine, voice and style. */
@@ -72,9 +73,8 @@ const dirKey = (dir) => String(dir ?? '').replace(/\\/g, '/').replace(/^\.\//, '
 /** Is `source`, as a joined track recorded it, still who performs the voice `entry`? */
 function sameSource(source, entry) {
   if (!source || !entry) return false;
-  const how = performedBy(entry);
-  if (how === 'recorded') return !!source.dir && dirKey(source.dir) === dirKey(entry.dir);
-  if (how !== 'ai' || source.dir) return false;
+  if (source.dir) return dirKey(source.dir) === dirKey(entry.dir);
+  if (!hasAi(entry)) return false;
   const now = aiSource(entry);
   return ['engine', 'voice', 'voiceId', 'model', 'style'].every((f) => (source[f] ?? '') === (now[f] ?? ''));
 }
@@ -87,7 +87,7 @@ function sameSource(source, entry) {
  * voice it is written for, and who says it: one `{ said, entry }`, or one per
  * turn of a beat in turns. Returns one file name per part, or null.
  */
-export function joinedBeat(manifest, { n, k, count, text, voice, parts }) {
+export function joinedBeat(manifest, { n, k, count, text, voice, parts }, index = null) {
   const entry = manifest?.slides?.[n - 1];
   const rec = entry?.voices?.[k - 1];
   if (!entry || !rec || rec.missing || !parts?.length) return null;
@@ -95,7 +95,8 @@ export function joinedBeat(manifest, { n, k, count, text, voice, parts }) {
   if (parts.length > 1) {
     const from = rec.source?.turns;
     if (from?.length !== parts.length || rec.turns?.length !== parts.length) return null;
-    const ok = parts.every((p, i) => from[i].said === p.said && sameSource(from[i], p.entry) && rec.turns[i].file);
+    const ok = parts.every((p, i) => (index != null && i !== index)
+      || (from[i].said === p.said && sameSource(from[i], p.entry) && rec.turns[i].file));
     return ok ? rec.turns.map((t) => t.file) : null;
   }
   if (rec.source?.turns || rec.said !== parts[0].said || !sameSource(rec.source, parts[0].entry)) return null;
@@ -110,7 +111,26 @@ export function joinedBeat(manifest, { n, k, count, text, voice, parts }) {
  * kept no script is taken at its word.
  */
 export function ownTake(manifest, { n, k, count, text, turn = null }) {
+  return takeOf(manifest, { n, k, count, text, turn }).take?.file ?? null;
+}
+
+/** Keep a stale take visible to the presenter, but never play it over new words. */
+export function takeOf(manifest, { n, k, count, text, turn = null }, exists = () => true) {
   const at = turn ? recordedTurn(manifest, n, k, turn) : recordedBeat(manifest, n, k, count);
-  if (!at) return null;
-  return at.words == null || sameWords(at.words, text) ? at.file : null;
+  if (at && !exists(at.file)) return { take: null, stale: false };
+  const stale = !!at && at.words != null && !sameWords(at.words, text);
+  return { take: stale ? null : at, stale };
+}
+
+/** The same wording in the script rows and narrate --check. */
+export function lineSaid({ entry, recorded, filmed, stale }) {
+  const character = entry.onScreen && typeof entry.onScreen === 'object' ? ' · character' : '';
+  if (recorded) return filmed ? 'your take, filmed' : 'your take, voice only' + character;
+  if (hasAi(entry)) return (stale ? 'your take, out of date: the AI voice says it' : 'AI voice') + character;
+  return stale ? 'your take, out of date' : 'not recorded';
+}
+
+export function recordedCount(lines) {
+  const recorded = lines.filter((l) => l.recorded);
+  return `${recorded.length} of ${lines.length} line${lines.length === 1 ? '' : 's'} recorded, ${recorded.filter((l) => l.filmed).length} filmed`;
 }

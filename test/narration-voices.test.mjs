@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { beatPerformers, deckVoices, performedBy, voicesConfigProblems } from '../shared/voice-marks.mjs';
 import { configFindings } from '../shared/vocabulary.mjs';
 import { setDeckConfig, deckSettings } from '../cli/runtime-link.mjs';
-import { onScreenSaid, performerSaid, voicesInNotes } from '../src/core/narration-voices-view.js';
+import { createVoicesView, onScreenSaid, performerSaid, voicesInNotes } from '../src/core/narration-voices-view.js';
 
 const VOICES = {
   presenter: { dir: 'voices/me', onScreen: 'camera' },
@@ -45,12 +45,11 @@ test('check: what narration.voices gets wrong, from the configuration block', ()
   const problems = voicesConfigProblems({ voices: {
     ok: { dir: 'voices/me' }, 'Bad Id': {}, flat: 'x', both: { dir: 'd', engine: 'gemini', voice: 'Puck' }, novoice: { engine: 'gemini' }, empty: {},
   } });
-  assert.equal(problems.length, 5);
+  assert.equal(problems.length, 4);
   assert.match(problems[0], /"Bad Id" is not a voice id/);
   assert.match(problems[1], /"narration\.voices\.flat" is not an object/);
-  assert.match(problems[2], /both a recording \("dir"\) and an AI voice \("engine"\): the recording performs it/);
-  assert.match(problems[3], /names the engine "gemini" but no "voice"/);
-  assert.match(problems[4], /"narration\.voices\.empty" has no "dir" and no "engine": nobody performs it/);
+  assert.match(problems[2], /names the engine "gemini" but no "voice"/);
+  assert.match(problems[3], /"narration\.voices\.empty" has no "dir" and no "engine": nobody performs it/);
   assert.match(voicesConfigProblems({ voices: [] })[0], /is not an object of voices/);
   const found = configFindings(JSON.stringify({ narration: { voices: { presenter: { dir: 'voices/me' }, hugo: {} } } }));
   assert.deepEqual(found.map((f) => [f.level, f.rule]), [['warn', 'config-value']]);
@@ -89,4 +88,18 @@ test('the voices view: who performs a voice, who is on screen, and voices only t
   const section = (html) => ({ querySelector: () => ({ innerHTML: html }) });
   const sections = [section('<p>Hi.</p><p data-voice="batchy">Yo.</p>'), section('<p data-voice="hugo">Me.</p><p data-voice="zed">Z.</p>'), section('<p data-voice="hugo">Again.</p>')];
   assert.deepEqual(voicesInNotes(sections, ['presenter', 'batchy']), ['hugo', 'zed']);
+});
+
+test('linking a kept take preserves the voice identity, style, character and place (#1407)', async (t) => {
+  const a = { ...VOICES.batchy, voiceId: 'v1', model: 'm', place: 'bottom-left' };
+  const config = { narration: { voices: { a } } };
+  let html = DECK;
+  t.mock.method(globalThis, 'fetch', (_url, init) => {
+    html = setDeckConfig(html, JSON.parse(init.body).set);
+    return Promise.resolve(Response.json({ ok: true }));
+  });
+  const view = createVoicesView({ config, editBase: () => '', toast: () => {} });
+  assert.equal(await view.give('a', { dir: 'voices/me' }, 'saved'), true);
+  assert.deepEqual(configOf(html).narration.voices.a, { ...a, dir: 'voices/me' });
+  assert.deepEqual(config.narration.voices.a, configOf(html).narration.voices.a);
 });

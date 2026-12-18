@@ -76,13 +76,20 @@ export function onScreenVoices(narration) {
  * a place of its own is the only one of its `sides`. A voice you say
  * yourself (`yours`) is not filmed while you say it.
  */
-export function withPair(p, narration, said, yours = null) {
+export function withPair(p, narration, said, yours = null, turn = 0, filmedPartner = (_side) => false) {
   if (!p) return p;
   let sides = screenPair(narration) ?? [];
   if (!sides.some((s) => s.id === said)) sides = onScreenVoices(narration).filter((s) => s.id === said && s.place);
   const slot = sides.findIndex((s) => s.id === said);
   if (slot < 0) return p;
-  return { ...p, pair: { slot, sides: sides.map((s) => (s.id === yours && s.kind === 'camera' ? { ...s, kind: 'nobody' } : s)) } };
+  sides = sides.map((s, i) => {
+    if (s.id === yours) return s.kind === 'camera' ? { ...s, kind: 'nobody' } : s;
+    if (s.kind === 'camera' || (i === slot ? p.kind === 'camera' : filmedPartner(s))) {
+      return { ...s, kind: 'camera', ...(turn ? { turn } : {}) };
+    }
+    return s;
+  });
+  return { ...p, pair: { slot, sides } };
 }
 
 /** Are the two given one corner? Then they take turns in it: whoever speaks is shown there. */
@@ -108,17 +115,28 @@ export function pairCorners(wanted, first, cfg) {
  * `beat` of `slide`, else the first frame of the next one; null when it is
  * filmed nowhere. `manifest` is the joined track's, or the voice's own folder's.
  */
-export function restingClip(manifest, id, slide, beat) {
+export function restingClip(manifest, id, slide, beat, turn = 0) {
   const joined = manifest?.recorder === 'dialogue';
   let before = null;
   for (const [i, entry] of (manifest?.slides ?? []).entries()) {
-    const files = entry?.segments?.length ? entry.segments.map((s) => s?.file) : [entry?.file ?? `slide-${pad(i + 1)}.wav`];
-    for (const [k, file] of files.entries()) {
-      const filmed = joined ? entry?.voices?.[k]?.said === id && entry.voices[k].face : entry?.face === true;
-      const m = filmed && /^(slide-\d+(?:-(\d+))?)\.\w+$/.exec(file ?? '');
-      if (!m) continue;
-      if (i + 1 > slide || (i + 1 === slide && Number(m[2] ?? 1) >= beat)) return before ?? { stem: m[1], end: false };
-      before = { stem: m[1], end: true };
+    if (!entry) continue;
+    const files = entry.segments?.length ? entry.segments : [{ file: entry.file ?? `slide-${pad(i + 1)}.wav` }];
+    const clips = [];
+    function add(file) {
+      const match = /^(slide-\d+(?:-(\d+)(?:-t(\d+))?)?)\.\w+$/.exec(file ?? '');
+      if (match) clips.push({ stem: match[1], k: Number(match[2] ?? 1), t: Number(match[3] ?? 0) });
+    }
+    for (const [k, item] of files.entries()) {
+      const voice = entry.voices?.[k];
+      if (joined ? voice?.said === id && voice.face : item?.face ?? entry.face) add(item?.file);
+      if (joined) for (const t of voice?.turns ?? []) if (t.said === id && t.face) add(t.file);
+    }
+    if (!joined) for (const t of entry.turns ?? []) if (t.face) add(t.file);
+    for (const clip of clips.sort((a, b) => a.k - b.k || a.t - b.t)) {
+      if (i + 1 > slide || (i + 1 === slide && (clip.k > beat || (clip.k === beat && clip.t >= turn)))) {
+        return before ?? { stem: clip.stem, end: false };
+      }
+      before = { stem: clip.stem, end: true };
     }
   }
   return before;

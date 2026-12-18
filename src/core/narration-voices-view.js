@@ -13,7 +13,8 @@
 // background. Add a voice… and the way back to one voice are under More.
 
 import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
-import { deckVoices, isVoiceId, notesVoices, performedBy } from '../../shared/voice-marks.mjs';
+import { recordedCount } from '../../shared/saved-lines.mjs';
+import { deckVoices, hasAi, isVoiceId, notesVoices, performedBy } from '../../shared/voice-marks.mjs';
 import { TOAST } from './durations.js';
 import { workspaceButton, workspaceChoice, workspaceGroup, workspaceRow } from './narration-workspace.js';
 import { deckFetch } from './session.js';
@@ -34,6 +35,7 @@ export function voicesInNotes(sections, listed) {
 
 /** Who performs a voice, as its row says it. */
 export function performerSaid(entry, engineName = (e) => e) {
+  if (entry?.dir && hasAi(entry)) return `your recording (${entry.dir}) · ${entry.voice ?? entry.voiceId} · ${engineName(entry.engine)}`;
   if (entry?.dir) return /(?:^|\/)me$/.test(entry.dir) ? `your voice (${entry.dir})` : `a recording (${entry.dir})`;
   if (performedBy(entry) === 'ai') return `${entry.voice ?? entry.voiceId} · ${engineName(entry.engine)}`;
   return 'performed by nobody yet';
@@ -121,6 +123,7 @@ export function createVoicesView(ctx) {
   /** A voice's entry as written in the deck, with `performer` in place of the one it had. */
   function withPerformer(id, performer) {
     const was = config.narration?.voices?.[id] ?? {};
+    if (performer.dir) return { ...was, ...performer };
     const keep = {};
     if (was.name) keep.name = was.name;
     if (was.onScreen != null) keep.onScreen = was.onScreen;
@@ -161,7 +164,7 @@ export function createVoicesView(ctx) {
     // no recording of yours yet: the folder the first one goes to, recorded line by line from the slide's rows
     if (!mine.length) {
       const dir = ctx.myDir?.() ?? 'voices/me';
-      mine.push({ name: 'My recording', line: `Not recorded yet · its lines wait for Record… (${dir})`, performer: { dir } });
+      mine.push({ name: 'My recording', line: `Record lines in ${dir}${hasAi(entry) ? ' · the AI voice says the rest' : ''}`, performer: { dir } });
     }
     // said live, the voice's performer in the deck is not what is heard here: none of these is on
     const on = (c) => yours() !== id && same(c.performer);
@@ -174,6 +177,7 @@ export function createVoicesView(ctx) {
     if (!await save({ [`narration.voices.${id}`]: withPerformer(id, performer) }, `${name}: ${said}`)) return false;
     // it has a performer in the deck now: no longer said live
     if (yours() === id) ctx.setYourVoice?.(null);
+    ctx.refreshSaved?.();
     choosing = null;
     return true;
   }
@@ -329,12 +333,14 @@ export function createVoicesView(ctx) {
     const rows = document.createElement('div');
     rows.className = 'nw-choices nw-voices';
     group.append(rows);
+    const parts = ctx.lines?.()?.parts;
     list.forEach((v, i) => {
       const live = yours() === v.id;
       const nobody = !performedBy(v) && !live;
       rows.append(workspaceRow({
         name: v.name + (i === 0 ? ' (default)' : ''),
-        line: [live ? 'you, live · this presentation only' : performerSaid(v, ctx.engineName), onScreenSaid(v, list)].filter(Boolean).join(' · '), warn: nobody,
+        line: [live ? 'you, live · this presentation only' : performerSaid(v, ctx.engineName), onScreenSaid(v, list),
+          parts && recordedCount(parts.filter((l) => l.said === v.id))].filter(Boolean).join(' · '), warn: nobody,
         actions: [workspaceButton(nobody ? 'Choose…' : 'Change…', () => { choosing = v.id; ctx.rerender(); })],
       }));
     });

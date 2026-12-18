@@ -224,7 +224,10 @@ if (leaked.length) throw new Error('editor modules in presenter: ' + leaked.join
 // view, and Check deck… lists it with no edit server, so the measuring cannot
 // live in the editor. About 11 KB, and it runs only on a deck whose design
 // system states rules.
-const PRESENTER_MAX_BYTES = 1_008_000;
+// A voice can alternate between its recording and AI on each line (#1407).
+// Static decks need the same manifest reader, turn clips and resting frames
+// as the editor. The recorder and line status also live in the presenter.
+const PRESENTER_MAX_BYTES = 1_011_000;
 const presenterBytes = statSync(presenter).size;
 if (presenterBytes > PRESENTER_MAX_BYTES) {
   throw new Error(`dist/decklight.js is ${presenterBytes} bytes, over its ${PRESENTER_MAX_BYTES}-byte ceiling:`

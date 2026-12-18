@@ -280,7 +280,7 @@ export function faceFor(p, { narration, faces, defaultCorner, resolved, place = 
 
 /** The beat of its slide a plan entry says, from 1. */
 const beatOf = (p) => {
-  const segment = /^slide-\d+-(\d+)\./.exec(basename(p.audio ?? ''));
+  const segment = /^slide-\d+-(\d+)(?:-t\d+)?\./.exec(basename(p.audio ?? ''));
   return segment ? Number(segment[1]) : (p.step ?? 0) + 1;
 };
 
@@ -1595,18 +1595,19 @@ export async function dialoguePresence(html, narration) {
   if (!voices) return () => null;
   // only for a deck that shows two presenters somewhere, or gives one a place
   const both = cfg.together === true || Object.values(cfg.voices).some((v) => v?.place) || /\sdata-together\b/.test(html);
-  const presence = (said) => (both ? withPair(beatPresence(voices, said), cfg, said) : beatPresence(voices, said));
   return (p) => {
     if (!p.audio) return null;
-    const entry = narration.slides?.[p.slide - 1];
-    // a turn's own file: the voice that says that turn
-    const turn = (entry?.voices ?? []).flatMap((v) => v?.turns ?? []).find((t) => t.file === basename(p.audio));
-    if (turn) return presence(turn.said ?? null);
-    const m = /^slide-\d+-(\d+)\./.exec(basename(p.audio));
-    const said = entry?.voices?.[m ? Number(m[1]) - 1 : 0]?.said ?? null;
-    return presence(said);
+    const records = narration.slides?.[p.slide - 1]?.voices ?? [];
+    const record = records.length === 1 ? records[0] : records[beatOf(p) - 1];
+    const turn = Number(/-t(\d+)\./.exec(basename(p.audio))?.[1] ?? 0);
+    const line = turn ? record?.turns?.[turn - 1] : record;
+    const said = line?.said ?? null;
+    const presence = beatPresence(voices, said, line?.face);
+    return both ? withPair(presence, cfg, said, null, turn,
+      (side) => records.some((b) => (b.turns ?? [b]).some((t) => t.said === side.id && t.face))) : presence;
   };
 }
+
 /**
  * The speaker label each cue of a deck in several voices starts with
  * (DIALOGUE, `"labels": true`), read off its joined track: `(p) => 'Batchy: '`
@@ -2008,7 +2009,7 @@ export async function videoMain(argv, { exec: execRaw = run, log = console.log, 
       // the voice that says it, read off the joined track's manifest
       const presenceOf = await dialoguePresence(html, narration);
       const restClip = (side, p) => {
-        const at = restingClip(narration, side.id, p.slide, beatOf(p));
+        const at = restingClip(narration, side.id, p.slide, beatOf(p), side.turn);
         const file = at && join(narration.dir, at.stem + '.mp4');
         return file && existsSync(file) ? { file, end: at.end } : null;
       };
