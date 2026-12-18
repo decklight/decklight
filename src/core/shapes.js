@@ -68,6 +68,7 @@ import {
   wirePoints, pointAlong, nearestAlong, wireLabels, placeWireLabels,
 } from './connectors.js';
 import { TOAST, TIMER } from './durations.js';
+import { brandCorner } from './drawing-rules.js';
 
 /** Nodes in the page that are not in the file: the engine's and a template's. */
 const ENGINE_NODES = '.draw-head, .draw-mask, .travel-token, [data-ds-injected]';
@@ -1391,7 +1392,8 @@ export function createShapes({ root, instance, editmode, editbar, authoring, toa
     const b = cornerBox(target);
     if (!b || !CORNERS.includes(corners)) return null;
     const before = new Map([[b, { rx: b.getAttribute('rx'), ry: b.getAttribute('ry') }]]);
-    const r = cornerRadius(corners, num(b, 'width'), num(b, 'height'));
+    // on a deck whose design system states a corner, Rounded is the brand's (DESIGN_SYSTEM_RULES)
+    const r = (corners === 'rounded' ? brandCorner(b, instance.config) : null) ?? cornerRadius(corners, num(b, 'width'), num(b, 'height'));
     for (const a of ['rx', 'ry']) { if (r === null) b.removeAttribute(a); else b.setAttribute(a, String(r)); }
     refit([b], svgOf(b));
     const ok = await save(target, before, 'corners');

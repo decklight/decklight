@@ -149,6 +149,18 @@ engineMode({
       await choose('Square');
       const g4 = posts('geometry').at(-1);
       r.squareTakesThemOff = at(g4?.edits.map((e) => [e.attr, e.value])) === at([['rx', null], ['ry', null]]) && !box.hasAttribute('rx') && !box.hasAttribute('ry');
+      // on a deck whose design system states a corner, Rounded is the brand's (DESIGN_SYSTEM_RULES, #1403):
+      // 4 px of a 1920 frame is 2.67 deck units, and this diagram is drawn at its own size, so 2.6, never over
+      document.head.insertAdjacentHTML('beforeend', '<script type="application/json" data-design-system-meta="acme">' + JSON.stringify({ name: 'acme', version: '1.0.0', rules: { frameWidth: 1920, radius: 4 } }) + '</' + 'script>');
+      const drawn = plain.getScreenCTM().a / (plain.closest('section').getBoundingClientRect().width / plain.closest('section').offsetWidth);
+      const brand = Math.floor((4 / (drawn * 1.5)) * 10 + 1e-6) / 10;
+      await into(box, 'Shape ▸');
+      await choose('Rounded');
+      const g5 = posts('geometry').at(-1);
+      r.roundedIsTheBrands = at(g5?.edits.map((e) => [e.attr, e.value])) === at([['rx', brand], ['ry', brand]]) && box.getAttribute('rx') === String(brand) && brand > 0 && brand * drawn * 1.5 <= 4;
+      await into(box, 'Shape ▸');
+      r.brandRoundedTicked = !!row('✓ Rounded');
+      document.head.querySelector('script[data-design-system-meta="acme"]').remove();
       r.PASS = Object.values(r).every((v) => v === true);
       sink.textContent = 'DECKLIGHT-ENGINE-RESULTS ' + JSON.stringify(r);
       return;

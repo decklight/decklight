@@ -114,7 +114,7 @@ test('renameRoles moves a renamed role to its successor on one slide, or on ever
   assert.deepEqual([all.count, all.slides], [2, [1, 2]]);
   assert.doesNotMatch(all.html, /text-main/);
   assert.deepEqual(renameRoles(CLEAN, 1), { html: CLEAN, count: 0, slides: [] });
-  assert.deepEqual(BATCH_RULES, ['off-role']);
+  assert.deepEqual(BATCH_RULES, ['off-role', 'type-weight', 'box-radius', 'box-stroke']);
   assert.equal(fixSubject('off-role', 2, html), 'fix: off-role on "Two"', 'by its heading, never its number');
   assert.equal(fixSubject('off-role', 2), 'fix: off-role', 'no deck to read: no number either');
   assert.equal(fixSubject('theme-off-brand'), 'fix: theme-off-brand');
@@ -216,4 +216,38 @@ test('POST /deck/edit/check/fix: the theme fix and a role rename each land as on
   assert.equal(none.status, 400, 'a judgement rule is the agent\'s, not the server\'s');
   assert.match((await none.json()).error, /ask the agent/);
   assert.match(log(), /check: fix: theme-off-brand — theme acme-devrel → acme-dark/);
+});
+
+test('POST /deck/edit/check/fix: a drawing rule\'s fix writes what the page measured, one slide or every slide, as one undo step and one commit', async (t) => {
+  const { dir, h, PATH } = project(t, 'check-fix-drawing');
+  const file = path.join(dir, 'talk.html');
+  const { base } = await startEdit(t, dir, { DECKLIGHT_HOME: h, PATH });
+  // slide 2's rect, and slide 1's paragraph: where the page says each is (DESIGN_SYSTEM_RULES)
+  const rect = (name, value) => ({ slide: 2, index: 1, path: [0], tag: 'rect', kind: 'attr', name, value });
+  const para = { slide: 1, index: 1, path: [], tag: 'p', kind: 'style', name: 'font-weight', value: '600' };
+
+  const one = await (await post(base, '/deck/edit/check/fix', { rule: 'box-radius', slide: 2, edits: [rect('rx', '1.9')] })).json();
+  assert.deepEqual([one.ok, one.changed, one.said, one.undo], [true, true, '1 corner set to the brand\'s on slide 2', 1], JSON.stringify(one));
+  assert.deepEqual([one.ask.agent, one.ask.title, one.ask.slide], ['decklight', 'fix: box-radius on "Two"', 2]);
+  assert.match(readFileSync(file, 'utf8'), /<rect fill="var\(--acme-color-text-main\)" width="2" height="2" rx="1.9"\/>/);
+  if (GIT) assert.equal(subjects(dir)[0], 'fix: box-radius on "Two"');
+
+  // every slide: the page sends every row's edits, and the fix is the deck's
+  const all = await (await post(base, '/deck/edit/check/fix', { rule: 'type-weight', all: true, edits: [para] })).json();
+  assert.deepEqual([all.ok, all.said, all.undo, all.ask.title], [true, '1 weight set to the brand\'s on slide 1', 2, 'fix: type-weight'], JSON.stringify(all));
+  assert.match(readFileSync(file, 'utf8'), /<p style="color: var\(--acme-color-text-main\); font-weight: 600">x<\/p>/);
+
+  // an edit on another slide than the one asked, one the rule does not own, and none at all are refused: nothing is written
+  const before = readFileSync(file, 'utf8');
+  assert.equal((await post(base, '/deck/edit/check/fix', { rule: 'box-stroke', slide: 1, edits: [rect('stroke-width', '0.9')] })).status, 400);
+  assert.equal((await post(base, '/deck/edit/check/fix', { rule: 'box-stroke', slide: 2, edits: [rect('onload', '1')] })).status, 400);
+  assert.equal((await post(base, '/deck/edit/check/fix', { rule: 'box-stroke', slide: 2 })).status, 400);
+  // …and a path the file no longer has is stale, said as a 409
+  const stale = await post(base, '/deck/edit/check/fix', { rule: 'box-stroke', slide: 2, edits: [{ ...rect('stroke-width', '0.9'), path: [4] }] });
+  assert.equal(stale.status, 409);
+  assert.match((await stale.json()).error, /check it again/);
+  assert.equal(readFileSync(file, 'utf8'), before);
+
+  assert.equal((await post(base, '/deck/edit/undo')).status, 200);
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /font-weight: 600/, 'one Z takes the weight back');
 });

@@ -117,6 +117,7 @@ const HARNESSES = [
   'travel-render',
   'conversation-render',
   'print-visibility-render',
+  'drawing-rules-render',
   'strict-render',
   'shot-render',
   'plugin-render',

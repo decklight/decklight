@@ -874,7 +874,7 @@ export function createAgentRunner(srv) {
    * the A agent as an ordinary ask.
    */
   async function checkFixRoute({ body, json }) {
-    const { rule, slide, all, ref, agent, review = false } = JSON.parse(body || '{}');
+    const { rule, slide, all, ref, agent, review = false, edits = null } = JSON.parse(body || '{}');
     if (typeof rule !== 'string' || !/^[a-z][a-z-]*$/.test(rule)) throw badRequest();
     if (slide != null && !(Number.isInteger(slide) && slide > 0)) throw badRequest();
     if (srv.agentJob) return json(409, { ok: false, error: `${srv.agentJob.agent} is already running` });
@@ -955,6 +955,17 @@ export function createAgentRunner(srv) {
         ownDone(ask, { ok: !!ok, changed: !!ok && !!answer.payload.changed, tail: ok ? `${deckRel}: now uses ${ref.trim()}` : `failed — ${answer?.payload?.error ?? 'no answer'}` });
         if (!ok) return json(answer?.code ?? 500, { ok: false, error: answer?.payload?.error ?? 'could not add the design system', ask });
         return json(200, { ok: true, changed: !!answer.payload.changed, said: `added ${ref.trim()}`, ask, ...history.counts() });
+      }
+      // a design system's drawing rules (DESIGN_SYSTEM_RULES): the page measured what to write, drawing-fixes.mjs holds it to a closed set
+      case 'type-weight': case 'box-radius': case 'box-stroke': {
+        if (!where && !all) return json(400, { ok: false, error: 'which slide? — or all: true for every slide' });
+        const { applyDrawingFixes } = await import('./drawing-fixes.mjs');
+        let r;
+        try { r = applyDrawingFixes(before, rule, edits, { slide: where }); }
+        catch (e) { if (e.code !== 'STALE') throw e; return json(409, { ok: false, code: e.code, error: 'the deck changed since the page measured it — check it again' }); }
+        const what = rule === 'type-weight' ? 'weight' : rule === 'box-radius' ? 'corner' : 'border';
+        const said = `${r.count} ${what}${r.count === 1 ? '' : 's'} set to the brand's on slide${r.slides.length === 1 ? '' : 's'} ${r.slides.join(', ')}`;
+        return land(r.html, { said, prompt: where ? `set the ${what}s on slide ${where} to the design system's` : `set the ${what}s on every slide to the design system's`, tail: `${deckRel}: ${said}` });
       }
       default:
         return json(400, { ok: false, error: `${rule} has no quick fix the server applies — ask the agent` });

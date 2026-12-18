@@ -476,6 +476,11 @@ recreates its structure by hand; \`decklight check deck.html\` names any slot
 or template the design system does not have. On a design system with roles,
 every colour is a role (\`var(--acme-color-<role>)\`), never a swatch, a theme
 token or a literal; \`check\` names each one that is not (\`off-role\`).
+On one that states drawing rules, a slide keeps to its type weights, its
+largest corner and border, and its no-shadow rule, and a box is the design
+system's box component, not a hand-drawn \`<rect>\`; \`check\` names what a
+slide draws outside them (\`type-weight\`, \`box-radius\`, \`box-stroke\`,
+\`box-shadow\`), measured at the size it reaches on the slide.
 
 When the deck is open in write mode (\`decklight deck.html\`), commit each logical
 change you finish rather than leaving it to the timer's generic \`autosave\`:

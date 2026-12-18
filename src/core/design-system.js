@@ -90,6 +90,8 @@ export function pageDesignSystems(doc = document) {
       recommendedThemes: Array.isArray(info?.recommendedThemes) ? info.recommendedThemes.filter((t) => typeof t === 'string') : [],
       recommendedFonts: Array.isArray(info?.recommendedFonts) ? info.recommendedFonts.filter((t) => typeof t === 'string') : [],
       templates,
+      // its drawing rules, normalised by the server (SPEC DESIGN_SYSTEM_RULES); null when it states none
+      rules: info?.rules && typeof info.rules === 'object' && !Array.isArray(info.rules) ? info.rules : null,
     });
   }
   return out;

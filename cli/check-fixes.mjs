@@ -21,6 +21,11 @@
  *   ds-unknown-system  add       design-system add <name>@<marketplace>, when a
  *                                registered marketplace offers one of that name
  *
+ * A THIRD kind is deterministic but measured: a design system's drawing
+ * rules (`type-weight`, `box-radius`, `box-stroke`, DESIGN_SYSTEM_RULES).
+ * The page says what to write, since only it knows the scale a value is
+ * drawn at, and cli/drawing-fixes.mjs holds that to a closed set. Batchable.
+ *
  * Everything else — clipped and crowded slides, ⟨CLICK⟩s against builds, a
  * literal off the palette, a slot left empty — is a JUDGEMENT fix: the panel
  * hands it to the A agent as an ordinary ask (src/core/deckcheck.js writes
@@ -35,9 +40,10 @@ import { configHome, loadRegistry } from './marketplace.mjs';
 import { applyRenames, composeRenames, findRenamed, migrationsOf } from '../shared/design-system-migrations.mjs';
 import { tokenPrefixOf } from '../shared/design-system-format.mjs';
 import { locateSlide, sectionBodies, slideName } from '../tools/deck-html.mjs';
+import { DRAWING_FIX_RULES } from './drawing-fixes.mjs';
 
 /** The rules whose fix is deterministic and safe to apply to every slide at once. */
-export const BATCH_RULES = ['off-role'];
+export const BATCH_RULES = ['off-role', ...DRAWING_FIX_RULES];
 
 const readConfig = (html) => { try { return JSON.parse(configBlock(html)?.inner ?? 'null') ?? {}; } catch { return {}; } };
 

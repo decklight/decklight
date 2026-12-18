@@ -35,6 +35,7 @@ import { createOnboarding } from './onboarding.js';
 import { createOverflowWatch } from './overflow.js';
 import { setupPinnedTitles, setupSplit, splitContent, autoPinY, checkOverflow } from './slide-layout.js';
 import { finishAuthorAnimations, markInvisible } from './print-visibility.js';
+import { heldRules, markDrawing, drawingFindings } from './drawing-rules.js';
 import { hasWrittenText, playWriting } from './letter-writing.js';
 import { createPlaylist } from './playlist.js';
 import { createRangePicker } from './ranges.js';
@@ -1330,7 +1331,12 @@ export function init(userConfig = {}) {
     checkOverflow: (section, slideNo) => {
       if (printMode || (captureMode && !liveCapture)) finishAuthorAnimations(section);
       checkOverflow(section, slideNo);
-      if (printMode && section) markInvisible(section);
+      if (printMode && section) {
+        markInvisible(section);
+        // …and what it draws outside its design system's rules (`data-drawing`, DESIGN_SYSTEM_RULES)
+        const held = heldRules(config);
+        if (held.length) markDrawing(section, held, { deckWidth: config.width });
+      }
     },
   });
   const watchOverflow = (sections) => overflowWatch.watch(sections);
@@ -1624,11 +1630,20 @@ export function init(userConfig = {}) {
     if (hidden) sec.classList.add('pin-measure');
     try { return overflowingLabels(sec).map((x) => x.text.textContent); } finally { if (hidden) sec.classList.remove('pin-measure'); }
   }
+  // what a slide draws outside its design system's rules (DESIGN_SYSTEM_RULES): measured like overflow, the slide shown for a moment
+  function slideDrawingFindings(sec) {
+    const held = heldRules(config);
+    if (!held.length) return [];
+    const hidden = getComputedStyle(sec).display === 'none';
+    if (hidden) sec.classList.add('pin-measure');
+    try { return drawingFindings(sec, held, { deckWidth: config.width }); } finally { if (hidden) sec.classList.remove('pin-measure'); }
+  }
   const deckCheck = createDeckCheck({
     root, overlays, toast, instance: () => instance, runtime,
     goto: (n) => instance.goto(n, 0),
     measureOverflow,
     labelOverflows,
+    drawing: slideDrawingFindings,
     slideTitle: (sec, i) => slideTitle(sec, i, slideBody(sec)),
     // labels that recur in different colours: worth a concept, and its fix makes it one in write mode
     suggestions: () => conceptSuggestions(stage),

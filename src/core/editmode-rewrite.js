@@ -268,14 +268,14 @@ export function createAgentReview(ctx) {
    * agent panel's log as an entry by decklight. `ds-behind` is Migrate. The
    * answer is the route's, or null when nothing was done.
    */
-  async function fixProblem({ rule, slide = null, ref = null, all = false, review = false }) {
+  async function fixProblem({ rule, slide = null, ref = null, all = false, review = false, edits = null }) {
     if (!ctx.editAvailable) { toast(cannot('fixing it'), TOAST.normal); return null; }
     if (ctx.agentBusy) { toast(`${ctx.agentBusy.agent} is still working on the last ask`, TOAST.short); return null; }
     if (rule === 'ds-behind') return (await migrateDesignSystem(ref)) ? { ok: true } : null;
     try {
       const res = await writeFetch(ctx.editBase + EDIT_ROUTES.postCheckFix.path, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ rule, slide, ref, all, ...(review && fixReviewOn() ? { review: true } : {}), ...(ctx.preferredAgent && ctx.editAgents.some((a) => a.name === ctx.preferredAgent) ? { agent: ctx.preferredAgent } : {}) }),
+        body: JSON.stringify({ rule, slide, ref, all, ...(edits ? { edits } : {}), ...(review && fixReviewOn() ? { review: true } : {}), ...(ctx.preferredAgent && ctx.editAgents.some((a) => a.name === ctx.preferredAgent) ? { agent: ctx.preferredAgent } : {}) }),
       });
       const j = await res.json().catch(() => ({}));
       // held for review (#907): nothing was written, the review opens on it
