@@ -300,6 +300,49 @@ try {
     window.fetch = realFetch;
   }
 
+  // A filmed turn hands off to B before either SVG has arrived (#1409).
+  // Hold the deck's original request across the camera turn, then release
+  // the two responses in either order, independently of the browser clock.
+  {
+    const realFetch = window.fetch;
+    const artA = '<svg id="art-a"></svg>';
+    const artB = '<svg id="art-b"></svg>';
+    results.afterFilm = {};
+    for (const [name, svg] of Object.entries({ voiceFirst: 'a.svg', deckFirst: 'a.svg', inline: artA, id: '#art-a', absent: undefined })) {
+      const a = Promise.withResolvers(), b = Promise.withResolvers();
+      window.fetch = async (url, init) => {
+        if (url === 'a.svg') return { ok: true, text: () => a.promise };
+        if (url === 'b.svg') return { ok: true, text: () => b.promise };
+        return realFetch(url, init);
+      };
+      const stage = document.createElement('div');
+      stage.innerHTML = artA;
+      document.body.append(stage);
+      const speaker = createCharacter({
+        root: stage, config: { narration: { character: { svg } } }, debugLog: () => {}, toast: () => {},
+      });
+      speaker.setMode('viseme');
+      await speaker.presence({ kind: 'camera' });
+      const ready = speaker.presence({ kind: 'character', art: 'b.svg' });
+      if (name === 'voiceFirst') speaker.beginSlide({ dir: 'voices' }, 1);
+      else speaker.beginSentence('B', null, 'Hello from B.');
+      const overlay = stage.querySelector('.decklight-character');
+      if (name === 'deckFirst') a.resolve(artA);
+      await raf2();
+      const hidden = getComputedStyle(overlay).visibility === 'hidden' && !overlay.querySelector('svg');
+      b.resolve(artB);
+      await ready;
+      const showsB = () => overlay.classList.contains('show') && getComputedStyle(overlay).visibility === 'visible' && !!overlay.querySelector('#art-b');
+      const arrived = showsB();
+      a.resolve(artA);
+      await raf2();
+      results.afterFilm[name] = hidden && arrived && showsB();
+      speaker.stop();
+      stage.remove();
+    }
+    window.fetch = realFetch;
+  }
+
   // ── the 2D character placed by data-face (FACE_LAYOUT) ──────────────────
   // The same attribute places the drawn character as it places a filmed face:
   // the corner, a named corner, hidden, or full screen with the slide stepped
@@ -512,6 +555,7 @@ try {
     && results.faceBeat1 === 'hide false 1' && results.faceBeat2 === 'full true 1.5' && results.faceBeat3 === 'corner false 1'
     && results.faceStopClears && results.faceLiveIsCorner && results.faceHoldsLastFrame
     && results.faceKeyed && results.renderedUnkeyed && results.liveUnkeyed
+    && Object.values(results.afterFilm).every(Boolean)
     && results.twoSlide1 === 'corner false br' && results.twoSlide2 === 'full true br' && results.twoFullSize
     && results.twoFullMouth === 'D' && results.twoFullArt && results.kept && results.keptBuild
     && results.removedKeep && results.optedOut && results.bodyReturns
