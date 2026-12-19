@@ -241,7 +241,7 @@ export function createPlanCard(nx) {
     const beats = nx.micPlans.reduce((n, p) => n + own(p).length, 0);
     return {
       slides: nx.micList.length, beats, range: nx.recRange, target: nx.micTarget,
-      warn: micProbed && editBase() == null ? noServerReason() : null,
+      warn: nx.micStartWarning ?? (micProbed && editBase() == null ? noServerReason() : null),
       ...extra,
     };
   }

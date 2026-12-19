@@ -26,6 +26,9 @@ export const EDIT_ROUTES = Object.freeze({
   postWizard: route('POST', 'wizard', { engine: 'string', 'answers?': 'object' }),
   postWizardForget: route('POST', 'wizard/forget', { engine: 'string' }),
   postNarrationRecord: route('POST', 'narration/record'),
+  getNarrationIPhone: route('GET', 'narration/iphone'),
+  postNarrationIPhone: route('POST', 'narration/iphone'),
+  postNarrationReplay: route('POST', 'narration/replay', { dir: 'string', slide: 'integer', 'beat?': 'integer', 'turn?': 'integer', 'rotation?': 'integer', 'keyScreen?': 'boolean' }),
   getNarrationFaceKey: route('GET', 'narration/face-key'),
   postNarrationFaceKey: route('POST', 'narration/face-key', {
     dir: 'string', 'key?': 'string', 'zoom?': 'number', 'crop?': 'object', 'spill?': 'boolean',

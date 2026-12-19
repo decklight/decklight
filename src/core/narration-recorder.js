@@ -243,6 +243,8 @@ export function createRecorder(nx) {
   let micCamHas = false;     // a camera is there to offer (asked of the device list)
   let micCamWhy = null;      // why it could not be opened, said on the card
   let micTakeFace = null;    // the beat just finished: its clip, as a promise
+  let micStartWarning = null;
+  let iphone, preview;
 
   /** Why this browser cannot record, in the words of the thing to do about it. */
   function micUnavailable() {
@@ -306,7 +308,7 @@ export function createRecorder(nx) {
       noise: p.noise !== false,
       rate: MIC_RATES.includes(p.rate) ? p.rate : MIC_RATE,
       countIn: countInAsked ?? (COUNT_INS.includes(p.countIn) ? p.countIn : COUNT_INS[0]),
-      takes: takesAsked ?? takesThisVisit ?? TAKES[0],
+      takes: iphone?.phone ? 'beat' : takesAsked ?? takesThisVisit ?? TAKES[0],
       // the microphone picked on the card, by its id; '' is the browser's default
       device: typeof p.device === 'string' ? p.device : '',
       // film your face too (the Camera option): off until turned on, then
@@ -445,6 +447,7 @@ export function createRecorder(nx) {
     el.dataset.phase = micPhase ?? '';
     const card = micEl.querySelector('.narr-card');
     if (card) card.dataset.phase = micPhase ?? '';
+    if (iphone?.paintStatus(card, el, micPhase, n)) return;
     el.innerHTML = micPhase === 'partner'
       ? '<span class="rec-partner-dot" aria-hidden="true">▶</span><span>listening</span>'
       : micPhase === 'countdown'
@@ -611,8 +614,8 @@ export function createRecorder(nx) {
   /** The plan card again, saying why it did not start. */
   function micRefuse(warn) {
     closeMic();
-    renderMicCard('intro', micIntroData({ warn }));
-    micPreviewStart();   // the level again, if the start had taken the microphone
+    micStartWarning = warn;
+    repaintIntro();
   }
   /**
    * The beats of a slide as they are on disk, for a partial re-record: every
@@ -661,6 +664,7 @@ export function createRecorder(nx) {
     get micTarget() { return micTarget; },
     get micTo() { return micTo; }, set micTo(v) { micTo = v; },
     get micView() { return micView; },
+    get micStartWarning() { return micStartWarning; },
     get recRange() { return nx.recRange; }, set recRange(v) { nx.recRange = v; },
     get takesAsked() { return takesAsked; }, set takesAsked(v) { takesAsked = v; },
     get takesThisVisit() { return takesThisVisit; }, set takesThisVisit(v) { takesThisVisit = v; },
@@ -672,8 +676,9 @@ export function createRecorder(nx) {
   } = planCard;
 
   // ── the microphone check (narration-mic-check.js) ───────────────────────────
-  const { micPreviewStart, micPreviewStop, micCheckRow, wireDevice } = createMicCheck({
+  const { micPreviewStop, micCheckRow, wireDevice } = createMicCheck({
     micEl: () => micEl, micView: () => micView, micUnavailable, micPrefs, micDeviceConstraint, MIC_PREFS,
+    phoneSelected: () => !!iphone?.phone,
   });
 
   // ── the camera: your face, filmed with every beat (narration-camera.js) ─────
@@ -697,6 +702,7 @@ export function createRecorder(nx) {
   } = camera;
 
   function renderMicCard(view, data = {}) {
+    if (view !== 'intro') preview?.stopPlay();
     micView = view;
     micEl?.classList.toggle('rec-eye-line', view === 'capture' && !!micCam?.stream);
     micInPlace(view !== 'intro' && view !== 'done');
@@ -716,41 +722,44 @@ export function createRecorder(nx) {
       const bad = beats === 0 ? null : fromProblem();
       const warn = bad ?? data.warn;
       const undecided = micUndecided().length;
-      const canStart = beats > 0 && !bad && !undecided;
+      const canStart = beats > 0 && !bad && !undecided && (!iphone?.phone || iphone.ready);
       const startSl = micList[micFrom.s];
       const startLabel = `Start at slide ${startSl}${micFrom.i > 0 ? ` · beat ${micFrom.i + 1}` : ''}`;
+      const track = micReviewTrack();
+      const reviewSlide = startSl ?? instance.state.slide;
+      const reviewPanel = preview?.panel;
       card.innerHTML = `${recTop(micHead, 'mine', 0)}
-        <p class="rec-lede">You read your notes aloud while the deck shows them to you, one beat at a time.
-          Where the notes say <span class="rec-click">[click]</span>, press <kbd>→</kbd>: the next build appears and the
-          audio is cut there, so afterwards the deck turns its own pages in time with your voice.</p>
+        <div class="rec-plan-actions">
+          ${canStart ? `<button type="button" class="narr-row narr-sel rec-start">${escapeHtml(startLabel)} <span aria-hidden="true">→</span></button>` : ''}
+          <span class="rec-plan-replay"></span>
+        </div>
+        <div data-take-preview></div>
+        ${beats ? iphone?.sourceRow() ?? '' : ''}
         <div class="rec-sect">What to record</div>
         ${micWorkspace ? '' : scopeChips()}
         <div class="rec-line rec-estimate">${beats === 0
     ? `Nothing to record${range ? ` in ${rangeLabel(range)}` : ''} — no slide there has notes to read.`
-    : micEstimate() + (range ? ` <strong>(${escapeHtml(rangeLabel(range))} only — everything else is left alone)</strong>` : '')}</div>
+    : micEstimate()}</div>
         ${offStepBlock()}
         ${partLine(data.target)}
         ${slideRows()}
         ${beats > 0 && !bad ? fromRow() : ''}
-        <div class="rec-line rec-slides-hint">Click a slide to start there: the slides before it keep their recording. Slides without notes are skipped.</div>
-        <div class="rec-sect">How</div>
+        <div class="rec-sect">Settings</div>
         ${howRow()}
-        ${data.target ? `<div class="rec-sect">Where</div>${folderRow(data.target)}` : ''}
-        <div class="rec-sect">Microphone</div>
-        ${micCheckRow()}
-        ${camAvailable() ? `<div class="rec-sect">My face</div>${camRow()}` : ''}
+        ${data.target ? folderRow(data.target) : ''}
+        ${iphone?.phone ? '' : `<div class="rec-sect">Mac microphone</div>${micCheckRow()}
+        ${camAvailable() ? `<div class="rec-sect">Mac camera</div>${camRow()}` : ''}`}
         ${beats === 0 ? '' : phoneRow()}
-        ${warn ? `<div class="rec-line rec-warn">${warn}</div>` : ''}
-        <div class="rec-foot">${canStart ? `<button type="button" class="narr-row narr-sel rec-start">${escapeHtml(startLabel)} <span aria-hidden="true">→</span></button>` : ''}
-          <span class="rec-hint">${canStart ? 'Enter starts · Esc closes'
-    : undecided ? `decide the ${undecided === 1 ? 'slide' : `${undecided} slides`} out of step above to start · Esc closes` : 'Esc to close'}</span></div>`;
+        ${warn ? `<div class="rec-line rec-warn">${warn}</div>` : ''}`;
+      if (reviewPanel) card.querySelector('[data-take-preview]').append(reviewPanel);
+      preview?.wirePlan(card, track, reviewSlide);
       wireFolderRow(card, (t) => {
-        // the folder typed is the folder listed: its slides, its drift
         const wasPart = partOf(micTarget?.dir)?.id ?? null;
         micTarget = { ...t, clash: planCard.micTracks.find((x) => x.dir === t.dir) ?? null, why: 'asked' };
+        preview?.stopPlay();
+        preview?.wirePlan(card, micReviewTrack(), reviewSlide);
         micFaceCrop = micFaceSpill = micFaceKey = micFaceZoom = undefined;
-        // another voice's folder is another part: list it, and say whose
-        if ((partOf(t.dir)?.id ?? null) !== wasPart) { micRelist(); repaintIntro(); return; }
+        if ((partOf(t.dir)?.id ?? null) !== wasPart) { repaintIntro(); return; }
         if (card.querySelector('.rec-cam-row')) repaintCamRow();
         const rows = card.querySelector('.rec-slides');
         if (rows) { rows.outerHTML = slideRows(); wireSlides(card); }
@@ -763,9 +772,10 @@ export function createRecorder(nx) {
       wireFromRow(card);
       wireDevice(card);
       wireCamera(card);
+      iphone?.wireSource(card);
+      const beat = micPlans[micFrom.s]?.[micFrom.i];
+      if (beat) iphone?.cue(startSl, micFrom.i, beat.text);
       card.querySelector('.rec-start')?.addEventListener('click', () => startMicRecording());
-      // the row the take starts on, in view: a scope change can move it off the list's window
-      card.querySelector('.rec-slide.on')?.scrollIntoView?.({ block: 'nearest' });
       return;
     }
     if (view === 'capture') {
@@ -815,13 +825,14 @@ export function createRecorder(nx) {
           <div class="rec-where">slide ${sl} · beat ${i + 1} of ${of}${offStep
   ? `<span class="rec-where-off" title="recorded anyway: the take plays out of step with the builds"> · out of step: ${escapeHtml(offStep)}</span>` : ''}</div>
           ${micCam?.stream && !micDocked() ? '<div class="rec-cam-slot rec-cam-mini" title="you, as the camera films you"></div>' : ''}
-          <div class="rec-meter"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.4" fill="none"></rect><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"></path></svg>${micBar(0)}</div>
+          ${iphone?.phone ? '<span class="rec-opt-why">iPhone camera and mic</span>' : `<div class="rec-meter"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" stroke="currentColor" stroke-width="1.4" fill="none"></rect><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"></path></svg>${micBar(0)}</div>`}
         </div>
         <div class="rec-progress" role="img" aria-label="slide ${nth} of ${slides} in this take">${segs}</div>
         <div class="rec-title">${sl}${title ? ` · ${escapeHtml(title)}` : ''}</div>
         <div class="rec-script">${pastHtml}<div class="rec-read${beat.partner ? ' rec-partner' : ''}">${said(beat)}${escapeHtml(beat.text)}</div>${nextCut}${
   ahead.length ? `<div class="rec-ahead">${ahead.map((b) => `<p${b.partner ? ' class="rec-partner"' : ''}>${said(b)}${escapeHtml(b.text)}</p>`).join('')}</div>` : ''}</div>
         ${note ? `<div class="rec-line rec-note">${note}</div>` : ''}
+        ${iphone?.actions(ahead.length) ?? ''}
         <div class="rec-keys rec-keys-rec">${keysRec}</div>
         <div class="rec-keys rec-keys-count">${keysCount}</div>
         <div class="rec-keys rec-keys-partner">${keysPartner}</div>`;
@@ -835,6 +846,10 @@ export function createRecorder(nx) {
           Object.assign(document.createElement('span'), { className: 'nw-gap' }), workspaceButton('Stop', () => closeMicRecorder()));
         card.append(acts);
       }
+      iphone?.wireActions(card, (action) => {
+        if (action === 'stop' || micPhase === 'phone-error') endBeat(action);
+        else endTake(action);
+      });
       card.dataset.phase = micPhase ?? '';
       // docked beside the slide, the camera shows where the presenter will be: on the slide
       micEl.querySelector(':scope > .rec-cam-stage')?.remove();
@@ -893,23 +908,24 @@ export function createRecorder(nx) {
       const beatRows = r.beats.map((b, k) => `<div class="rec-take rec-take-beat" data-beat-of="${r.sl}" hidden>`
         + `<span class="rec-slide-n">${r.sl}.${k + 1}</span> <span class="rec-slide-t">${escapeHtml(clip(b.text, 60))}</span> `
         + `<span class="rec-take-dur">${clockText(b.secs * 1000)}</span> `
-        + (dir && b.file != null ? `<button type="button" class="rec-play" data-play="${r.sl}" data-play-beat="${b.file}" aria-label="play slide ${r.sl} beat ${k + 1}">▶</button> ` : '')
+        + (dir && b.file != null ? preview?.rowButton(r.sl, r.face, b.file, b.turn) ?? '' : '')
         + `<button type="button" class="rec-redo" data-redo="${r.sl}" data-redo-beat="${k}" aria-label="redo slide ${r.sl} beat ${k + 1}">redo</button></div>`).join('');
       return `<div class="rec-take"><span class="rec-slide-n">${r.sl}</span> <span class="rec-slide-t">${escapeHtml(title)}</span> ${note} `
         + (r.face ? '<span class="rec-take-face" title="your face was filmed">📹</span> ' : '')
         + beats
         + `<span class="rec-take-dur">${clockText(r.secs * 1000)}</span> `
-        + (dir ? `<button type="button" class="rec-play" data-play="${r.sl}" aria-label="play slide ${r.sl}">▶</button> ` : '')
+        + (dir ? preview?.rowButton(r.sl, r.face) ?? '' : '')
         + `<button type="button" class="rec-redo" data-redo="${r.sl}">redo</button></div>${beatRows}`;
     }).join('');
     const offer = !partOf(dir) && useTrackRow(dir, 'Use my voice in this deck');
     card.innerHTML = `${recTop(stopped ? 'recording stopped' : 'your recording is saved', 'mine', 2)}
       <div class="rec-line rec-done-sum">${slides} slide${slides === 1 ? '' : 's'} · ${files} file${files === 1 ? '' : 's'}${secs ? ` · ${durationText(secs)}` : ''} · ${where}</div>
-      ${faces ? `<div class="rec-line rec-done-face">📹 your camera filmed ${faces} slide${faces === 1 ? '' : 's'}: you are on screen for the lines filmed · V → Who is on screen lets you crop the footage and choose its placement</div>` : ''}
+      ${faces ? `<div class="rec-line rec-done-face">Video and audio are ready to review.</div>` : ''}
       ${faceWhy ? `<div class="rec-line rec-warn">${escapeHtml(faceWhy)}</div>` : ''}
       ${left ? `<div class="rec-line rec-done-left">stopped early: ${left} slide${left === 1 ? '' : 's'} not reached, left as ${left === 1 ? 'it was' : 'they were'}</div>` : ''}
       ${takeRows ? `<div class="rec-takes">${takeRows}</div>` : ''}
-      ${offer ? `<div class="rec-use-box">${offer}<div class="rec-use-why">The deck will play these files and turn its own pages in time with them: one edit to the deck file, which ${UNDO_CHORD} takes back.</div></div>` : ''}
+      <div data-take-preview></div>
+      ${offer ? `<div class="rec-use-box">${offer}<div class="rec-use-why">Play this take with your slides.</div></div>` : ''}
       <div class="rec-done-actions"><button type="button" class="rec-again">Record again from a slide…</button></div>
       <button type="button" class="rec-how rec-cfg-toggle" aria-expanded="false"><span class="rec-chev" aria-hidden="true">›</span><span class="rec-how-sum">Editing the deck by hand instead? The line to add</span></button>
       <div class="rec-line rec-cfg" hidden>Play it back with <code>${cfg}</code>${segmented
@@ -917,12 +933,12 @@ export function createRecorder(nx) {
         : '.'}</div>
       <div class="rec-hint">${offer ? '<kbd>Enter</kbd> uses it · <kbd>Esc</kbd> closes' : 'Enter or Esc to close'}</div>`;
     wireUseTrack(card, dir, { ext: 'wav', label: data.label, ...(segmented ? { segments: true } : {}) });
-    wirePlay(card, dir);
+    preview?.wirePlay(card, dir);
     card.querySelectorAll('[data-redo]').forEach((b) => b.addEventListener('click', () => {
       // the plan card again, on this slide: its own scope, its own start
       // point; a beat's redo, on that beat alone, every other kept
       const sl = Number(b.dataset.redo);
-      closeMicRecorder();
+      closeMicRecorder({ keepPhone: true });
       nx.recRange = String(sl);
       micRedo = b.dataset.redoBeat != null ? { sl, i: Number(b.dataset.redoBeat) } : null;
       openMicRecorder();
@@ -933,7 +949,7 @@ export function createRecorder(nx) {
       b.querySelector('.rec-chev')?.classList.toggle('open', open);
       card.querySelectorAll(`[data-beat-of="${b.dataset.beats}"]`).forEach((row) => { row.hidden = !open; });
     }));
-    card.querySelector('.rec-again')?.addEventListener('click', () => { closeMicRecorder(); openMicRecorder(); });
+    card.querySelector('.rec-again')?.addEventListener('click', () => { closeMicRecorder({ keepPhone: true }); openMicRecorder(); });
     const toggle = card.querySelector('.rec-cfg-toggle');
     toggle?.addEventListener('click', () => {
       const open = toggle.getAttribute('aria-expanded') !== 'true';
@@ -948,34 +964,7 @@ export function createRecorder(nx) {
     const t = Math.round(secs);
     return t >= 60 ? `${Math.floor(t / 60)} min ${t % 60} s` : `${t} s`;
   }
-  // Hearing a slide back from the done card: the whole-slide file the server
-  // just wrote, one at a time, ▶ turning into ■ while it plays.
-  let micPlayer = null;
-  function stopPlay() {
-    if (!micPlayer) return;
-    try { micPlayer.audio.pause(); } catch { /* already gone */ }
-    micPlayer.btn.textContent = '▶';
-    micPlayer = null;
-  }
-  function wirePlay(card, dir) {
-    if (!dir) return;
-    card.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', () => {
-      const sl = Number(b.dataset.play);
-      const seg = b.dataset.playBeat != null ? Number(b.dataset.playBeat) : null;
-      if (micPlayer?.btn === b) { stopPlay(); return; }
-      stopPlay();
-      const name = `slide-${String(sl).padStart(2, '0')}${seg == null ? '' : `-${String(seg).padStart(2, '0')}`}.wav`;
-      const url = new URL(`${dir}/${name}?t=${Date.now()}`, location.href).href;
-      const audio = new Audio(url);
-      micPlayer = { sl, audio, btn: b };
-      b.textContent = '■';
-      audio.addEventListener('ended', () => { if (micPlayer?.audio === audio) stopPlay(); });
-      audio.play().catch((e) => {
-        if (micPlayer?.audio === audio) stopPlay();
-        toast(`could not play slide ${sl}: ${String(e?.message ?? e)}`, TOAST.long);
-      });
-    }));
-  }
+  const micReviewTrack = () => preview?.selectTrack(micTarget?.clash, planCard.micTracks, nx.narrSet, dirKey);
 
   /**
    * The words of the beat on screen, edited where you are reading them: a
@@ -1016,6 +1005,9 @@ export function createRecorder(nx) {
 
   async function startMicRecording() {
     if (micUndecided().length) return;   // the card says which, and what to do about each
+    const phone = iphone?.phone;
+    if (phone && !iphone.ready) return;
+    micStartWarning = null;
     const run = ++micRun;
     const list = micSlides();
     await editReady();          // see startRecording — never sampled early
@@ -1051,23 +1043,25 @@ export function createRecorder(nx) {
     // The recorded track must not play over the take, and P must not be
     // holding a chain that resumes into the middle of one.
     if (nx.narrating) toggleNarration();
+    if (phone && !dir) { micRefuse('iPhone recording needs the Decklight edit server.'); return; }
+    const phoneRate = phone ? keep?.rate || micPrefs().rate : null;
     try {
       // a slide of turns alone keeps no beat, and so no rate
-      await openMic(keep?.rate || null);
-      if (keep?.rate && micCtx.sampleRate !== keep.rate) {
+      if (!phone) await openMic(keep?.rate || null);
+      if (!phone && keep?.rate && micCtx.sampleRate !== keep.rate) {
         micRefuse(`this browser will not record at ${keep.rate / 1000} kHz, the rate slide ${list[partialAt]}'s beats were recorded at: record the whole slide.`);
         return;
       }
     } catch (e) {
-      renderMicCard('intro', { why: micWhy(e) });
+      if (run === micRun) micRefuse(micWhy(e));
       return;
     }
     // The face, when the Camera option is on: only into a folder the server
     // writes (the clips are made there, beside the WAVs), and a camera that
     // will not open costs the face, never the take.
-    let filming = false;
+    let filming = !!phone;
     let faceWhy = null;
-    if (camAvailable() && micPrefs().face) {
+    if (!phone && camAvailable() && micPrefs().face) {
       if (!dir) faceWhy = 'your face was not filmed: it is saved beside the deck, which needs the server';
       else if (await camOpen()) filming = true;
       else faceWhy = `your face was not filmed: ${micCamWhy}`;
@@ -1116,7 +1110,7 @@ export function createRecorder(nx) {
         const response = await deckFetch(`${dir.base}${EDIT_ROUTES.postNarrationRecord.path}?slide=${sl}&kind=manifest&dir=${encodeURIComponent(dir.name)}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ mine: true, range: [sl, sl], slides: { [sl]: slide } }),
+          body: JSON.stringify({ mine: true, ...(phone ? { detectGreenScreen: true } : {}), range: [sl, sl], slides: { [sl]: slide } }),
         });
         if (!response.ok) throw new Error((await response.json()).error ?? response.statusText);
         manifests.delete(dir.name + '/manifest.json');
@@ -1224,12 +1218,22 @@ export function createRecorder(nx) {
         });
         // per slide, only the take's first beat is counted in: the ones after
         // it are already recording, cut from the one before at the →
+        if (phone) iphone.cue(sl, i, beat.text);
         let how = bySlide && i > first && !countAgain ? 'go' : await countIn();
         countAgain = false;
         if (run !== micRun) return;
         if (how === 'go') {
           micRolling = bySlide && i < last && !plan[i + 1]?.partner;
-          how = await captureBeat();
+          how = phone ? await iphone.capture(sl, i, beat.text, phoneRate, {
+            waitForEnd: () => new Promise((done) => { micEnd = done; }),
+            phase: (phase, message) => {
+              if (phase === 'rec') micTakeT0 = Date.now();
+              micPhase = phase;
+              if (phase) paintMicStatus(message);
+            },
+            running: () => run === micRun,
+            received: (pcm, face) => { micTake = [pcm]; micTakeFace = Promise.resolve(face); },
+          }) : await captureBeat();
           if (how === 'next') cuts[i] = Date.now() - micTakeT0;
         }
         if (run !== micRun) return;
@@ -1245,6 +1249,7 @@ export function createRecorder(nx) {
           i--;
           continue;
         }
+        if (how === 'retake' && phone) { countAgain = true; i--; continue; }
         if (how === 'retake') {
           // ⇧⌫: the whole slide again, from the take's first beat on it
           takes.length = 0; cuts.length = 0; pending.clear(); pendingFace.clear(); i = first - 1;
@@ -1299,7 +1304,7 @@ export function createRecorder(nx) {
           let lastOwn = last;
           while (lastOwn > i && plan[lastOwn].partner) lastOwn--;
           if ((bySlide || micWorkspace) && i < lastOwn) continue;
-          const rate = micCtx?.sampleRate ?? keep.rate;
+          const rate = phoneRate ?? micCtx?.sampleRate ?? keep.rate;
           if (!await reviewWorkspaceTake(sl, [...pending.values()].flat(), rate, [...pending].map(([k, pcm]) => ({ text: plan[k].text, pcm })))) {
             if (run !== micRun) return;
             continue slides;
@@ -1341,7 +1346,7 @@ export function createRecorder(nx) {
       // --beats ends with its last beat: nothing after it is recorded
       const endsHere = s === from.s && lastI != null;
       if (partial || !takes.length) { if (endsHere) break; s++; continue; }
-      const rate = micCtx?.sampleRate ?? MIC_RATE;
+      const rate = phoneRate ?? micCtx?.sampleRate ?? MIC_RATE;
       const done = { files: 0, segmented: false, toDisk: false };
       // The whole-slide file, for every reader that predates segments:
       // tools/lipsync.mjs, tools/video.mjs, and a deck that never opts in.
@@ -1528,20 +1533,18 @@ export function createRecorder(nx) {
     planCard.micOnly = only ? new Set(only) : null;
     planCard.micDecide = new Map(decide ?? []);
     planCard.micProbed = false;
+    micStartWarning = null;
     planCard.micHowOpen = false;
     micList = [];
     micFrom = { s: 0, i: 0 };
     micRelist();
     renderMicCard('intro', why ? { why } : micIntroData());
     if (why) { micEl.classList.remove('rec-autostart'); return; }
-    // the level, while you read the card: a muted microphone is found here
-    // and not after the first slide
-    micPreviewStart();
     // …and the camera, when there is one: its row, and its picture if it is on
     micCamWhy = null;
     const owner = micEl;
     const camReady = camProbe().then(async () => {
-      if (micEl && micView === 'intro' && camAvailable() && micPrefs().face && await camOpen()) repaintCamRow();
+      if (micEl && micView === 'intro' && camAvailable() && micPrefs().face && !iphone?.phone && await camOpen()) repaintCamRow();
       else if (micEl && micView === 'intro' && micCamWhy) repaintCamRow();
     });
     // ONE deferred render, not two: the target and the no-server warning both
@@ -1551,9 +1554,25 @@ export function createRecorder(nx) {
     // somewhere unexpected is worth eight seconds of warning and is not worth
     // eight beats of reading.
     editReady()
-      .then(() => knownTracks())
-      .then((tracks) => {
-        if (!micEl || micView !== 'intro') return;
+      .then(() => {
+        if (micEl !== owner || micView !== 'intro') return null;
+        const tools = runtime.recordingTools;
+        if (tools) {
+          preview ??= tools.createTakePreview({ editBase });
+          iphone ??= tools.createIPhoneSource({
+            editBase,
+            changed: () => { if (micView === 'intro' && micEl) repaintIntro(); },
+            pairing: () => { micPreviewStop(); camClose(); micStartWarning = null; },
+            mac: () => {
+              if (micPrefs().face && camAvailable()) camOpen().then(() => repaintCamRow());
+            },
+          });
+        }
+        return Promise.all([knownTracks(), iphone?.probe()]);
+      })
+      .then((result) => {
+        if (!result || micEl !== owner || micView !== 'intro') return;
+        const [tracks] = result;
         planCard.micTracks = tracks;
         planCard.micProbed = true;
         micTarget = editBase() == null ? null
@@ -1576,7 +1595,7 @@ export function createRecorder(nx) {
       .catch(() => owner.classList.remove('rec-autostart'));
     if (autostart) setTimeout(() => { if (micEl === owner && micView === 'intro') owner.classList.remove('rec-autostart'); }, 8000);
   }
-  function closeMicRecorder({ recordedDir = null, recordedLabel = null } = {}) {
+  function closeMicRecorder({ recordedDir = null, recordedLabel = null, keepPhone = false } = {}) {
     const back = micWorkspace;
     if (back) nx.recRange = priorWorkspaceRange;
     micWorkspace = null;
@@ -1585,10 +1604,11 @@ export function createRecorder(nx) {
     micRun++;                  // invalidate any loop in flight
     stopPartner();
     endBeat('stop');           // …and unblock it, so its finally runs
+    if (!keepPhone) iphone?.close();
     micEdit?.(null);           // …or the edit box it is waiting on
     closeMic();
     micPreviewStop();
-    stopPlay();
+    preview?.stopPlay();
     planCard.micOnly = null;            // the "only…" scope is this card's; the range stays, as the V panel's
     micEl?.remove();
     micEl = null;
@@ -1620,6 +1640,7 @@ export function createRecorder(nx) {
     isOpen: () => !!micEl,
     close: closeMicRecorder,
     keydown(e) {
+      if (runtime.recordingTools?.handlesKey(e) || e.target?.closest?.('[data-test-mic]') && e.key !== 'Escape') return false;
       if (micView === 'review') {
         if (e.key === 'Escape') { closeMicRecorder(); return true; }
         return false;
@@ -1648,6 +1669,7 @@ export function createRecorder(nx) {
         // slide again, from its first beat, during the take or its count-in.
         else if (e.key === 'Backspace' && e.shiftKey) { micLastBack = 0; endBeat('retake'); }
         else if (e.key === 'Backspace') {
+          if (micPhase === 'phone-error') { endBeat('retake'); return true; }
           const now = Date.now();
           if (now - micLastBack < MIC_DOUBLE_BACK_MS) { micLastBack = 0; endBeat('beat-back'); }
           else { micLastBack = micPhase === 'rec' ? now : 0; endTake('beat-again'); }
@@ -1663,13 +1685,15 @@ export function createRecorder(nx) {
       // the edit box answers its own keys; anything that reaches here came
       // from outside it, and must not close the recorder under the words
       if (micView === 'edit') return true;
-      if (e.key === 'Escape') closeMicRecorder();
+      if (e.key === 'Escape' && preview?.panel) preview.stopPlay({ focus: true });
+      else if (e.key === 'Escape') closeMicRecorder();
       else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && micView === 'intro' && micEl?.querySelector('[data-from]')) {
         (e.shiftKey ? moveTo : moveFrom)(e.key === 'ArrowLeft' ? -1 : 1);
       } else if (e.key === 'Enter') {
         // an out-of-step slide still undecided: Enter neither starts nor closes
         if (micView === 'intro' && !micUnavailable() && micUndecided().length) return true;
-        if (micView === 'intro' && !micUnavailable() && micEl?.querySelector('.narr-row')) startMicRecording();
+        if (micView === 'intro' && iphone?.phone && !iphone.ready) return true;
+        if (micView === 'intro' && !micUnavailable() && micEl?.querySelector('.rec-start')) startMicRecording();
         else if (pendingUseTrack(micEl)) pendingUseTrack(micEl).click();
         else if (micView !== 'saving') closeMicRecorder();
       } else return false;

@@ -106,6 +106,8 @@ import { createBridges, registerBridgeRoutes } from './edit-bridges.mjs';
 import { createLockAndUndo, registerLockRoutes } from './edit-lock.mjs';
 import { createVoiceFollow } from './edit-follow.mjs';
 import { createRecordings, registerRecordingRoutes } from './edit-recordings.mjs';
+import { createIPhoneRecorder } from './iphone-recorder.mjs';
+import { recordingPreview } from './recording-preview.mjs';
 
 import { argReader, firstPositional, isMain, parsePort, badPort } from '../tools/args.mjs';
 import { runMain } from './util.mjs';
@@ -4209,6 +4211,8 @@ export async function editMain(args, { onListen = null, client } = {}) {
   const bridges = createBridges(srv);
   const lockAndUndo = createLockAndUndo(srv);
   const recordings = createRecordings(srv);
+  const iphoneRecorder = process.platform === 'darwin' && !noTrust
+    ? createIPhoneRecorder({ deck: basename(deckPath, '.html') }) : null;
 
   // ── the route table ──────────────────────────────────────────────────────
   // Every `/deck/edit/*` surface, keyed `METHOD /path`. This was forty-four
@@ -4225,6 +4229,17 @@ export async function editMain(args, { onListen = null, client } = {}) {
   registerReviewOwnerRoutes(routes, reviewOwner);
   registerWizardRoutes(routes, catalogs);
   registerRecordingRoutes(routes, recordings);
+  routes.set(routeKey(EDIT_ROUTES.getNarrationIPhone), ({ json }) => json(200, { ok: true, available: !!iphoneRecorder }));
+  routes.set(routeKey(EDIT_ROUTES.postNarrationIPhone), (ctx) => {
+    if (!iphoneRecorder || !isOwnOrigin(ctx.req, actualPort)) {
+      return ctx.json(403, { ok: false, error: 'Open the recording screen on the Mac running Decklight.' });
+    }
+    return iphoneRecorder.route(ctx);
+  });
+  routes.set(routeKey(EDIT_ROUTES.postNarrationReplay), (ctx) => {
+    if (!isOwnOrigin(ctx.req, actualPort)) return ctx.json(403, { ok: false, error: 'Open the recording card to review this take.' });
+    return recordingPreview(ctx, deckPath);
+  });
   registerAgentRoutes(routes, agentRunner);
 
   // The slide mutations are a file of their own (cli/edit-slides.mjs): thirteen
@@ -4510,6 +4525,7 @@ export async function editMain(args, { onListen = null, client } = {}) {
     }
   });
 
+  server.once('close', () => iphoneRecorder?.close());
   const actual = await listenTakingOverIfNeeded(server, port, host);
   actualPort = actual;
   gitEventsReady = true;

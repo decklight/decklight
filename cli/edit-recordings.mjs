@@ -246,6 +246,15 @@ export function createRecordings(srv) {
           }
         }
       }
+      if (mine && req2.detectGreenScreen === true && !manifest.faceKey) {
+        const { detectGreenScreen } = await import('../tools/face-clip.mjs');
+        for (const [n, r] of Object.entries(recorded)) {
+          if (!r.face) continue;
+          const clip = resolve(dir, `slide-${String(n).padStart(2, '0')}.mp4`);
+          const key = await detectGreenScreen(clip).catch(() => null);
+          if (key) { manifest.faceKey = key; break; }
+        }
+      }
       try {
         mkdirSync(dir, { recursive: true });
         writeFileAtomic(file, JSON.stringify(manifest, null, 2) + '\n');
