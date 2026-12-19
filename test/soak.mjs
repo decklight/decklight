@@ -2005,7 +2005,9 @@ try {
     // The deck's second slide has a two-item build, and a silent render gives
     // every step its own frame — so there are more frames than slides, and the
     // hold is SPLIT across them, leaving the film exactly as long as its holds.
-    must(/frames/.test(r.all), `the render did not step the builds: ${r.all}`);
+    const renderedBuilds = [...r.all.matchAll(/^\s*slide 02 · build (\d+):/gm)]
+      .map(([, build]) => build);
+    must(renderedBuilds.join(',') === '0,1', `the render did not step both builds: ${r.all}`);
 
     // --build-hold paces the build-up frames alone — here, quicker than the
     // slides, which is what it exists for.
