@@ -116,7 +116,7 @@ export function createPlanCard(nx) {
     }).join('');
     const left = off.filter((x) => !micDecide.has(x.sl)).length;
     const why = left
-      ? `Recorded as written, ${left === 1 ? 'this slide plays' : 'these slides play'} out of step with ${left === 1 ? 'its' : 'their'} builds, and the video shows ${left === 1 ? 'it' : 'each'} as one fully built still.`
+      ? 'Choose an action for each slide above before recording. If you record anyway, the narration may play out of step and the exported video shows the fully built slide.'
       : '';
     const noFix = fix ? '' : ' Fixing the notes needs write mode: open the deck with <code>decklight &lt;deck&gt;</code>.';
     return `<div class="rec-sect">Out of step</div>
