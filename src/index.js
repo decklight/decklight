@@ -18,7 +18,7 @@ import * as terminal from 'virtual:terminal';
 // because this file is browser code with no filesystem, and the build stamps
 // it into the banner (`/*! Decklight vX.Y.Z`) that every tool reads back out of
 // a bundled deck. A release bumps both, and the build is what makes sure of it.
-export const version = '0.11.0';
+export const version = '0.12.0';
 export { registerBuildProvider };
 // the render harnesses' way to the runtime's internals; null unless the page
 // was loaded with ?decklight-test or ?capture (src/core/runtime.js). Not API.
