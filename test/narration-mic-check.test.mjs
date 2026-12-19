@@ -40,8 +40,9 @@ beforeEach(() => {
 });
 
 function make(over = {}) {
+  const card = { querySelector: () => null };
   const check = createMicCheck({
-    micEl: () => null, micView: () => 'intro', micUnavailable: () => null,
+    micEl: () => card, micView: () => 'intro', micUnavailable: () => null,
     micPrefs: () => ({ noise: true, device: 'b' }),
     micDeviceConstraint: (d) => (d ? { deviceId: { exact: d } } : {}),
     MIC_PREFS: 'mic-prefs',
@@ -50,9 +51,9 @@ function make(over = {}) {
   return { check };
 }
 
-test('before the microphone opens, the row says it is opening', () => {
+test('before the microphone opens, the row offers a microphone test', () => {
   const { check } = make();
-  assert.match(check.micCheckRow(), /opening the microphone…/);
+  assert.match(check.micCheckRow(), /Test Mac microphone/);
 });
 
 test('once open, the row lists the inputs, the chosen one selected, labels escaped', async () => {

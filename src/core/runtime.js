@@ -69,6 +69,7 @@
  * @property {*} [deckCheck] the deck check (deckcheck.js). Set by engine.js
  *
  * The editor's tools, set when the editor installs (editor-tools.js, install-editor.js):
+ * @property {*} [recordingTools] iPhone capture and saved-take review factories
  * @property {*} [clipboard] the deck's own clipboard; the overview holds a slide on it. Read by engine.js
  * @property {*} [addContent] Add (add-content.js)
  * @property {*} [blockResize] resizing a block (block-resize.js)

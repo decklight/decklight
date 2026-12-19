@@ -5769,3 +5769,61 @@ html.dl-placing-stop .decklight-stage, html.dl-placing-stop .decklight-stage * {
   font-size: 32px;
   color: var(--muted, var(--fg));
 }
+
+/* The iPhone Recorder pairs inside the same card as the Mac microphone. */
+.decklight-mic .rec-iphone,
+.decklight-mic .rec-iphone-pair {
+  display: grid;
+  gap: .45rem;
+  justify-items: start;
+}
+.decklight-mic .rec-iphone-pair img {
+  background: white;
+  border-radius: .4rem;
+  image-rendering: pixelated;
+}
+.decklight-mic .rec-iphone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-top: .75rem;
+}
+.decklight-mic .rec-iphone-actions button:disabled {
+  opacity: .48;
+  cursor: default;
+}
+
+.decklight-mic .rec-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 12px;
+}
+.decklight-mic .rec-plan-actions .rec-start { width: auto; margin: 0; }
+.decklight-mic .rec-plan-replay:empty { display: none; }
+.decklight-mic .rec-play { width: auto; padding: 3px 8px; height: auto; font-size: 12px; }
+.decklight-mic .rec-play-saved { padding: 7px 12px; font-size: 14px; }
+.decklight-mic .rec-iphone { margin: 0 12px 12px; }
+.decklight-mic .rec-review {
+  margin: 8px 12px 12px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.decklight-mic .rec-review-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.decklight-mic .rec-review-toolbar strong { margin-right: auto; }
+.decklight-mic .rec-review-toolbar button {
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.decklight-mic .rec-review-media:not(:empty) { margin-top: 8px; }
+.decklight-mic .rec-review-media :is(video, audio) { display: block; width: 100%; }
+.decklight-mic .rec-review-media video { max-height: min(45vh, 360px); background: transparent; object-fit: contain; }
+.decklight-mic .rec-review [role="status"] { margin-top: 8px; }

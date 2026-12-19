@@ -26,6 +26,8 @@ import { boundedFetch } from './devmode.js';
 import { ringFor } from './layout.js';
 import { deckFetch } from './session.js';
 import { TOAST } from './durations.js';
+import { createIPhoneSource } from './iphone-recorder.js';
+import { createTakePreview } from './recording-review.js';
 
 export function installEditor({
   root, config, params, instance, runtime, overlays, stage, printMode, captureMode,
@@ -37,6 +39,10 @@ export function installEditor({
   present, upstream,
 }, connection) {
   let inspector, layoutPicker;
+  runtime.recordingTools = {
+    createIPhoneSource, createTakePreview,
+    handlesKey: (e) => (e.key === 'Enter' || e.key === ' ') && e.target?.closest?.('.rec-iphone button, .rec-iphone-actions button, .rec-play, .rec-review'),
+  };
 
   // Design systems… (SPEC DESIGN_SYSTEMS): the registered marketplaces'
   // design systems, toggled for this deck through the edit server
