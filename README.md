@@ -81,7 +81,7 @@ configuration block) and `decklight <deck>` adds the runtime as it serves it, in
 <head>
   <meta charset="utf-8">
   <script type="application/json" data-decklight-config>
-  { "decklight": "0.11.0", "theme": "aurora", "transition": "fade" }
+  { "decklight": "0.12.0", "theme": "aurora", "transition": "fade" }
   </script>
 </head>
 <body>
@@ -162,7 +162,9 @@ itself (`<script src="decklight/dist/decklight.js">` and a
   would say, and the notes editor shows before and after until you save.
   ElevenLabs voices are listed by language, and the voice library finds a
   native one for a translated deck. A synthesized recording tells you what it
-  cost: clips reused against clips sent to the engine.
+  cost: clips reused against clips sent to the engine. A deck can assign each
+  line to a different speaker with `@voice:` in the notes. Mix AI voices, recorded
+  takes and a part you read live from **Who speaks** in the Narration panel.
 - **Translation.** `decklight translate talk.html --to fr` generates a French
   deck beside the source. Use **Languages…** in write mode to see what needs
   updating and switch between versions. Each language has its own narration tracks.
@@ -171,6 +173,8 @@ itself (`<script src="decklight/dist/decklight.js">` and a
   you filmed in the deck) lip-synced with Wav2Lip on your own machine, set up
   once with `decklight setup face …`. `decklight narrate <deck> --face`
   cuts the lip-sync into the recorded track, so it plays with nothing running.
+  A dialogue can show two presenters at once. Film your own lines, trim the
+  camera frame and replace a green or blue background.
 - **Video.** `decklight video` renders the deck to mp4, mov or webm, narrated
   by its track with subtitles in the file or beside it, and re-voices a slide
   whose notes moved. The same export is a palette row, which can voice the
@@ -192,7 +196,8 @@ itself (`<script src="decklight/dist/decklight.js">` and a
   a template, fills its slots, and follows the system when it changes. A design
   system can also carry the brand itself: a palette of scales, its own themes
   drawn only from it, and roles (`text-accent`, `surface-card`) that each theme
-  sets, so the deck is held to the brand and `T` recolours every role. *Look:
+  sets, so the deck is held to the brand and `T` recolours every role. A design
+  system can also define drawing rules that `decklight check` reports by slide. *Look:
   Design systems…* and *Slide: Use slide template…* in the palette, in write mode.
 - **Extensible without shipping code to the audience.** Themes, skills,
   speech engines and presenter plugins install from any git repo. Nothing
@@ -205,7 +210,8 @@ narrate, template, library, gate) are defined once in
 
 ## The CLI
 
-`decklight help <command>` prints the flags for any of these.
+`decklight help` lists the commands, `decklight help <command>` prints its flags,
+and `decklight --version` reports the installed build.
 
 | Writing | |
 |---|---|
@@ -255,6 +261,7 @@ narrate, template, library, gate) are defined once in
 | `setup voice` / `setup face` | set up live narration, or a talking head, once; every deck you open uses it |
 | `trust list` / `trust forget <deck>` | the decks whose script you said you trust, and forgetting one so the next open asks again |
 | `associate` | make double-clicking a `.decklight` file open it without trust |
+| `config editor` | show, set or clear the editor used by **Open in your editor** |
 | `report-bug` | print the version and environment facts a bug report needs |
 | `doctor` | what this machine can do (Chrome, ffmpeg, git, agents…) and the install line for what it can't |
 
