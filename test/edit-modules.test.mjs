@@ -142,7 +142,7 @@ test('each section registers its routes under their contract keys, and no two cl
   for (const k of claimed) assert.ok(keys.has(k), `${k} is a route in shared/edit-routes.mjs`);
   assert.equal(routes.get(routeKey(EDIT_ROUTES.postUndo)), routes.get(routeKey(EDIT_ROUTES.postRedo)), 'undo and redo share a handler');
   assert.equal(claimed.length, routes.size, 'no section registered a key another one had');
-  assert.equal(routes.size, 30);
+  assert.equal(routes.size, 34);
 });
 
 // ── the lock and undo/redo

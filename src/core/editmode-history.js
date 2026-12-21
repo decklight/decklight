@@ -12,7 +12,7 @@ import { EDIT_ROUTES } from '../../shared/edit-routes.mjs';
 import { readPref, writePref } from './prefs.js';
 import { closeOnBackdrop, mountOverlay, selectInList } from './overlay.js';
 import { shortAge } from './devmode.js';
-import { UNDO_CHORD } from './undo-chord.js';
+import { REDO_CHORD, UNDO_CHORD } from './undo-chord.js';
 import { TOAST } from './durations.js';
 
 /**
@@ -20,7 +20,7 @@ import { TOAST } from './durations.js';
  * @param {import('./editmode-context.js').EditContext} ctx
  */
 export function createHistoryOverlay(ctx) {
-  const { agentDock, cannot, captionsOn, notesDock, overlays, previewQuery, root, toast, toggleAgentAsk, toggleCaptions, toggleEditor, writeFetch } = ctx;
+  const { agentDock, cannot, captionsOn, notesDock, openCommit, overlays, previewQuery, root, toast, toggleAgentAsk, toggleCaptions, toggleEditor, writeFetch } = ctx;
   // ----- the versions overlay (H) — SPEC PRESENTING -------------------------
   // The git-level sibling of the undo chord: ⌘Z takes back an edit, H takes
   // back a session. Rows are the deck's commits (from `decklight restore`'s own
@@ -35,6 +35,61 @@ export function createHistoryOverlay(ctx) {
   // footer and some marks. Two copies of ninety lines is how they end up
   // disagreeing about what a commit subject looks like six months from now.
   let restoreEl = null, restoreRows = [], restoreSel = 0, restoreDebounce = null;
+  // THE STEPS, ABOVE THE VERSIONS (SPEC HISTORY_STEPS). What the undo chord
+  // walks blind is listed here, newest first, over the commits: each edit made
+  // since the server started, by name and slide, previewed as it left the deck
+  // and gone to with the same ⏎ ⏎ a restore takes. A step row is a row like
+  // any other, its `hash` a name no commit can have (`step:12`, `step:base`),
+  // so the preview, the changes view and the keyboard are the ones a version
+  // has. `hereAt` is the row the deck stands on: the newest step not undone,
+  // or the row for the deck before them all.
+  let hereAt = -1;
+  const isStep = (entry) => !!entry?.step;
+  const stepOf = (doc) => (String(doc).startsWith('step:') ? String(doc).slice(5) : null);
+  /** Where a version or a step is read from: the two routes answer alike. */
+  const docUrl = (doc, forChanges) => {
+    const id = stepOf(doc);
+    const r = id !== null ? (forChanges ? EDIT_ROUTES.getStepChanges : EDIT_ROUTES.getStepAt)
+      : (forChanges ? EDIT_ROUTES.getHistoryChanges : EDIT_ROUTES.getHistoryAt);
+    return `${ctx.editBase}${r.path}?${id !== null ? 'id' : 'ref'}=${encodeURIComponent(id ?? doc)}`;
+  };
+  /** A step's age, as short as a commit's: `40s`, `12m`, `3h`. */
+  function stepAge(at) {
+    const s = Math.max(0, Math.round((Date.now() - at) / 1000));
+    return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+  }
+  // Is the deck, as it is, different from the last commit? The server's
+  // answer with the steps; null when there is no git to ask.
+  let stepsDirty = null;
+  /**
+   * The server's steps as rows, the row for the deck before them last. A step
+   * the last commit holds is `committed` once it stands: an undone one is
+   * above where the deck is, whatever commit has it.
+   *
+   * The last row is the deck before the steps. A commit holds it, or it is
+   * work no commit has: the session began on uncommitted changes, or the
+   * oldest steps were dropped. A server that started on such work has no
+   * steps at all, and that row alone says the work is there.
+   */
+  function stepRows(j) {
+    const steps = Array.isArray(j?.steps) ? j.steps : [];
+    stepsDirty = typeof j?.dirty === 'boolean' ? j.dirty : null;
+    const loose = stepsDirty !== null && j.baseCommitted === false;
+    if (!steps.length && !(loose && stepsDirty)) return [];
+    const rows = steps.map((st) => ({
+      step: st.id, hash: `step:${st.id}`, undone: !!st.undone, committed: !!st.committed && !st.undone, at: st.at,
+      slides: st.slides,
+      subject: `${st.what || 'edit'}${Number.isInteger(st.slide) ? ` · slide ${st.slide}` : ''}`,
+    }));
+    rows.push({
+      step: 'base', hash: 'step:base', undone: false, committed: !loose && j.baseCommitted === true, at: null, slides: j.baseSlides,
+      subject: !loose ? 'before these steps' : steps.length ? 'earlier changes, not committed' : 'changes not committed',
+    });
+    return rows;
+  }
+  /** How many steps a row is from where the deck stands: redos above it, undos below. */
+  const stepsAway = (i) => Math.abs(i - hereAt);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   // The preview's own position, and the handshake that lets us move it without
   // reloading it. A bundled deck is most of a megabyte; stepping a slide by
   // setting `src` to a new hash would re-parse all of it, and the arrows would
@@ -55,7 +110,7 @@ export function createHistoryOverlay(ctx) {
     // used to open on slide 1 and only then hear where to go, which never
     // mattered while every version opened on slide 1 — but a slide the
     // version REMOVED is shown from the one before it, at its old number
-    srcFor: (t) => sessionUrl(`${ctx.editBase}${EDIT_ROUTES.getHistoryAt.path}?ref=${encodeURIComponent(t.doc)}&${previewQuery().replace(/^\?/, '')}`
+    srcFor: (t) => sessionUrl(`${docUrl(t.doc, false)}&${previewQuery().replace(/^\?/, '')}`
       + `${captionsOn() ? '&captions' : ''}`) + `#/${t.slide || 1}/${t.step || 0}`,
     messageFor: (t) => ({ __decklightPreview: { goto: [t.slide, t.step || 0] } }),
   });
@@ -159,7 +214,7 @@ export function createHistoryOverlay(ctx) {
   let stopAt = 0;
   async function loadChanges(entry) {
     if (!changesOf.has(entry.hash)) {
-      changesOf.set(entry.hash, deckFetch(`${ctx.editBase}${EDIT_ROUTES.getHistoryChanges.path}?ref=${encodeURIComponent(entry.hash)}`)
+      changesOf.set(entry.hash, deckFetch(docUrl(entry.hash, true))
         .then((r) => r.json()).then((j) => (j?.ok ? j : null)).catch(() => null)
         .then((j) => { changesOf.set(entry.hash, j); return j; }));
     }
@@ -312,13 +367,20 @@ export function createHistoryOverlay(ctx) {
     const entry = restoreRows[restoreSel];
     // The caption spells out what the row's badges abbreviate — the badges are
     // for scanning the column, this is for reading the one you landed on.
-    restoreEl.querySelector('.tp-caption').textContent = entry
-      ? `${entry.hash} · ${entry.when} · ${entry.subject}${statSentence(entry)}` : '';
+    restoreEl.querySelector('.tp-caption').textContent = !entry ? ''
+      : isStep(entry) ? `${entry.subject} · ${stepSaid(entry, restoreSel)}`
+        : `${entry.hash} · ${entry.when} · ${entry.subject}${statSentence(entry)}`;
     const frame = restoreEl.querySelector('iframe');
     clearTimeout(restoreDebounce);
     // debounced like the finder: holding ↓ must not fire a page load per row
     if (immediate) restorePreview(frame, entry);
     else restoreDebounce = setTimeout(() => restorePreview(frame, entry), 60);
+  }
+  /** Where a step stands, in a few words: the mark its row carries, said in full under the preview. */
+  function stepSaid(entry, i) {
+    if (i === hereAt) return 'the deck is here';
+    if (entry.undone) return `undone, ${plural(stepsAway(i), 'step')} forward`;
+    return `${plural(stepsAway(i), 'step')} back${entry.committed ? ', in the last commit' : ''}`;
   }
   function statSentence(e) {
     const bits = [];
@@ -341,16 +403,25 @@ export function createHistoryOverlay(ctx) {
     const label = 'history';
     let entries = [];
     let remote = null;
-    try {
-      const r = await deckFetch(ctx.editBase + EDIT_ROUTES.getHistory.path);
-      const j = await r.json();
-      if (!j.ok) return toast(`${label}: ${j.error}`, TOAST.normal);
-      entries = j.entries || [];
-      remote = j.remote || null;
-    } catch { return toast(`${label}: could not read the deck history`, TOAST.normal); }
-    if (!entries.length) return toast(`${label}: git has no record of this deck yet`, TOAST.normal);
+    // the steps and the versions, asked for together: a deck with no git, or
+    // none yet, still has its steps, and the panel opens on those alone
+    const [steps, versions] = await Promise.all([
+      deckFetch(ctx.editBase + EDIT_ROUTES.getSteps.path).then((r) => r.json()).then((j) => (j?.ok ? stepRows(j) : [])).catch(() => []),
+      deckFetch(ctx.editBase + EDIT_ROUTES.getHistory.path).then((r) => r.json()).catch(() => null),
+    ]);
+    if (restoreEl) return;   // H pressed twice while the two were on their way
+    if (versions?.ok) {
+      entries = versions.entries || [];
+      remote = versions.remote || null;
+    }
+    if (!steps.length) {
+      if (!versions) return toast(`${label}: could not read the deck history`, TOAST.normal);
+      if (!versions.ok) return toast(`${label}: ${versions.error}`, TOAST.normal);
+      if (!entries.length) return toast(`${label}: git has no record of this deck yet`, TOAST.normal);
+    }
     overlays.opening();
-    restoreRows = entries;
+    restoreRows = [...steps, ...entries];
+    hereAt = steps.findIndex((row) => !row.undone);
     restoreArmed = false;
     restoreEl = document.createElement('div');
     restoreEl.className = 'decklight-theme-picker decklight-finder decklight-restore decklight-history';
@@ -403,10 +474,65 @@ export function createHistoryOverlay(ctx) {
     // Built as nodes, not innerHTML: a commit subject is somebody else's text
     // and may contain anything — textContent escapes it by construction.
     const list = restoreEl.querySelector('.tp-list');
+    // The list's headings, only when there are steps to tell from versions:
+    // not rows, so the arrows step over them.
+    const heading = (text, { commits = false } = {}) => {
+      const h = document.createElement('div');
+      h.className = 'hs-section';
+      h.setAttribute('role', 'presentation');
+      h.textContent = text;
+      // the heading over the work no commit holds is the way to commit it
+      if (commits && openCommit && ctx.commitNow?.canWrite) {
+        const k = document.createElement('button');
+        k.type = 'button';
+        k.className = 'hs-commit';
+        k.textContent = 'commit…';
+        k.title = 'open the commit window (K)';
+        k.tabIndex = -1;   // the list keeps the keyboard: ⏎ is for the row, never this button
+        k.addEventListener('click', () => { closeRestore(); openCommit(); });
+        h.append(k);
+      }
+      list.appendChild(h);
+    };
     restoreRows.forEach((e, i) => {
+      if (steps.length) {
+        const prev = restoreRows[i - 1];
+        if (i === 0) {
+          // "not committed" is the deck against the last commit, which the
+          // steps alone cannot say: steps undone past a commit leave the deck
+          // different from it with every standing step in it
+          const loose = steps.filter((r) => r.step !== 'base' && !r.committed && !r.undone).length;
+          // …and with no git there is no commit for a step to be out of
+          heading(stepsDirty ? `Not committed${loose ? ` · ${plural(loose, 'step')}` : ''}` : 'Steps', { commits: stepsDirty === true });
+        }
+        else if (isStep(e) && e.committed && !prev.committed) heading('In the last commit');
+        else if (!isStep(e) && isStep(prev)) heading('Versions');
+      }
       const row = document.createElement('div');
       row.className = 'tp-row';
       row.setAttribute('role', 'option');
+      if (isStep(e)) {
+        // a step is its name and where it stands: undone, here, or how old
+        row.classList.add('hs-step');
+        if (e.undone) row.classList.add('hs-undone');
+        if (i === hereAt) { row.classList.add('hs-here'); row.setAttribute('aria-current', 'true'); }
+        const subject = document.createElement('span');
+        subject.className = 'rs-subject';
+        subject.textContent = e.subject;
+        const meta = document.createElement('span');
+        meta.className = 'hs-meta';
+        const mark = document.createElement('span');
+        mark.className = 'hs-mark';
+        mark.textContent = i === hereAt ? 'you are here' : e.undone ? 'undone' : '';
+        const when = document.createElement('span');
+        when.className = 'rs-when';
+        when.textContent = e.at ? stepAge(e.at) : '';
+        meta.append(mark, when);
+        row.append(subject, meta);
+        row.addEventListener('click', () => { selectRestoreRow(i, true); armRestore(); });
+        list.appendChild(row);
+        return;
+      }
       // TWO LINES, and the reason is structural rather than aesthetic. On one
       // line the row carried four things that all wanted room — hash, subject,
       // badges, age — so the column's min-content width was the sum of them,
@@ -446,9 +572,14 @@ export function createHistoryOverlay(ctx) {
       list.appendChild(row);
     });
     closeOnBackdrop(restoreEl, closeRestore);
-    mountOverlay(root, restoreEl, { label: 'Deck history', dialog: () => restoreEl?.querySelector('.tp-panel') });
+    // The panel itself takes the focus, not its first control: that is the
+    // preview frame, and a key pressed with the focus in a frame goes to the
+    // deck inside it, so ↑↓ and ⏎ never reached this list.
+    mountOverlay(root, restoreEl, { label: 'Deck history', dialog: () => restoreEl?.querySelector('.tp-panel'), initial: false });
     window.addEventListener('message', onPreviewState);
-    selectRestoreRow(0, true);
+    // on the row the deck stands on, when there are steps: what is above it
+    // can be put back and what is below it gone back to
+    selectRestoreRow(Math.max(0, hereAt), true);
   }
   function viewSwitch(cls, label, key) {
     return `<button type="button" role="switch" aria-checked="false" class="hs-switch ${cls}">`
@@ -497,6 +628,9 @@ export function createHistoryOverlay(ctx) {
     restoreEl?.remove();
     restoreEl = null;
     restoreArmed = false;
+    hereAt = -1;
+    // a step's changes are not a commit's: the same name is another step after the next edit
+    for (const key of changesOf.keys()) if (stepOf(key) !== null) changesOf.delete(key);
     previewDoc = null;
     previewEntry = null;
     previewStep = 0;
@@ -519,20 +653,42 @@ export function createHistoryOverlay(ctx) {
     card.textContent = '';
     const q = document.createElement('div');
     q.className = 'hs-q';
-    q.append('restore ', Object.assign(document.createElement('span'), {
-      className: 'hs-q-hash', textContent: entry.hash }),
-      Object.assign(document.createElement('span'), {
-        className: 'hs-q-sub', textContent: ` ${entry.subject}` }), '?');
     const why = document.createElement('div');
     why.className = 'hs-why';
-    why.textContent = `${(Number.isFinite(entry.slides) ? `${entry.slides} slides. ` : '')}`
-      + 'Written as a NEW commit — nothing is rewritten, and where you are now stays in this list.';
     const row = document.createElement('div');
     row.className = 'hs-buttons';
     const yes = document.createElement('button');
     yes.type = 'button';
     yes.className = 'hs-yes';
-    yes.textContent = 'restore this version';
+    if (isStep(entry)) {
+      // A step is gone to, not restored: the chord's own steps, as many as it
+      // is far, and every one of them still in this list afterwards.
+      const n = stepsAway(restoreSel);
+      const sub = Object.assign(document.createElement('span'), { className: 'hs-q-sub', textContent: entry.subject });
+      if (restoreSel === hereAt) {
+        q.append('the deck is here: ', sub);
+        // alone, it is work from before the server started: no step to go to
+        why.textContent = restoreRows.filter(isStep).length > 1 ? 'Pick a step below to go back to it, or an undone one above to put it back.'
+          : 'Made before this session, so there are no steps to go back through. Commit them, or restore a version below.';
+        yes.hidden = true;
+      } else if (entry.undone) {
+        q.append('put back up to ', sub, '?');
+        why.textContent = `Redoes ${plural(n, 'step')}. ${UNDO_CHORD} takes each back again.`;
+        yes.textContent = `redo ${plural(n, 'step')}`;
+      } else {
+        q.append('go back to ', sub, '?');
+        why.textContent = `Undoes ${plural(n, 'step')}. They stay in this list, undone, until the next edit, and ${REDO_CHORD} puts each back.`;
+        yes.textContent = `undo ${plural(n, 'step')}`;
+      }
+    } else {
+      q.append('restore ', Object.assign(document.createElement('span'), {
+        className: 'hs-q-hash', textContent: entry.hash }),
+        Object.assign(document.createElement('span'), {
+          className: 'hs-q-sub', textContent: ` ${entry.subject}` }), '?');
+      why.textContent = `${(Number.isFinite(entry.slides) ? `${entry.slides} slides. ` : '')}`
+        + 'Written as a NEW commit — nothing is rewritten, and where you are now stays in this list.';
+      yes.textContent = 'restore this version';
+    }
     yes.addEventListener('click', commitRestore);
     const no = document.createElement('button');
     no.type = 'button';
@@ -553,6 +709,12 @@ export function createHistoryOverlay(ctx) {
   async function commitRestore() {
     const entry = restoreRows[restoreSel];
     if (!entry || !restoreArmed) return;
+    if (isStep(entry)) {
+      // ⏎ on the row the deck stands on answers the card and nothing else
+      if (restoreSel === hereAt) return disarmRestore();
+      closeRestore();
+      return gotoStep(entry);
+    }
     closeRestore();
     try {
       const r = await writeFetch(ctx.editBase + EDIT_ROUTES.postRestore.path, {
@@ -565,6 +727,26 @@ export function createHistoryOverlay(ctx) {
       // the write lands on disk; the watcher's reload brings the deck back up
       toast(`restored ${entry.hash} — ${UNDO_CHORD} takes it back`, TOAST.short);
     } catch { toast('restore failed: the edit server did not answer', TOAST.normal); }
+  }
+  /** Go to a step: the server undoes or redoes as far as it is, and the reload shows the deck there. */
+  async function gotoStep(entry) {
+    // behind any write still on its way, as the chord is: an undo that
+    // overtook one would take back the step before it
+    await ctx.writesSettled();
+    try {
+      const r = await writeFetch(ctx.editBase + EDIT_ROUTES.postUndoTo.path, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: entry.step }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!j.ok) return toast(j.error || 'could not go to that step', TOAST.normal);
+      const undid = j.dir === 'undo';
+      const said = `${undid ? 'Undid' : 'Redid'} ${plural(j.moved, 'step')}`
+        + (j.stopped ? `, then stopped: ${j.stopped}` : ` — ${undid ? REDO_CHORD : UNDO_CHORD} ${undid ? 'puts' : 'takes'} one back`);
+      toast(said, TOAST.normal);
+      // the file changed, so the page reloads: said again by the page that loads next
+      try { sessionStorage.setItem(ctx.SAID_KEY, JSON.stringify({ said, t: Date.now() })); } catch { /* said here only */ }
+    } catch { toast('could not go to that step: the edit server did not answer', TOAST.normal); }
   }
   // typing surfaces — the textarea handles its own keys. Floating, each is
   // the modal it always was; docked, the deck's keys work whenever the caret

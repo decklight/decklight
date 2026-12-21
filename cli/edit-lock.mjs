@@ -6,6 +6,11 @@ import { applyPlans, planFolder, planMoves } from '../tools/voice-renumber.mjs';
 import { writeFileAtomic } from '../tools/atomic-write.mjs';
 import { EDIT_ROUTES, routeKey } from '../shared/edit-routes.mjs';
 import { oneline } from './git.mjs';
+import { slideDiff } from './commit-split.mjs';
+import { countSlides, withBaseHref } from './restore.mjs';
+import { gitAsync } from './git.mjs';
+import { linkRuntime } from './runtime-link.mjs';
+import { linkReferences } from './deck-refs.mjs';
 
 export function createLockAndUndo(srv) {
   const { broadcast, deckPath, followOutside, history, readDeck, snapshotFiles, stopServer, writeDeck } = srv;
@@ -36,8 +41,9 @@ export function createLockAndUndo(srv) {
     return;
   }
 
-  function undoRedoRoute({ url, json }) {
-    const dir = url.pathname.endsWith('undo') ? 'undo' : 'redo';
+  /** One step back or forward: what to answer, as `[status, body]`. */
+  function step(dir) {
+    const json = (status, body) => [status, body];
     const cur = readDeck();
     followOutside(cur);
     if (srv.knownDeck !== cur || !history.matches(dir, cur)) {
@@ -80,18 +86,99 @@ export function createLockAndUndo(srv) {
     console.log(`  ${dir} → ${JSON.stringify(history.counts())}${said?.what ? ` — ${said.what}${said.slide ? ` on slide ${said.slide}` : ''}` : ''}`);
     return json(200, { ok: true, ...history.counts(), ...(said ? { what: said.what, slide: said.slide } : {}) });
   }
+  function undoRedoRoute({ url, json }) {
+    return json(...step(url.pathname.endsWith('undo') ? 'undo' : 'redo'));
+  }
+
+  // ── the steps, seen and gone to (SPEC HISTORY_STEPS) ─────────────────────
+  // The History panel lists what the undo chord walks blind: every step, the
+  // deck as each left it, and one request that goes to any of them. Going to a
+  // step is the chord pressed as many times as it is far, each press the same
+  // step the chord makes, so the files and recordings a step moved follow it.
+  /** A step's name as a request says it: its number, or `base` for the deck before them all. */
+  const stepId = (raw) => (raw === 'base' ? 'base' : /^\d+$/.test(String(raw ?? '')) ? Number(raw) : null);
+  const NO_STEP = 'no such step: it was dropped, or the server restarted';
+
+  async function stepsRoute({ json }) {
+    // which steps a commit holds is as of the last look at git: look now, so
+    // the list opened right after a commit says so. `dirty` is that look's
+    // answer, null when there is no git to ask: a server that started on
+    // uncommitted work has no steps for it, and the panel still has to say so.
+    let dirty = null;
+    if (srv.gitOn) { try { dirty = !!(await srv.measureDirty()).dirty; } catch { /* git could not say: the marks are as they were */ } }
+    const cur = readDeck();
+    // each step with the slides the deck had after it, as a version's row has
+    const steps = history.steps().map((st) => ({ ...st, slides: countSlides(history.stepAt(st.id, cur)?.after) }));
+    return json(200, {
+      ok: true, steps, base: steps.length > 0, baseCommitted: history.baseCommitted(), baseSlides: countSlides(history.stepAt('base', cur).after),
+      dirty, ...history.counts(),
+    });
+  }
+
+  /** The deck as one step left it, served the way an old version is (cli/edit-git.mjs `deckAtRoute`). */
+  function stepAtRoute({ res, url, json, CORS }) {
+    const at = history.stepAt(stepId(url.searchParams.get('id')), readDeck());
+    if (!at || typeof at.after !== 'string') return json(404, { ok: false, error: NO_STEP });
+    res.writeHead(200, { ...CORS, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+    return res.end(linkReferences(linkRuntime(withBaseHref(at.after))));
+  }
+
+  /** Which slides one step changed, added and removed: what "changed slides only" walks. */
+  async function stepChangesRoute({ url, json }) {
+    const id = stepId(url.searchParams.get('id'));
+    const at = history.stepAt(id, readDeck());
+    if (!at || typeof at.after !== 'string') return json(404, { ok: false, error: NO_STEP });
+    if (typeof at.before !== 'string') {
+      // the deck before the steps: what it changed is what no commit held of
+      // it, read against the last commit when there is one to read
+      let head = null;
+      if (srv.gitOn && !history.baseCommitted()) {
+        try { head = await srv.gitQueue.run(() => gitAsync(['show', '--end-of-options', 'HEAD:./' + srv.deckRel], srv.root, { raw: true })); } catch { /* no commit has this deck */ }
+      }
+      if (head === null) return json(200, { ok: true, ref: `step:${id}`, parent: null, stops: [], changed: 0, added: 0, removed: 0 });
+      // a slide it removed has no version to be shown from: the stops that can be shown
+      const diff = slideDiff(head, at.after);
+      const stops = diff.stops.filter((stop) => stop.kind !== 'removed');
+      return json(200, { ok: true, ref: `step:${id}`, parent: null, ...diff, stops });
+    }
+    return json(200, { ok: true, ref: `step:${id}`, parent: `step:${at.parent}`, ...slideDiff(at.before, at.after) });
+  }
+
+  function undoToRoute({ body, json }) {
+    let id = null;
+    try { id = stepId(JSON.parse(body || '{}').id); } catch { /* answered below */ }
+    const far = id === null ? null : history.distance(id);
+    if (far === null) return json(409, { ok: false, error: NO_STEP, ...history.counts() });
+    const dir = far < 0 ? 'undo' : 'redo';
+    let moved = 0, last = null;
+    for (; moved < Math.abs(far); moved++) {
+      const [status, answer] = step(dir);
+      // stopped part of the way: the deck stands where the steps that worked left it
+      if (status !== 200) return json(moved ? 200 : status, { ...answer, ok: moved > 0, dir, moved, stopped: answer.error, ...history.counts() });
+      last = answer;
+    }
+    return json(200, { ok: true, dir, moved, ...history.counts(), ...(last?.what ? { what: last.what, slide: last.slide } : {}) });
+  }
   return {
     get locked() { return locked; },
     lockRoute,
     shutdownRoute,
     undoRedoRoute,
+    stepsRoute,
+    stepAtRoute,
+    stepChangesRoute,
+    undoToRoute,
   };
 }
 
 /** The lock, the shutdown and undo/redo, on the route table. */
-export function registerLockRoutes(routes, { lockRoute, shutdownRoute, undoRedoRoute }) {
+export function registerLockRoutes(routes, { lockRoute, shutdownRoute, undoRedoRoute, stepsRoute, stepAtRoute, stepChangesRoute, undoToRoute }) {
   routes.set(routeKey(EDIT_ROUTES.postLock), lockRoute);
   routes.set(routeKey(EDIT_ROUTES.postShutdown), shutdownRoute);
   routes.set(routeKey(EDIT_ROUTES.postUndo), undoRedoRoute);
   routes.set(routeKey(EDIT_ROUTES.postRedo), undoRedoRoute);
+  routes.set(routeKey(EDIT_ROUTES.postUndoTo), undoToRoute);
+  routes.set(routeKey(EDIT_ROUTES.getSteps), stepsRoute);
+  routes.set(routeKey(EDIT_ROUTES.getStepAt), stepAtRoute);
+  routes.set(routeKey(EDIT_ROUTES.getStepChanges), stepChangesRoute);
 }
