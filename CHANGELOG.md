@@ -7,7 +7,7 @@ carrying the same notes in prose.
 
 ## 0.12.0
 
-96 commits landed on main after v0.11.0, including 95 merged pull requests.
+98 commits landed on main after v0.11.0, including 97 merged pull requests.
 
 ### Write and present a dialogue
 
@@ -16,6 +16,14 @@ Give each speaker a voice under **Who speaks** and mark their lines with `@voice
 ### Put two presenters on screen
 
 A filmed presenter and an animated character can share a slide, each in their own position. Characters can use a listening pose while someone else speaks. The Narration workspace brings script, voice and on-screen controls together, with camera preview, edge cropping and green or blue screen removal. Decklight uses a matching recorded voice and filmed take for each line. See SPEC `DIALOGUE` and `FACE_LAYOUT`. [#1289](https://github.com/decklight/decklight/pull/1289) [#1290](https://github.com/decklight/decklight/pull/1290) [#1292](https://github.com/decklight/decklight/pull/1292) [#1400](https://github.com/decklight/decklight/pull/1400) [#1408](https://github.com/decklight/decklight/pull/1408)
+
+### Record and review a take from your iPhone
+
+In write mode on a Mac, choose **Pair iPhone** in the recording card and scan the code in Decklight Recorder on your iPhone. The phone shows the current script and captures your voice and face as the deck steps through the beats. Use **Watch recording** to replay the take with sound in the same card. Decklight automatically detects a green backdrop when it saves an iPhone take. The Mac needs FFmpeg, and both devices need to be on the same local network. See SPEC `PRESENTING_VOICE`. [#1414](https://github.com/decklight/decklight/pull/1414)
+
+### Preview and revisit individual edits
+
+In write mode, **History** (`H`) lists the current session’s undo and redo steps above saved versions. Preview a step to see the deck as that edit left it. Press Enter twice to undo or redo up to that step. The steps are available in decks without Git. See SPEC `HISTORY_STEPS`. [#1415](https://github.com/decklight/decklight/pull/1415)
 
 ### Check slides against design-system rules
 
@@ -30,7 +38,7 @@ Video exports use the deck or chapter name, time subtitles to the voice, and ani
 The CLI now requires Node.js 22 or later. Deck viewers load the presenter runtime, and write mode loads the editor separately. The JavaScript API documents the public instance members. See SPEC `REPO_LAYOUT` and `JS_API`. [#1320](https://github.com/decklight/decklight/pull/1320) [#1333](https://github.com/decklight/decklight/pull/1333) [#1360](https://github.com/decklight/decklight/pull/1360)
 
 <details>
-<summary>All 95 merged pull requests</summary>
+<summary>All 97 merged pull requests</summary>
 
 - test: keep the video stand-in on the screenshot path [#1281](https://github.com/decklight/decklight/pull/1281)
 - motion: fade in each letter of a data-write title [#1284](https://github.com/decklight/decklight/pull/1284)
@@ -127,6 +135,8 @@ The CLI now requires Node.js 22 or later. Deck viewers load the presenter runtim
 - check: a design system states its drawing rules, and each slide is measured against them (#1403) [#1404](https://github.com/decklight/decklight/pull/1404)
 - narration: use recorded voice and film line by line, including dialogue turns (#1407) [#1408](https://github.com/decklight/decklight/pull/1408)
 - narration: keep the speaker's character after a filmed turn (#1409) [#1411](https://github.com/decklight/decklight/pull/1411)
+- narration: pair an iPhone recorder and replay filmed takes [#1414](https://github.com/decklight/decklight/pull/1414)
+- history: the undo steps are listed over the versions in History, each previewed as it left the deck and gone to with ⏎ ⏎ [#1415](https://github.com/decklight/decklight/pull/1415)
 
 </details>
 

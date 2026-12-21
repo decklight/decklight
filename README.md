@@ -31,6 +31,8 @@ specified and implemented by agents, and a human approves what ships.
 npx decklight@latest init "My Talk" --dir my-talk
 ```
 
+The CLI requires Node.js 22 or later.
+
 That writes a `deck.html` in `my-talk/` (slides plus a two-line configuration
 block, nothing else) plus a
 `.claude/skills/decklight/` skill and an `AGENTS.md`, so Claude Code (or any
@@ -175,10 +177,17 @@ itself (`<script src="decklight/dist/decklight.js">` and a
   cuts the lip-sync into the recorded track, so it plays with nothing running.
   A dialogue can show two presenters at once. Film your own lines, trim the
   camera frame and replace a green or blue background.
+- **Record from an iPhone.** In write mode on a Mac, open the recording card
+  and choose **Pair iPhone**. Scan the code in Decklight Recorder on an iPhone
+  on the same local network, then follow the script on your phone. The Mac needs
+  FFmpeg. Use **Watch recording** to replay the take with sound in the card.
 - **Video.** `decklight video` renders the deck to mp4, mov or webm, narrated
   by its track with subtitles in the file or beside it, and re-voices a slide
   whose notes moved. The same export is a palette row, which can voice the
   range with the live voice first.
+- **Edit history.** Press `H` in write mode to preview individual undo and
+  redo steps alongside saved versions. Press Enter twice on a step to go there.
+  The steps are available in decks without Git.
 - **Review.** Reviewers comment on slides, the review travels as a git branch,
   and a comment finds its slide again after the deck has moved. The author
   answers from inside the deck, and `I` shows what a slide is standing on:

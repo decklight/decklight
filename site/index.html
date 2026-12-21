@@ -96,7 +96,8 @@
     .cmd button:hover { color: var(--fg); border-color: var(--muted); }
     .cmd-note { margin: 10px 0 0; font-size: 0.9rem; color: var(--muted); }
     .deck-note { margin: 10px 0 0; font-size: 0.9rem; color: var(--muted); text-align: center; }
-    .deck-note a { color: var(--accent); text-decoration: none; white-space: nowrap; }
+    .cmd-note a, .deck-note a { color: var(--accent); }
+    .deck-note a { text-decoration: none; white-space: nowrap; }
     .deck-note a:hover { text-decoration: underline; }
     .deckbox {
       aspect-ratio: 16 / 9;
@@ -358,7 +359,7 @@
           <code id="install-cmd">npx decklight@latest init "My Talk"</code>
           <button type="button" id="copy-cmd" aria-label="Copy the command">copy</button>
         </div>
-        <p class="cmd-note">That&rsquo;s the install. Now tell your agent what the talk is about.</p>
+        <p class="cmd-note">Requires Node.js 22 or later. <a href="https://github.com/decklight/decklight/blob/main/CHANGELOG.md#0120">What&rsquo;s new in 0.12.0</a></p>
       </div>
       <div>
         <div class="deckbox">
@@ -400,7 +401,7 @@
         <div class="pitch">
           <p class="num">03</p>
           <h2 id="p-git">Your deck is code</h2>
-          <p>Diff it, blame it, revert the font somebody &ldquo;just tried&rdquo;. Decklight splits your work into tidy commits and writes their messages for you. Reviews arrive as a branch, or as one review file the reviewer sends you, if that&rsquo;s how you roll. No accounts, no cloud, no &ldquo;who has edit access?&rdquo;.</p>
+          <p>Preview and restore an edit in <strong>History</strong>, alongside the saved versions of your deck. Decklight can group changes into Git commits, and reviewers can send comments as a branch or a file.</p>
         </div>
         <div class="mock gitmock" aria-hidden="true">
           <div class="diff mono">
@@ -422,7 +423,7 @@
         <div class="pitch">
           <p class="num">04</p>
           <h2 id="p-voice">The notes are the talk</h2>
-          <p>Edit a sentence, the voice-over follows. Live narration, your own voice, a lip-synced face, an mp4. Nobody re-records anything, ever.</p>
+          <p>Turn your speaker notes into a dialogue with AI voices, recorded lines and parts you say live. Pair an iPhone to capture your voice and face, then watch the take from the recording card. Show two presenters on a slide and export the talk to video.</p>
         </div>
         <div class="mock clip">
           <video class="narration" muted loop playsinline preload="metadata" poster="img/narration.jpg"
@@ -503,7 +504,7 @@
             </svg>
           </div>
           <h3>Your brand, built in</h3>
-          <p>Your company&rsquo;s design system, referenced, never copied. Off-brand colours get flagged before anyone notices.</p>
+          <p>Use your company&rsquo;s templates, themes and drawing rules. <code>decklight check</code> flags off-brand colours and drawing-rule violations by slide.</p>
         </div>
         <div class="tile">
           <div class="art">
@@ -808,7 +809,7 @@
    "output": [
     [
      0.8,
-     "bundled paper-planes.html \u2192 \u001b[33mpaper-planes-standalone.html\u001b[m (1485.8 KB)\r\n"
+     "bundled paper-planes.html \u2192 \u001b[33mpaper-planes-standalone.html\u001b[m (1489.2 KB)\r\n"
     ],
     [
      1.2,
