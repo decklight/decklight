@@ -901,7 +901,7 @@
           r.namedBothNumbers = r.listed.length === 1 && /^slide 5: 2 \[click\] markers, 1 build click/.test(r.listed[0]);
           r.titlesAndQuotesQuiet = !r.listed.some((t) => /slide [1-4]\b|slide 6/.test(t));
           r.rowSaysSo = status(5) === 'out of step · 2 [click], 1 build';
-          r.blocked = !card?.querySelector('.rec-start') && /decide the slide out of step above to start/.test(text());
+          r.blocked = !card?.querySelector('.rec-start') && /Choose an action for each slide above before recording/.test(text());
           // Enter neither starts nor closes while it is undecided
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
           await new Promise((ok) => setTimeout(ok, 50));

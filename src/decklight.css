@@ -860,6 +860,41 @@
   padding-left: 0.5em;
   font-variant-numeric: tabular-nums;
 }
+/* The steps over the versions (PRESENTING_EDITING): a heading per part of the
+   list, an undone step dimmed, and the row the deck stands on marked. */
+.decklight-history .hs-section {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  padding: 8px 12px 4px;
+  font-size: 0.72em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+.decklight-history .hs-section:not(:first-child) {
+  margin-top: 6px;
+  border-top: 1px solid rgba(128, 128, 128, .28);
+}
+.decklight-history .hs-commit {
+  margin-left: auto;
+  font: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 0.1em 0.6em;
+  border-radius: 4px;
+  border: 1px solid rgba(128, 128, 128, .45);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.decklight-history .hs-commit:hover { background: rgba(255, 255, 255, .14); }
+.decklight-history .hs-undone .rs-subject { opacity: 0.5; }
+.decklight-history .hs-here .rs-subject { font-weight: 600; }
+.decklight-history .hs-here .hs-mark { color: #7cd6a3; }
 /* The preview, shaped like the thing it shows. `aspect-ratio` rather than
    `flex: 1` so a slide is never letterboxed into a portrait sliver — the
    leftover height goes to the list, which can use it. */
@@ -5769,3 +5804,61 @@ html.dl-placing-stop .decklight-stage, html.dl-placing-stop .decklight-stage * {
   font-size: 32px;
   color: var(--muted, var(--fg));
 }
+
+/* The iPhone Recorder pairs inside the same card as the Mac microphone. */
+.decklight-mic .rec-iphone,
+.decklight-mic .rec-iphone-pair {
+  display: grid;
+  gap: .45rem;
+  justify-items: start;
+}
+.decklight-mic .rec-iphone-pair img {
+  background: white;
+  border-radius: .4rem;
+  image-rendering: pixelated;
+}
+.decklight-mic .rec-iphone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-top: .75rem;
+}
+.decklight-mic .rec-iphone-actions button:disabled {
+  opacity: .48;
+  cursor: default;
+}
+
+.decklight-mic .rec-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 12px;
+}
+.decklight-mic .rec-plan-actions .rec-start { width: auto; margin: 0; }
+.decklight-mic .rec-plan-replay:empty { display: none; }
+.decklight-mic .rec-play { width: auto; padding: 3px 8px; height: auto; font-size: 12px; }
+.decklight-mic .rec-play-saved { padding: 7px 12px; font-size: 14px; }
+.decklight-mic .rec-iphone { margin: 0 12px 12px; }
+.decklight-mic .rec-review {
+  margin: 8px 12px 12px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.decklight-mic .rec-review-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.decklight-mic .rec-review-toolbar strong { margin-right: auto; }
+.decklight-mic .rec-review-toolbar button {
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.decklight-mic .rec-review-media:not(:empty) { margin-top: 8px; }
+.decklight-mic .rec-review-media :is(video, audio) { display: block; width: 100%; }
+.decklight-mic .rec-review-media video { max-height: min(45vh, 360px); background: transparent; object-fit: contain; }
+.decklight-mic .rec-review [role="status"] { margin-top: 8px; }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The microphone check, SPEC PRESENTING: the your-voice recorder's intro card
-// opens the microphone as soon as it is up, shows the level while you decide,
+// checks the microphone when the presenter asks,
 // and lets you pick another input; the take then opens the same one. Part of
 // the narration (createNarration, narration.js), which hands it the card.
 
@@ -18,7 +18,7 @@ import { readJson, writeJson } from './prefs.js';
  * @param {(device: string | null) => object} o.micDeviceConstraint
  * @param {string} o.MIC_PREFS the key the input choice is kept under
  */
-export function createMicCheck({ micEl, micView, micUnavailable, micPrefs, micDeviceConstraint, MIC_PREFS }) {
+export function createMicCheck({ micEl, micView, micUnavailable, micPrefs, micDeviceConstraint, MIC_PREFS, phoneSelected = () => false }) {
   let micPreview = null;      // the microphone check before Start
   // The level meter used to be the first thing a take showed, which is one
   // slide too late to learn that the microphone is muted. The card opens the
@@ -32,7 +32,7 @@ export function createMicCheck({ micEl, micView, micUnavailable, micPrefs, micDe
     return `the microphone could not be opened (${escapeHtml(String(e?.message || n || e))})`;
   }
   async function micPreviewStart() {
-    if (micPreview || micUnavailable()) return;
+    if (!micEl() || micView() !== 'intro' || phoneSelected() || micPreview || micUnavailable()) return;
     const p = micPreview = { stream: null, ctx: null, node: null, timer: null, peak: 0, devices: [], why: null };
     try {
       const { noise, device } = micPrefs();
@@ -56,6 +56,7 @@ export function createMicCheck({ micEl, micView, micUnavailable, micPrefs, micDe
       if (p.ctx.state === 'suspended') await p.ctx.resume();
       // labels are only given once a microphone was allowed, which it just was
       try { p.devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput'); } catch { /* no list */ }
+      if (micPreview !== p) return;
       p.timer = setInterval(() => {
         const fill = micEl()?.querySelector('.rec-check .rec-level-fill');
         if (fill) {
@@ -83,7 +84,8 @@ export function createMicCheck({ micEl, micView, micUnavailable, micPrefs, micDe
   }
   function micCheckRow() {
     const p = micPreview;
-    if (p?.why) return `<div class="rec-line rec-check-row"><span class="rec-check-why">${p.why}</span></div>`;
+    if (!p) return '<div class="rec-line rec-check-row"><button type="button" class="rec-chip" data-test-mic>Test Mac microphone</button></div>';
+    if (p.why) return `<div class="rec-line rec-check-row"><span class="rec-check-why">${p.why}</span></div>`;
     const devices = p?.devices ?? [];
     const chosen = micPrefs().device;
     const name = devices.length > 1
@@ -94,6 +96,7 @@ export function createMicCheck({ micEl, micView, micUnavailable, micPrefs, micDe
       + '<span class="rec-check-hint">say a word · the bar should move</span></div>';
   }
   function wireDevice(card) {
+    card?.querySelector('[data-test-mic]')?.addEventListener('click', () => micPreviewStart());
     const sel = card?.querySelector('.rec-device');
     if (!sel) return;
     sel.addEventListener('keydown', (e) => e.stopPropagation());   // ↑ ↓ pick, not the start point

@@ -52,6 +52,7 @@
  * @property {*} toast
  * @property {*} toggleCaptions
  * @property {Function} writeFetch
+ * @property {Function} writesSettled
  *
  * From createAgentChip (editmode-agent.js):
  * @property {Function} paintAgentChip

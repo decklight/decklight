@@ -460,6 +460,15 @@ const DECK = `<!doctype html>
         r.donePlays = card()?.querySelectorAll('.rec-take:not(.rec-take-beat) .rec-play').length ?? 0;
         r.faceLine = card()?.querySelector('.rec-done-face')?.textContent ?? null;
         r.faceRows = card()?.querySelectorAll('.rec-take-face').length ?? 0;
+        if (params.has('playtake')) {
+          card()?.querySelector('.rec-take .rec-play')?.click();
+          const preview = await until(() => card()?.querySelector('.rec-review :is(audio, video)'), 15000);
+          r.replay = preview?.tagName ?? null;
+          r.replayAdvanced = !!(preview && await until(() => preview.currentTime > 0.05, 8000));
+          r.replayKeyed = card()?.querySelector('.rec-review input')?.checked === true
+            && card()?.querySelector('.rec-review input').closest('label').hidden === false;
+          card()?.querySelector('[data-close-preview]')?.click();
+        }
         r.doneWarn = [...(card()?.querySelectorAll('.rec-warn') ?? [])].map((w) => w.textContent).join(' | ');
         try { r.charMode = JSON.parse(localStorage.getItem('decklight-character:' + location.pathname) || 'null')?.mode ?? null; } catch (e) { r.charMode = null; }
         // …and a slide's beats folded under it, opened, each heard and redone alone
@@ -623,7 +632,7 @@ async function run(mic, dir, via = 'keys', extra = '') {
 const t0 = Date.now();
 // …and after it, slide 1's second beat redone from the done card (run 1's
 // last act: the plan card it reopens is what is read)
-const took = await run('tone', 'takes', 'keys', '&redobeat=1');
+const took = await run('tone', 'takes', 'keys', '&redobeat=1&playtake');
 const outDir = path.join(tmp, 'takes');
 // the audio; the manifest and the slide-NN.txt scripts beside it are #850's, checked below
 const wavs = (d) => (existsSync(d) ? readdirSync(d).filter((f) => f.endsWith('.wav')).sort() : []);
@@ -695,15 +704,16 @@ check('done', took.finished === true && /takes\//.test(took.card ?? '')
 
 // The done card is a review: a row per slide recorded, its title and length,
 // a play button each (the server serves the file back), and the offer.
-check('review', JSON.stringify(took.doneRows?.map((t) => t.replace(/\d:\d\d/, 'M:SS'))) === JSON.stringify(['1 One 3 beats › M:SS ▶ redo', '2 Two M:SS ▶ redo'])
-  && took.donePlays === 2 && /Use my voice in this deck/.test(took.card ?? ''),
-`rows=${JSON.stringify(took.doneRows)} · play buttons=${took.donePlays}`);
+check('review', JSON.stringify(took.doneRows?.map((t) => t.replace(/\d:\d\d/, 'M:SS'))) === JSON.stringify(['1 One 3 beats › M:SS Listen redo', '2 Two M:SS Listen redo'])
+  && took.donePlays === 2 && /Use my voice in this deck/.test(took.card ?? '')
+  && took.replay === 'AUDIO' && took.replayAdvanced,
+`rows=${JSON.stringify(took.doneRows)} · play buttons=${took.donePlays} · audio advances=${took.replayAdvanced}`);
 
 // A slide of several beats folds them under its row: opened, each is heard
 // and redone alone, and a beat's redo reopens the plan card on that beat
 // only, every other beat of the slide kept
 check('beat redo', JSON.stringify(took.doneBeatRows?.map((t) => t.replace(/\d:\d\d/, 'M:SS'))) === JSON.stringify(
-  ['1.1 Beat one. M:SS ▶ redo', '1.2 Beat two. M:SS ▶ redo', '1.3 Beat three. M:SS ▶ redo'])
+  ['1.1 Beat one. M:SS Listen redo', '1.2 Beat two. M:SS Listen redo', '1.3 Beat three. M:SS Listen redo'])
   && took.doneBeatPlays === 3
   && /slide 1 · beat 2 of 3/.test(took.redoFromLine ?? '') && /beat 2 of 3 only/.test(took.redoFromLine ?? '')
   && /beat 1 and beat 3 kept/.test(took.redoFromLine ?? '') && /^2 Beat two\.$/.test(took.redoBeatsLine ?? ''),
@@ -1013,7 +1023,7 @@ check('offstep', /slide 2: 1 \[click\] marker, 0 build clicks/.test(outOfStep.of
 if (!FFMPEG || !FFPROBE) {
   skip('face', 'no ffmpeg on this machine: the server cannot make the clips it saves');
 } else {
-  const filmed = await run('tone', 'filmed', 'keys', '&cam&camera&keys=R,S,R,R&countdown=0');
+  const filmed = await run('tone', 'filmed', 'keys', '&cam&camera&keys=R,S,R,R&countdown=0&playtake');
   const fDir = path.join(tmp, 'filmed');
   const mp4s = existsSync(fDir) ? readdirSync(fDir).filter((f) => f.endsWith('.mp4')).sort() : [];
   const secs = (f) => Number(execFileSync(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(fDir, f)]).toString());
@@ -1034,8 +1044,11 @@ if (!FFMPEG || !FFPROBE) {
   check('face sync', drift.length > 0 && drift.every((d) => d <= 0.125),
     `each clip as long as its WAV: ${mp4s.map((f, k) => `${f.replace('slide-0', '')}±${drift[k].toFixed(3)}`).join(' ')}`);
   check('face done', fManifest.slides?.[0]?.face === true && fManifest.slides?.[1]?.face === true && !fManifest.slides?.[2]
-    && /your camera filmed 2 slides/.test(filmed.faceLine ?? '') && filmed.faceRows === 2,
+    && /Video and audio are ready to review/.test(filmed.faceLine ?? '') && filmed.faceRows === 2,
   `manifest face=${fManifest.slides?.map((e) => e?.face ?? '-').join(',')} · card "${filmed.faceLine}" · character ${filmed.charMode}`);
+
+  check('face replay', filmed.replay === 'VIDEO' && filmed.replayAdvanced && filmed.replayKeyed,
+    `media=${filmed.replay} · video advances=${filmed.replayAdvanced} · green screen removed=${filmed.replayKeyed}`);
 
   // a camera refused costs the face, never the take: the voice is recorded, and the card says why
   const refused = await run('tone', 'refused', 'keys', '&cam=blocked&camera&countdown=0');

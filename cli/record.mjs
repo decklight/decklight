@@ -68,6 +68,11 @@ const USAGE = `usage: decklight narrate --mic <deck.html> [--port 8788] [--dir v
                off this machine only the remote answers, as with decklight <deck> --remote
   --no-open    don't launch a browser — print the URL and wait
 
+  On a Mac, use Pair iPhone on the recording card to record with Decklight
+  Recorder. Scan the code on the same local network and choose a camera on
+  your iPhone. Decklight controls each beat and saves its voice and video.
+  iPhone recording needs FFmpeg.
+
   writes <dir>/slide-NN.wav (the whole slide) and <dir>/slide-NN-KK.wav (one
   per beat); play them back with:
       narration: { files: '<dir>', ext: 'wav', segments: true }
