@@ -73,6 +73,10 @@ what the deck remembers and changed with `⏎`.
 **Live voice.** Narration synthesized while the deck plays, through the
 voice bridge a write-mode session starts.
 
+**Dialogue.** Narration with named speakers. Mark their lines with `@voice:`
+in the notes and choose who performs each voice under **Who speaks**
+(`DIALOGUE`).
+
 **Track.** Narration recorded into a folder beside the deck, one file per
 slide and per `[click]` beat, played back by the deck. `narration.files`
 names it.

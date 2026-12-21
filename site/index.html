@@ -96,7 +96,8 @@
     .cmd button:hover { color: var(--fg); border-color: var(--muted); }
     .cmd-note { margin: 10px 0 0; font-size: 0.9rem; color: var(--muted); }
     .deck-note { margin: 10px 0 0; font-size: 0.9rem; color: var(--muted); text-align: center; }
-    .deck-note a { color: var(--accent); text-decoration: none; white-space: nowrap; }
+    .cmd-note a, .deck-note a { color: var(--accent); }
+    .deck-note a { text-decoration: none; white-space: nowrap; }
     .deck-note a:hover { text-decoration: underline; }
     .deckbox {
       aspect-ratio: 16 / 9;
@@ -358,7 +359,7 @@
           <code id="install-cmd">npx decklight@latest init "My Talk"</code>
           <button type="button" id="copy-cmd" aria-label="Copy the command">copy</button>
         </div>
-        <p class="cmd-note">That&rsquo;s the install. Now tell your agent what the talk is about.</p>
+        <p class="cmd-note">Requires Node.js 22 or later. <a href="https://github.com/decklight/decklight/blob/main/CHANGELOG.md#0120">What&rsquo;s new in 0.12.0</a></p>
       </div>
       <div>
         <div class="deckbox">
@@ -400,7 +401,7 @@
         <div class="pitch">
           <p class="num">03</p>
           <h2 id="p-git">Your deck is code</h2>
-          <p>Diff it, blame it, revert the font somebody &ldquo;just tried&rdquo;. Decklight splits your work into tidy commits and writes their messages for you. Reviews arrive as a branch, or as one review file the reviewer sends you, if that&rsquo;s how you roll. No accounts, no cloud, no &ldquo;who has edit access?&rdquo;.</p>
+          <p>Preview and restore an edit in <strong>History</strong>, alongside the saved versions of your deck. Decklight can group changes into Git commits, and reviewers can send comments as a branch or a file.</p>
         </div>
         <div class="mock gitmock" aria-hidden="true">
           <div class="diff mono">
@@ -422,7 +423,7 @@
         <div class="pitch">
           <p class="num">04</p>
           <h2 id="p-voice">The notes are the talk</h2>
-          <p>Edit a sentence, the voice-over follows. Live narration, your own voice, a lip-synced face, an mp4. Nobody re-records anything, ever.</p>
+          <p>Turn your speaker notes into a dialogue with AI voices, recorded lines and parts you say live. Pair an iPhone to capture your voice and face, then watch the take from the recording card. Show two presenters on a slide and export the talk to video.</p>
         </div>
         <div class="mock clip">
           <video class="narration" muted loop playsinline preload="metadata" poster="img/narration.jpg"
@@ -503,7 +504,7 @@
             </svg>
           </div>
           <h3>Your brand, built in</h3>
-          <p>Your company&rsquo;s design system, referenced, never copied. Off-brand colours get flagged before anyone notices.</p>
+          <p>Use your company&rsquo;s templates, themes and drawing rules. <code>decklight check</code> flags off-brand colours and drawing-rule violations by slide.</p>
         </div>
         <div class="tile">
           <div class="art">
@@ -580,7 +581,7 @@
         <div class="feat"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg><h3>Backup slides and a stopwatch</h3><p>Hide slides without deleting them. Learn which slide always runs long.</p></div>
         <div class="feat"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><h3>Publish anywhere</h3><p>GitHub Pages in one command. Netlify, Vercel or any folder.</p></div>
         <div class="feat"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg><h3>Everything is text</h3><p>No binary formats anywhere. Agents and diffs read every byte.</p></div>
-        <div class="feat"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><h3>The deck remembers</h3><p>A silent snapshot every 30 seconds. <kbd>H</kbd> shows every version, one key restores.</p></div>
+        <div class="feat"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><h3>The deck remembers</h3><p>Press <kbd>H</kbd> to preview undo steps and saved versions. Press Enter twice to return to a step.</p></div>
         <div class="feat"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M11 8l-3 8"/></svg><h3>One palette for everything</h3><p>Press <kbd>/</kbd>, type a few words, hit Enter. Like VS Code, minus the extensions tab.</p></div>
       </div>
     </section>
@@ -628,7 +629,7 @@
     ],
     [
      0.75,
-     "wrote \u001b[36m.claude/skills/decklight/{SKILL.md,reference.md}\u001b[m (v0.11.0) \u2014 the authoring contract, for your agent\r\n"
+     "wrote \u001b[36m.claude/skills/decklight/{SKILL.md,reference.md}\u001b[m (v0.12.0)\r\n"
     ],
     [
      0.95,
@@ -808,11 +809,11 @@
    "output": [
     [
      0.8,
-     "bundled paper-planes.html \u2192 \u001b[33mpaper-planes.bundle.html\u001b[m (523 KB \u00b7 46 themes \u00b7 works offline)\r\n"
+     "bundled paper-planes.html \u2192 \u001b[33mpaper-planes-standalone.html\u001b[m (1489.2 KB)\r\n"
     ],
     [
      1.2,
-     "\r\nThat's it: one file. Open it, press \u001b[33m\u2192\u001b[m to advance, \u001b[33m?\u001b[m for every key.\r\n"
+     "  runtime  decklight 0.12.0 \u2014 embedded from this install (the source deck carries no runtime)\r\n"
     ]
    ],
    "exit": 0,

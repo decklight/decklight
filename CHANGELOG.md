@@ -5,6 +5,145 @@ Compiled at release time from the merged PR titles — not updated per PR (see
 number. Each release also has a [GitHub release](https://github.com/decklight/decklight/releases)
 carrying the same notes in prose.
 
+## 0.12.0
+
+98 commits landed on main after v0.11.0, including 97 merged pull requests.
+
+### Write and present a dialogue
+
+Give each speaker a voice under **Who speaks** and mark their lines with `@voice:` in the notes. Speakers can take turns within a single build. Use AI voices, record your own lines, or give yourself a part to read live. The deck waits for you to advance when your line comes up. Build one narration track for playback and video, and optionally show speaker names in captions, subtitles and the transcript. See SPEC `DIALOGUE`. [#1377](https://github.com/decklight/decklight/pull/1377) [#1384](https://github.com/decklight/decklight/pull/1384) [#1385](https://github.com/decklight/decklight/pull/1385) [#1387](https://github.com/decklight/decklight/pull/1387)
+
+### Put two presenters on screen
+
+A filmed presenter and an animated character can share a slide, each in their own position. Characters can use a listening pose while someone else speaks. The Narration workspace brings script, voice and on-screen controls together, with camera preview, edge cropping and green or blue screen removal. Decklight uses a matching recorded voice and filmed take for each line. See SPEC `DIALOGUE` and `FACE_LAYOUT`. [#1289](https://github.com/decklight/decklight/pull/1289) [#1290](https://github.com/decklight/decklight/pull/1290) [#1292](https://github.com/decklight/decklight/pull/1292) [#1400](https://github.com/decklight/decklight/pull/1400) [#1408](https://github.com/decklight/decklight/pull/1408)
+
+### Record and review a take from your iPhone
+
+In write mode on a Mac, choose **Pair iPhone** in the recording card and scan the code in Decklight Recorder on your iPhone. The phone shows the current script and captures your voice and face as the deck steps through the beats. Use **Watch recording** to replay the take with sound in the same card. Decklight automatically detects a green backdrop when it saves an iPhone take. The Mac needs FFmpeg, and both devices need to be on the same local network. See SPEC `PRESENTING_VOICE`. [#1414](https://github.com/decklight/decklight/pull/1414)
+
+### Preview and revisit individual edits
+
+In write mode, **History** (`H`) lists the current session’s undo and redo steps above saved versions. Preview a step to see the deck as that edit left it. Press Enter twice to undo or redo up to that step. The steps are available in decks without Git. See SPEC `HISTORY_STEPS`. [#1415](https://github.com/decklight/decklight/pull/1415)
+
+### Check slides against design-system rules
+
+A design system can define drawing rules. `decklight check` reports which slide and element exceed the system’s limits. A design system can also supply character styling and automatic placement defaults. See SPEC `DESIGN_SYSTEM_RULES` and `FACE_LAYOUT`. [#1298](https://github.com/decklight/decklight/pull/1298) [#1404](https://github.com/decklight/decklight/pull/1404)
+
+### Export and present
+
+Video exports use the deck or chapter name, time subtitles to the voice, and animate count-up figures in exact renders. Letter-by-letter titles can fade in with configurable easing and delay. Chapter labels can be enabled when they help the audience follow the talk. See SPEC `PRESENTING_OUTPUT` and `BUILDS`. [#1284](https://github.com/decklight/decklight/pull/1284) [#1287](https://github.com/decklight/decklight/pull/1287) [#1302](https://github.com/decklight/decklight/pull/1302) [#1306](https://github.com/decklight/decklight/pull/1306) [#1310](https://github.com/decklight/decklight/pull/1310) [#1314](https://github.com/decklight/decklight/pull/1314)
+
+### Runtime and compatibility
+
+The CLI now requires Node.js 22 or later. Deck viewers load the presenter runtime, and write mode loads the editor separately. The JavaScript API documents the public instance members. See SPEC `REPO_LAYOUT` and `JS_API`. [#1320](https://github.com/decklight/decklight/pull/1320) [#1333](https://github.com/decklight/decklight/pull/1333) [#1360](https://github.com/decklight/decklight/pull/1360)
+
+<details>
+<summary>All 97 merged pull requests</summary>
+
+- test: keep the video stand-in on the screenshot path [#1281](https://github.com/decklight/decklight/pull/1281)
+- motion: fade in each letter of a data-write title [#1284](https://github.com/decklight/decklight/pull/1284)
+- check: ignore screen-reader copies when measuring slide clipping [#1285](https://github.com/decklight/decklight/pull/1285)
+- motion: configure data-write easing and start delay [#1287](https://github.com/decklight/decklight/pull/1287)
+- face: preview and key filmed presenters and keep the script under the camera [#1289](https://github.com/decklight/decklight/pull/1289)
+- face: suppress colour spill, crop footage and place presenters over slides [#1290](https://github.com/decklight/decklight/pull/1290)
+- narration: bring script, voice and presenter editing into one workspace [#1291](https://github.com/decklight/decklight/pull/1291)
+- narration: one screen for the slide's beats, voice, presenter and recording [#1292](https://github.com/decklight/decklight/pull/1292)
+- narration: let the deck's keys work while the panel is open [#1293](https://github.com/decklight/decklight/pull/1293)
+- narration: delete a recorded voice and its files from the voice card [#1294](https://github.com/decklight/decklight/pull/1294)
+- narration: Backspace redoes the beat, twice goes a beat back, Shift redoes the slide [#1295](https://github.com/decklight/decklight/pull/1295)
+- Support design-system character styling and automatic placement [#1298](https://github.com/decklight/decklight/pull/1298)
+- video: name exports after the deck and chapter [#1302](https://github.com/decklight/decklight/pull/1302)
+- html: make slide numbering and edit addresses agree [#1304](https://github.com/decklight/decklight/pull/1304)
+- video: animate counted figures on the exact export frame clock [#1306](https://github.com/decklight/decklight/pull/1306)
+- Keep Decklight editing responsive and edits consistent [#1307](https://github.com/decklight/decklight/pull/1307)
+- Improve Decklight editor input and accessibility [#1308](https://github.com/decklight/decklight/pull/1308)
+- Make running chapter labels opt-in [#1310](https://github.com/decklight/decklight/pull/1310)
+- Fix Decklight S5 edge cases [#1311](https://github.com/decklight/decklight/pull/1311)
+- video: subtitles start with the voice and no longer drift [#1314](https://github.com/decklight/decklight/pull/1314)
+- Add JavaScript lint and type checks to CI [#1313](https://github.com/decklight/decklight/pull/1313)
+- structure: share browser and Node modules [#1315](https://github.com/decklight/decklight/pull/1315)
+- edit: share the route contract and bound editor requests [#1317](https://github.com/decklight/decklight/pull/1317)
+- narration: sentences end at the danda and other scripts' full stops [#1319](https://github.com/decklight/decklight/pull/1319)
+- build: viewers load the presenter only, and the editor arrives as a second file in write mode [#1320](https://github.com/decklight/decklight/pull/1320)
+- ports: a server asked for port 0 never settles on one a browser refuses [#1321](https://github.com/decklight/decklight/pull/1321)
+- init: --help gives an --inline deck's real size, about 1.4 MB [#1322](https://github.com/decklight/decklight/pull/1322)
+- bundle: a stylesheet link is found whatever order its attributes are in, and every relative URL left outside the bundle is named [#1323](https://github.com/decklight/decklight/pull/1323)
+- bundle: an inlined stylesheet keeps its media, so a print sheet stays print-only [#1324](https://github.com/decklight/decklight/pull/1324)
+- bundle: the command is a row of steps, each testable alone, and its output is unchanged [#1325](https://github.com/decklight/decklight/pull/1325)
+- edit: editMain is the route table and the gates, and each section it held is a module of its own [#1326](https://github.com/decklight/decklight/pull/1326)
+- edit: a section cannot write the deck without its undo entry, and the bridges test no longer reads this machine's run records [#1327](https://github.com/decklight/decklight/pull/1327)
+- edit: the look's marks write the deck through writeRecorded, so only undo/redo holds the bare write [#1328](https://github.com/decklight/decklight/pull/1328)
+- edit: browsableUnits, which nothing called, is gone, and edit-catalogs.mjs is linted for unused bindings again [#1329](https://github.com/decklight/decklight/pull/1329)
+- edit: createEditMode is the connection and the assembly, and each feature around it is a module of its own [#1330](https://github.com/decklight/decklight/pull/1330)
+- spec: JS_API says an underscore property on the instance is not API [#1331](https://github.com/decklight/decklight/pull/1331)
+- palette: the commands are data in a module of their own, so a row is added without opening engine.js [#1332](https://github.com/decklight/decklight/pull/1332)
+- spec: JS_API lists every public name the instance carries, and a test keeps it so [#1333](https://github.com/decklight/decklight/pull/1333)
+- core: the speaker view, the phone remote and the slide-op hooks reach each other through a runtime object, not the public instance [#1334](https://github.com/decklight/decklight/pull/1334)
+- core: the editor's tools and the engine's drivers leave the instance, and the harnesses reach them through a test hook [#1335](https://github.com/decklight/decklight/pull/1335)
+- test: the instance carries JS_API and the engine's own state, and a test holds every other name to the runtime [#1336](https://github.com/decklight/decklight/pull/1336)
+- core: the toasts and the message log leave engine.js for a module of their own [#1337](https://github.com/decklight/decklight/pull/1337)
+- core: the slide finder leaves engine.js for a module of its own [#1338](https://github.com/decklight/decklight/pull/1338)
+- core: the palette and the settings card leave engine.js as panels of their own [#1339](https://github.com/decklight/decklight/pull/1339)
+- core: the touch chrome and the overview leave engine.js for modules of their own [#1340](https://github.com/decklight/decklight/pull/1340)
+- core: the help card, the log panel and blackout leave engine.js for modules of their own [#1341](https://github.com/decklight/decklight/pull/1341)
+- core: the pinned title, the split and the overflow measure leave engine.js for slide-layout.js [#1342](https://github.com/decklight/decklight/pull/1342)
+- core: the video export and bundle cards leave engine.js for export-cards.js [#1343](https://github.com/decklight/decklight/pull/1343)
+- core: pinch zoom leaves engine.js for zoom.js [#1344](https://github.com/decklight/decklight/pull/1344)
+- core: the layout picker's variants leave engine.js for layout-variants.js [#1345](https://github.com/decklight/decklight/pull/1345)
+- core: the deck's own keys leave engine.js for keys.js [#1346](https://github.com/decklight/decklight/pull/1346)
+- core: the display ratio and the fit leave engine.js for display.js [#1347](https://github.com/decklight/decklight/pull/1347)
+- core: the brand logo leaves engine.js for brand-logo.js [#1348](https://github.com/decklight/decklight/pull/1348)
+- core: every toast's duration is a named constant [#1349](https://github.com/decklight/decklight/pull/1349)
+- core: the speaker popup's page is a module of its own [#1351](https://github.com/decklight/decklight/pull/1351)
+- core: markup built from outside text escapes by default [#1350](https://github.com/decklight/decklight/pull/1350)
+- narration: closed captions leave createNarration for narration-captions.js [#1352](https://github.com/decklight/decklight/pull/1352)
+- narration: the voice-over hint leaves createNarration for narration-hint.js [#1353](https://github.com/decklight/decklight/pull/1353)
+- test: a run's temp files live in one directory, removed when the run ends [#1354](https://github.com/decklight/decklight/pull/1354)
+- narration: the recorder card's microphone check leaves createNarration for narration-mic-check.js [#1355](https://github.com/decklight/decklight/pull/1355)
+- narration: the rest of createNarration leaves for its parts, one context object each [#1357](https://github.com/decklight/decklight/pull/1357)
+- edit: the voice folders following the slides leave editMain for edit-follow.mjs [#1358](https://github.com/decklight/decklight/pull/1358)
+- build: the browser bundles carry the edit route table without the server's body schemas [#1359](https://github.com/decklight/decklight/pull/1359)
+- build: decklight needs Node 22 or newer, and CI tests on 22 [#1360](https://github.com/decklight/decklight/pull/1360)
+- verify: a harness mode that never reports fails alone, and the modes after it still run [#1361](https://github.com/decklight/decklight/pull/1361)
+- verify: narration's livetimeout mode is no longer rerun and called stuck when it passes [#1362](https://github.com/decklight/decklight/pull/1362)
+- verify: harnesses run side by side, each rendering its pages in one browser [#1363](https://github.com/decklight/decklight/pull/1363)
+- edit-e2e: waits on what happened instead of sleeping, and a wait that runs out names it [#1364](https://github.com/decklight/decklight/pull/1364)
+- cdp: a harness that has passed exits, even when a Chrome helper holds its stderr [#1365](https://github.com/decklight/decklight/pull/1365)
+- verify: edit-e2e runs in the pool, and narration's record group needs no extra budget [#1366](https://github.com/decklight/decklight/pull/1366)
+- test: engine-render's modes live one file each, in the group verify runs them in [#1367](https://github.com/decklight/decklight/pull/1367)
+- ci: the duration notes say what a pooled verify takes on each runner [#1369](https://github.com/decklight/decklight/pull/1369)
+- test: the chart grid, the inspector, the Options tab and five more editor modules each have a unit test [#1370](https://github.com/decklight/decklight/pull/1370)
+- test: perf-render times a 200-slide deck's load, steps and overview against a budget [#1372](https://github.com/decklight/decklight/pull/1372)
+- ci: the tests run on node 24 as well as the floor, and windows verify gates pull requests again [#1374](https://github.com/decklight/decklight/pull/1374)
+- spec: a narration in several voices is specified, ahead of its build (#1375) [#1376](https://github.com/decklight/decklight/pull/1376)
+- narration: a notes paragraph can name the voice that says it, typed @voice: (#1375) [#1377](https://github.com/decklight/decklight/pull/1377)
+- narration: each beat of a dialogue is spoken live by its own voice, and V → Who speaks lists the deck's voices (#1375) [#1378](https://github.com/decklight/decklight/pull/1378)
+- narration: a dialogue's joined track is built voice by voice, rebuilt where it moved, and checked by voice (#1375) [#1379](https://github.com/decklight/decklight/pull/1379)
+- video: a deck in several voices exports from its joined track, and a translation copies its voices (#1375) [#1380](https://github.com/decklight/decklight/pull/1380)
+- narration: whoever speaks in a dialogue is on screen: their filmed face, their character, or nobody (#1375) [#1381](https://github.com/decklight/decklight/pull/1381)
+- character: a character listens while another voice of a dialogue speaks, with a pose of its own (#1375) [#1382](https://github.com/decklight/decklight/pull/1382)
+- narration: recording your part of a dialogue records your beats and plays the other voices' lines between them (#1375) [#1383](https://github.com/decklight/decklight/pull/1383)
+- narration: a voice mark inside a beat starts a turn, said by its voice live, in the joined track, the video and the recorder (#1375) [#1384](https://github.com/decklight/decklight/pull/1384)
+- narration: "labels": true names each voice before its words in captions, subtitles and the transcript (#1375) [#1385](https://github.com/decklight/decklight/pull/1385)
+- narration: a voice of a dialogue can be yours to say live: the narration shows your line and waits for → (#1386) [#1387](https://github.com/decklight/decklight/pull/1387)
+- narration: the Narration panel names an AI voice's clips that are not the length of their words, and plays each from where it starts [#1388](https://github.com/decklight/decklight/pull/1388)
+- narration: building the joined track also cuts the lip-sync of what it built (#1392) [#1394](https://github.com/decklight/decklight/pull/1394)
+- narration: More AI voices… under one voice chooses for that voice alone (#1393) [#1395](https://github.com/decklight/decklight/pull/1395)
+- narration: each line of a dialogue is redone by the voice that says it (#1391) [#1396](https://github.com/decklight/decklight/pull/1396)
+- narration: a deck with voices plays on ⎵, and Who speaks is one list (#1397) [#1398](https://github.com/decklight/decklight/pull/1398)
+- narration: two presenters on screen at once, each in its own placement or sharing one (#1399) [#1400](https://github.com/decklight/decklight/pull/1400)
+- check: a design system states its drawing rules, and each slide is measured against them (#1403) [#1404](https://github.com/decklight/decklight/pull/1404)
+- narration: use recorded voice and film line by line, including dialogue turns (#1407) [#1408](https://github.com/decklight/decklight/pull/1408)
+- narration: keep the speaker's character after a filmed turn (#1409) [#1411](https://github.com/decklight/decklight/pull/1411)
+- narration: pair an iPhone recorder and replay filmed takes [#1414](https://github.com/decklight/decklight/pull/1414)
+- history: the undo steps are listed over the versions in History, each previewed as it left the deck and gone to with ⏎ ⏎ [#1415](https://github.com/decklight/decklight/pull/1415)
+
+</details>
+
+### Additional merge
+
+- Merge commit from fork ([666a9e7d](https://github.com/decklight/decklight/commit/666a9e7d))
+
 ## 0.11.0
 
 212 pull requests merged into `main` after v0.10.0, before the release PR.
